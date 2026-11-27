@@ -114,3 +114,18 @@ and layers are not fixed in advance.
 ## Cost
 
 One rented A100 80 GB, about two to three hours, under $10.
+
+## Amendment 1 (2026-11-27, 12:35 UTC; the rented machine is still installing, no GPU result exists yet)
+
+Two of the rules above measure the wrong thing. They were noticed while writing the analysis script, before any
+data from experiments 3 to 7. Both versions will be reported.
+
+- **Experiment 4.** "The mirror patch's effect on the share choosing far" is near zero by construction: the mirror
+  turns as many items toward far as toward near. The rule is replaced by: the share of high-return items whose
+  choice follows the mirror donor differs by at most 10 points between readout and generation, and so does the
+  change in the share choosing far under each shift patch.
+- **Experiment 5.** A shift of the horizon by 0.2 decades moves items with |l| < 0.2 across the boundary, so the
+  "upper plateau" and "lower plateau" shares as defined would change by construction. The three shares are
+  restricted to items a 0.2-decade shift cannot move across the boundary: `both` items with r* < 7% and
+  l >= 0.25; `near_only` items with l <= -0.25; high-return `both` items with l >= 0.25. The fitted plateaus (lo,
+  hi) are reported beside them. The 10-point and 25-point thresholds are unchanged.
