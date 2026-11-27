@@ -129,3 +129,22 @@ data from experiments 3 to 7. Both versions will be reported.
   restricted to items a 0.2-decade shift cannot move across the boundary: `both` items with r* < 7% and
   l >= 0.25; `near_only` items with l <= -0.25; high-return `both` items with l >= 0.25. The fitted plateaus (lo,
   hi) are reported beside them. The 10-point and 25-point thresholds are unchanged.
+
+## Amendment 2 (2026-11-27, 12:58 UTC; made AFTER seeing experiment 3's layer profile on the selection half)
+
+Experiment 3's selection rule ("the layer with the largest flip share on the selection half, the smallest on a
+tie") returned layer 1: the flip share is 1.00 at layers 1 to 7 and at least 0.98 through layer 25, then falls
+(0.93 at 28, 0.65 at 30, 0.09 at 33, 0.00 from 40). A patch at layer 1 is close to rewriting the tokens, so layer 1
+alone says little about editing the model's internal state. The pre-registered layer is kept for every rule, and
+these are added, chosen from the selection-half profile only:
+
+- **layer 13** (the middle of the layers whose selection-half flip share is at least 0.95, which are 1 to 26) and
+  **layer 26** (the last of them).
+- Experiment 4: generation for the mirror, same-side and shift patches at layers 13 and 26 as well.
+- Experiment 6: the mirror patch at layers 13 and 26 as well as layer 1, and the same-side patch at layers 1 and
+  26. The 18-of-24 and 6-of-24 thresholds are applied to each layer separately; the plan's question (does an edit
+  of internal state at the prompt survive the reasoning) is answered by layers 13 and 26, not by layer 1.
+- Experiment 7 (the pilot): layers 13, 20 and 26 in place of "the selected layer and two neighbours". Layer 20 is
+  where experiment 1's probe at the last horizon token read the horizon best.
+
+Order on the machine is also changed: experiment 7 runs before experiment 6, which takes about two hours.

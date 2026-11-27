@@ -257,6 +257,10 @@ def main() -> None:
     p.add_argument("--limit", type=int, help="only the first N verification prompts (smoke tests)")
     p.add_argument("--layer-step", type=int, default=4, help="grid of layers for the arms other than mirror")
     p.add_argument("--stages", nargs="+", default=["exp3", "exp4", "exp5", "exp7"])
+    p.add_argument("--pilot-layers", type=int, nargs="+",
+                   help="experiment 7: the layers to try (default: the selected layer and the one 6 below it)")
+    p.add_argument("--extra-gen-layers", type=int, nargs="+", default=[],
+                   help="experiment 4: also generate the mirror, same and shift patches at these layers")
     p.add_argument("--min-opening-share", type=float, default=0.9,
                    help="refuse to read out unless one opening is written in this share of a label style's replies")
     p.add_argument("--allow-offload", action="store_true")
@@ -418,7 +422,7 @@ def main() -> None:
         log(f"exp3: selected layer {l_star} (flip share {best:.3f} on the selection half, n={meta['exp3']['n_selection_items']}); "
             f"late edge of the 90% window {l_late}; partial layer {l_partial} ({prof[l_partial]:.3f})")
         log("exp3 mirror profile, selection half: " + " ".join(f"{layer}:{prof[layer]:.2f}" for layer in layers))
-        grid = sorted(set(range(args.layer_step, L, args.layer_step)) | {l_star, l_late, l_partial})
+        grid = sorted(set(range(args.layer_step, L, args.layer_step)) | {l_star, l_late, l_partial} | set(args.extra_gen_layers))
         for layer in grid:
             for name in ("same", "shiftp", "shiftm"):
                 run_arm("3", name, layer, 1.0, "all", has[name], patch(name, layer))
@@ -436,6 +440,8 @@ def main() -> None:
     if "exp4" in args.stages:
         arms = [(name, l_star) for name in ("mirror", "same", "shiftp", "shiftm")]
         arms += [("mirror", layer) for layer in dict.fromkeys((l_partial, l_late)) if layer != l_star]
+        arms += [(name, layer) for layer in args.extra_gen_layers for name in ("mirror", "same", "shiftp", "shiftm")
+                 if (name, layer) not in arms]
         for name, layer in arms:
             if (name, layer) in gens:
                 continue
@@ -480,7 +486,7 @@ def main() -> None:
 
     # -- exp7: pilot of direction steering at the horizon tokens
     if "exp7" in args.stages and dirs is not None:
-        pilot_layers = list(dict.fromkeys(q for q in (l_star, max(1, l_star - 6)) if q < L))
+        pilot_layers = args.pilot_layers or list(dict.fromkeys(q for q in (l_star, max(1, l_star - 6)) if q < L))
         strengths = (0.1, 0.2, 0.4, 0.8)
         for layer in pilot_layers:
             for name in ("caa", "probe", "probe_adj"):
