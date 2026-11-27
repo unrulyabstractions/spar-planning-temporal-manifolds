@@ -1,0 +1,36 @@
+
+=== weights: google/gemma-4-31B-it  [12:33:47 UTC]
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 91ms
+[90mHint: A new version of huggingface_hub (2.5.0) is available! You are using version 2.4.0.[0m
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 12 files:   0%|          | 0/12 [00:00<?, ?it/s]Fetching 12 files:   8%|▊         | 1/12 [00:00<00:01,  8.31it/s]Fetching 12 files:  67%|██████▋   | 8/12 [00:00<00:00, 34.80it/s]Fetching 12 files:  83%|████████▎ | 10/12 [00:20<00:00, 34.80it/s]Fetching 12 files:  92%|█████████▏| 11/12 [00:32<00:03,  3.89s/it]Fetching 12 files: 100%|██████████| 12/12 [01:25<00:00, 10.99s/it]Fetching 12 files: 100%|██████████| 12/12 [01:25<00:00,  7.12s/it]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--google--gemma-4-31B-it/snapshots/842da3794eaa0b77d5f08bae87a17459d91ff475
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 83ms
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files:  15%|█▌        | 2/13 [00:00<00:00, 13.86it/s]Fetching 13 files:  69%|██████▉   | 9/13 [00:00<00:00, 38.74it/s]Fetching 13 files: 100%|██████████| 13/13 [00:04<00:00,  3.20it/s]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3.5-0.8B/snapshots/2fc06364715b967f1860aea9cf38778875588b17
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 1.24s
+/tmp/.tmpNRQ9kc/archive-v0/z2aOBtCMDcjQJFE3/lib/python3.11/site-packages/huggingface_hub/cli/download.py:158: UserWarning: Ignoring `--include` since filenames have been explicitly set.
+  warnings.warn("Ignoring `--include` since filenames have been explicitly set.")
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00, 10.43it/s]Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00, 10.41it/s]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3.5-2B/snapshots/15852e8c16360a2fea060d615a32b45270f8a8fc
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 724ms
+/tmp/.tmpxtiXgq/archive-v0/pcMgme5CeeanerES/lib/python3.11/site-packages/huggingface_hub/cli/download.py:158: UserWarning: Ignoring `--include` since filenames have been explicitly set.
+  warnings.warn("Ignoring `--include` since filenames have been explicitly set.")
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Fetching 2 files:  50%|█████     | 1/2 [00:00<00:00,  3.79it/s]Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00,  3.36it/s]Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00,  3.42it/s]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3.5-27B/snapshots/81a287ca484a5e71148f5beb7f367bb5286d70f9
+downloaded in 115 s
+
+=== done: weights  [12:35:42 UTC]
+EXIT_CODE 0

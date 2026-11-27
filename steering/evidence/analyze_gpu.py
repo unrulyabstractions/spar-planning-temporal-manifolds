@@ -43,6 +43,13 @@ def main() -> None:
     items = C.read_jsonl(args.nothink / "items.jsonl")
     R = C.read_jsonl(args.nothink / "readout.jsonl")
     meta = json.loads((args.nothink / "meta.json").read_text())
+    first = args.nothink / "meta_exp345.json"       # the first process's record: the layer selection of experiment 3
+    if first.exists():                              # (a later process re-derives it, and a near-tie can change it)
+        m1 = json.loads(first.read_text())
+        if m1["exp3"]["selected_layer"] != meta["exp3"]["selected_layer"]:
+            print(f"NOTE: the first process selected layer {m1['exp3']['selected_layer']}; the process that ran the later stages "
+                  f"re-derived layer {meta['exp3']['selected_layer']} from recomputed unsteered readouts. The first is used.")
+        meta = {**meta, "exp3": m1["exp3"], "code_commit_first": m1["code_commit"], "padding_check_max_abs_diff": m1["padding_check_max_abs_diff"]}
     N = len(items)
     l = np.array([it["l"] for it in items])
     rstar = np.array([it["rstar"] for it in items])
@@ -99,6 +106,24 @@ def main() -> None:
     print(f"for reference, the same-side donor PROMPT itself changes the readout's sign on {pct(same_text[0])} (n={same_text[1]})")
     print("partial patches at the selected layer (x = share of the way to the donor), report half: " +
           ", ".join(f"x={x}: {pct(flip(get('3', 'mirror', Ls, 'all', x), rep)[0])}" for x in (0.25, 0.5, 0.75, 1.0)))
+    # Supplementary (added after seeing the data): how much of what the donor PROMPT does to the readout does the
+    # patch reproduce? All prompts with that donor, not only those that flip. recovered = sum((y_patch - y0) *
+    # (y_donor - y0)) / sum((y_donor - y0)^2): 1 means the patch moves y exactly as rewriting the horizon does.
+    def recovered(yp, yd):
+        ok = ~np.isnan(yp) & ~np.isnan(yd)
+        return float(((yp - y0) * (yd - y0))[ok].sum() / ((yd - y0) ** 2)[ok].sum()), share((yp > 0) == (yd > 0), ok)[0]
+
+    print("\nsupplementary: share of the donor prompt's effect on y that the patch reproduces / share of prompts with the donor prompt's sign (all prompts)")
+    print("layer    mirror            same-side         shift+            shift-            mirror, last token   mirror, number tokens")
+    rec_table = {}
+    for layer in grid:
+        cells = [recovered(get("3", "mirror", layer, "all", 1.0), dprompt["mirror"])]
+        cells += [recovered(get("3", arm, layer, "all", 1.0), dprompt[arm]) for arm in ("same", "shiftp", "shiftm")]
+        cells += [recovered(get("3", "mirror", layer, w, 1.0), dprompt["mirror"]) for w in ("last", "number")]
+        rec_table[layer] = cells
+        print(f"{layer:5d}   " + "   ".join(f"{a:5.2f} / {pct(b)}" for a, b in cells))
+    print("mirror, every layer: " + " ".join(f"{layer}:{recovered(get('3', 'mirror', layer, 'all', 1.0), dprompt['mirror'])[0]:.2f}" for layer in layers))
+    summary["exp3_recovered"] = {str(k): v for k, v in rec_table.items()}
     f3, n3 = prof[Ls]["report"]
     s3 = same_change[Ls][0]
     best_any = max(v["all"][0] for v in prof.values())
@@ -129,27 +154,31 @@ def main() -> None:
                                         "parsed": int((~np.isnan(g)).sum()), "attempted": int(sum(r is not None for r in replies))}
         print(f"{arm + ('@L' + str(layer) if layer else ''):24s} {int((~np.isnan(g)).sum()):3d}/{sum(r is not None for r in replies):3d}   "
               f"{pct(a_all[0])} (n={a_all[1]:3d})     {pct(a_strong[0])} (n={a_strong[1]:3d})    {pct(fg)} / {pct(fr)}")
-    gm = chose_far(G[("mirror", Ls)])
-    ym = get("3", "mirror", Ls, "all", 1.0)
-    okm = valid & ~np.isnan(gm)
-    follow_gen = share(gm == (dprompt["mirror"] > 0), okm)
-    follow_read = share((ym > 0) == (dprompt["mirror"] > 0), okm)
-    print(f"mirror at layer {Ls}, high-return prompts whose donor prompt reads the other way: follows the donor in generation "
-          f"{pct(follow_gen[0])}, in the readout {pct(follow_read[0])} (n={follow_gen[1]})")
+    for layer in sorted({k[1] for k in G if k[0] == "mirror"}):
+        gm = chose_far(G[("mirror", layer)])
+        ym = get("3", "mirror", layer, "all", 1.0)
+        okm = valid & ~np.isnan(gm)
+        fg_, fr_ = share(gm == (dprompt["mirror"] > 0), okm), share((ym > 0) == (dprompt["mirror"] > 0), okm)
+        if layer == Ls:
+            follow_gen, follow_read = fg_, fr_
+        print(f"mirror at layer {layer}, high-return prompts whose donor prompt reads the other way: follows the donor in generation "
+              f"{pct(fg_[0])}, in the readout {pct(fr_[0])} (n={fg_[1]})")
     gd = chose_far(G[("donor_prompt:mirror", None)]) if ("donor_prompt:mirror", None) in G else None
     if gd is not None:
         okd = has & ~np.isnan(gd) & ~np.isnan(g0)
         print(f"text-level ceiling in generation: the mirror donor prompt is answered differently from the recipient on "
               f"{pct(share(gd != g0, okd)[0])} (n={int(okd.sum())})")
     shift_gap = {}
-    for arm in ("shiftp", "shiftm"):
-        g = chose_far(G[(arm, Ls)])
-        y = get("3", arm, Ls, "all", 1.0)
-        ok = high & ~np.isnan(g) & ~np.isnan(g0) & ~np.isnan(y)
-        dg = share(g == 1, ok)[0] - share(g0 == 1, ok)[0]
-        dr = share(y > 0, ok)[0] - share(y0 > 0, ok)[0]
-        shift_gap[arm] = (dg, dr)
-        print(f"{arm} at layer {Ls}: change in the share choosing far, high-return: generated {100 * dg:+.1f} points, readout {100 * dr:+.1f} points")
+    for layer in sorted({k[1] for k in G if k[0] == "shiftp"}):
+        for arm in ("shiftp", "shiftm"):
+            g = chose_far(G[(arm, layer)])
+            y = get("3", arm, layer, "all", 1.0)
+            ok = high & ~np.isnan(g) & ~np.isnan(g0) & ~np.isnan(y)
+            dg = share(g == 1, ok)[0] - share(g0 == 1, ok)[0]
+            dr = share(y > 0, ok)[0] - share(y0 > 0, ok)[0]
+            if layer == Ls:
+                shift_gap[arm] = (dg, dr)
+            print(f"{arm} at layer {layer}: change in the share choosing far, high-return: generated {100 * dg:+.1f} points, readout {100 * dr:+.1f} points")
     strong_all = [v["agree_strong"][0] for v in agree_rows.values()]
     orig_metric = abs((agree_rows[f"mirror@{Ls}"]["far_generated"] - agree_rows["unsteered@None"]["far_generated"])
                       - (agree_rows[f"mirror@{Ls}"]["far_readout"] - agree_rows["unsteered@None"]["far_readout"]))
@@ -194,6 +223,12 @@ def main() -> None:
         line(f"donor prompt {arm} (text)", arms5[f"text:{arm}"], base)
         arms5[f"patch:{arm}"] = describe(get("3", arm, Ls, "all", 1.0))
         line(f"patch {arm} @L{Ls}", arms5[f"patch:{arm}"], base)
+        for layer in (13, 20, 26, 28):
+            try:
+                arms5[f"patch:{arm}@L{layer}"] = describe(get("3", arm, layer, "all", 1.0))
+                line(f"patch {arm} @L{layer}", arms5[f"patch:{arm}@L{layer}"], base)
+            except KeyError:
+                pass
     choice_rows = sorted((r for r in R if r["exp"] == "5"), key=lambda r: (r["layer"], abs(r["x"]), -r["x"]))
     for r in choice_rows:
         key = f"choice@L{r['layer']} x={r['x']:+.2f}"
@@ -259,10 +294,13 @@ def main() -> None:
         summary["exp7"] = {f"{a}|L{b}|{c}|{d}": v for (a, b, c, d), v in rec7.items()}
 
     # ---- experiment 6
-    if (args.think / "replies.jsonl").exists():
-        print("\n== Experiment 6: thinking on, generation, 24 prompts")
-        T = C.read_jsonl(args.think / "replies.jsonl")
-        tmeta = json.loads((args.think / "meta.json").read_text())
+    summary["exp6"] = {}
+    for think_dir in sorted(args.think.parent.glob(args.think.name + "*")):
+        if not (think_dir / "replies.jsonl").exists():
+            continue
+        T = C.read_jsonl(think_dir / "replies.jsonl")
+        tmeta = json.loads((think_dir / "meta.json").read_text())
+        print(f"\n== Experiment 6: thinking on, generation, patches at layer {tmeta['layer']} ({think_dir.name}; code {tmeta['code_commit'][:7]})")
         its = {it["uid"]: it for it in tmeta["items"]}
         by = {(r["arm"], r["uid"]): r for r in T}
 
@@ -299,7 +337,7 @@ def main() -> None:
             print(f"RULE: mirror patch at layer {tmeta['layer']}: choice follows the donor on {f} of {m['n']}, the reply states the donor's "
                   f"horizon number in {s} (the recipient's in {m['reply_states_recipient_number']}).  -> {verdict6.upper()}")
             out6["verdict"] = verdict6
-        summary["exp6"] = out6
+        summary["exp6"][think_dir.name] = out6
 
     (C.RESULTS / "gpu_summary.json").write_text(json.dumps(summary, indent=1, default=lambda o: None if o != o else o) + "\n")
 
