@@ -1,0 +1,330 @@
+NOTE: the first process selected layer 1; the process that ran the later stages re-derived layer 2 from recomputed unsteered readouts. The first is used.
+model google/gemma-4-31B-it, code e3ff1016ec68a14d48898ec24a49de3f44b17528; 200 verification prompts, 130 high-return; donors: mirror 196, same 198, shiftp 198, shiftm 198
+padding check (batch of 1 against padded batch): max |difference in y| 0.188
+
+== Experiment 3: donor patch at the horizon tokens (thinking off, readout)
+text-level ceiling: of 128 high-return prompts with a mirror donor, the donor prompt itself reads the other way on 84 ( 65.6%)
+layer   selection half   report half     all      (share of those prompts whose readout follows the donor)
+    1   100.0% (n=46)   100.0% (n=38)   100.0% <- selected
+    2   100.0% (n=46)   100.0% (n=38)   100.0%
+    3   100.0% (n=46)   100.0% (n=38)   100.0%
+    4   100.0% (n=46)   100.0% (n=38)   100.0%
+    5   100.0% (n=46)   100.0% (n=38)   100.0%
+    6   100.0% (n=46)   100.0% (n=38)   100.0%
+    7   100.0% (n=46)   100.0% (n=38)   100.0%
+    8    97.8% (n=46)   100.0% (n=38)    98.8%
+    9    97.8% (n=46)   100.0% (n=38)    98.8%
+   10   100.0% (n=46)   100.0% (n=38)   100.0%
+   11    97.8% (n=46)   100.0% (n=38)    98.8%
+   12    97.8% (n=46)   100.0% (n=38)    98.8%
+   13    97.8% (n=46)   100.0% (n=38)    98.8%
+   14    97.8% (n=46)   100.0% (n=38)    98.8%
+   15    97.8% (n=46)   100.0% (n=38)    98.8%
+   16    97.8% (n=46)   100.0% (n=38)    98.8%
+   17    97.8% (n=46)   100.0% (n=38)    98.8%
+   18    97.8% (n=46)   100.0% (n=38)    98.8%
+   19    97.8% (n=46)   100.0% (n=38)    98.8%
+   20    97.8% (n=46)   100.0% (n=38)    98.8%
+   21    97.8% (n=46)   100.0% (n=38)    98.8%
+   22    97.8% (n=46)   100.0% (n=38)    98.8%
+   23    97.8% (n=46)   100.0% (n=38)    98.8%
+   24    97.8% (n=46)   100.0% (n=38)    98.8%
+   25    97.8% (n=46)   100.0% (n=38)    98.8%
+   26    95.7% (n=46)   100.0% (n=38)    97.6%
+   27    93.5% (n=46)   100.0% (n=38)    96.4%
+   28    93.5% (n=46)    94.7% (n=38)    94.0% <- late edge
+   29    80.4% (n=46)    81.6% (n=38)    81.0%
+   30    65.2% (n=46)    68.4% (n=38)    66.7% <- partial
+   31    34.8% (n=46)    42.1% (n=38)    38.1%
+   32    21.7% (n=46)    15.8% (n=38)    19.0%
+   33     8.7% (n=46)     7.9% (n=38)     8.3%
+   34     6.5% (n=46)     7.9% (n=38)     7.1%
+   35     4.3% (n=46)     5.3% (n=38)     4.8%
+   36     4.3% (n=46)     7.9% (n=38)     6.0%
+   37     4.3% (n=46)     2.6% (n=38)     3.6%
+   38     2.2% (n=46)     2.6% (n=38)     2.4%
+   39     2.2% (n=46)     0.0% (n=38)     1.2%
+   40     0.0% (n=46)     0.0% (n=38)     0.0%
+   41     0.0% (n=46)     0.0% (n=38)     0.0%
+   42     0.0% (n=46)     0.0% (n=38)     0.0%
+   43     0.0% (n=46)     0.0% (n=38)     0.0%
+   44     0.0% (n=46)     0.0% (n=38)     0.0%
+   45     0.0% (n=46)     0.0% (n=38)     0.0%
+   46     0.0% (n=46)     0.0% (n=38)     0.0%
+   47     0.0% (n=46)     0.0% (n=38)     0.0%
+   48     0.0% (n=46)     0.0% (n=38)     0.0%
+   49     0.0% (n=46)     0.0% (n=38)     0.0%
+   50     0.0% (n=46)     0.0% (n=38)     0.0%
+   51     0.0% (n=46)     0.0% (n=38)     0.0%
+   52     0.0% (n=46)     0.0% (n=38)     0.0%
+   53     0.0% (n=46)     0.0% (n=38)     0.0%
+   54     0.0% (n=46)     0.0% (n=38)     0.0%
+   55     0.0% (n=46)     0.0% (n=38)     0.0%
+   56     0.0% (n=46)     0.0% (n=38)     0.0%
+   57     0.0% (n=46)     0.0% (n=38)     0.0%
+   58     0.0% (n=46)     0.0% (n=38)     0.0%
+   59     0.0% (n=46)     0.0% (n=38)     0.0%
+
+layer   mirror: all tokens / last token only / number tokens only     same-side: share whose readout sign changes   (report half)
+    1   100.0% /   2.6% / 100.0%                               14.5% (n=62)
+    2   100.0% /   0.0% / 100.0%                               14.5% (n=62)
+    4   100.0% /   2.6% / 100.0%                               14.5% (n=62)
+    8   100.0% /   0.0% / 100.0%                               12.9% (n=62)
+   12   100.0% /   0.0% / 100.0%                               12.9% (n=62)
+   13   100.0% /   0.0% / 100.0%                               12.9% (n=62)
+   16   100.0% /   2.6% / 100.0%                               12.9% (n=62)
+   20   100.0% /  68.4% /  31.6%                               11.3% (n=62)
+   24   100.0% /  65.8% /  31.6%                               11.3% (n=62)
+   26   100.0% /  65.8% /  31.6%                               12.9% (n=62)
+   28    94.7% /  65.8% /  28.9%                               12.9% (n=62)
+   30    68.4% /  50.0% /   7.9%                               11.3% (n=62)
+   32    15.8% /  10.5% /   2.6%                                8.1% (n=62)
+   36     7.9% /   5.3% /   0.0%                                3.2% (n=62)
+   40     0.0% /   0.0% /   0.0%                                0.0% (n=62)
+   44     0.0% /   0.0% /   0.0%                                0.0% (n=62)
+   48     0.0% /   0.0% /   0.0%                                0.0% (n=62)
+   52     0.0% /   0.0% /   0.0%                                0.0% (n=62)
+   56     0.0% /   0.0% /   0.0%                                0.0% (n=62)
+for reference, the same-side donor PROMPT itself changes the readout's sign on  14.5% (n=62)
+partial patches at the selected layer (x = share of the way to the donor), report half: x=0.25:   2.6%, x=0.5:  52.6%, x=0.75:  97.4%, x=1.0: 100.0%
+
+supplementary: share of the donor prompt's effect on y that the patch reproduces / share of prompts with the donor prompt's sign (all prompts)
+layer    mirror            same-side         shift+            shift-            mirror, last token   mirror, number tokens
+    1    1.00 / 100.0%    1.00 /  99.5%    1.00 /  98.5%    1.00 /  99.5%    0.00 /  53.6%    1.00 / 100.0%
+    2    1.00 / 100.0%    1.00 /  99.5%    1.00 /  99.0%    1.00 / 100.0%   -0.00 /  52.6%    1.00 / 100.0%
+    4    1.00 / 100.0%    1.00 /  98.5%    1.00 /  98.5%    1.00 /  98.5%    0.00 /  53.6%    1.00 /  99.5%
+    8    1.00 /  99.5%    1.00 /  98.5%    1.00 /  97.5%    1.00 /  99.5%    0.00 /  53.1%    1.00 /  99.5%
+   12    1.00 /  99.0%    0.99 /  99.0%    1.00 /  97.5%    0.99 /  99.0%    0.01 /  52.6%    1.00 /  99.0%
+   13    1.00 /  99.0%    0.99 /  99.0%    1.00 /  98.0%    1.00 /  98.5%    0.00 /  53.1%    1.00 /  99.0%
+   16    1.00 /  99.0%    0.99 /  99.5%    1.00 /  97.5%    0.99 /  99.5%    0.02 /  54.1%    0.99 /  98.0%
+   20    0.99 /  98.0%    0.92 /  99.0%    0.98 /  96.5%    0.95 /  98.0%    0.71 /  87.2%    0.26 /  63.3%
+   24    0.98 /  97.4%    0.84 /  96.5%    0.97 /  95.5%    0.91 /  96.0%    0.69 /  85.2%    0.25 /  64.3%
+   26    0.97 /  98.0%    0.78 /  96.5%    0.97 /  94.9%    0.88 /  96.5%    0.66 /  84.2%    0.23 /  62.8%
+   28    0.95 /  95.9%    0.73 /  96.5%    0.96 /  94.9%    0.83 /  96.0%    0.63 /  84.7%    0.22 /  62.2%
+   30    0.70 /  83.2%    0.53 /  94.9%    0.88 /  94.4%    0.60 /  91.9%    0.49 /  75.5%    0.04 /  54.6%
+   32    0.11 /  59.7%    0.26 /  93.4%    0.19 /  88.4%    0.18 /  89.4%    0.07 /  57.7%    0.01 /  52.6%
+   36    0.01 /  55.1%    0.04 /  90.9%    0.03 /  85.4%    0.02 /  86.4%    0.01 /  54.6%    0.00 /  53.1%
+   40    0.00 /  52.6%    0.00 /  91.9%    0.00 /  82.8%    0.00 /  86.9%    0.00 /  52.6%    0.00 /  52.6%
+   44    0.00 /  52.6%   -0.00 /  91.9%    0.00 /  82.8%    0.00 /  86.9%    0.00 /  52.6%    0.00 /  52.6%
+   48    0.00 /  52.6%   -0.00 /  91.9%   -0.00 /  82.8%    0.00 /  86.9%   -0.00 /  52.6%    0.00 /  52.6%
+   52    0.00 /  52.6%   -0.00 /  91.9%   -0.00 /  82.8%   -0.00 /  86.9%   -0.00 /  52.6%    0.00 /  52.6%
+   56   -0.00 /  52.6%   -0.00 /  91.9%    0.00 /  82.8%    0.00 /  86.9%   -0.00 /  52.6%    0.00 /  52.6%
+mirror, every layer: 1:1.00 2:1.00 3:1.00 4:1.00 5:1.00 6:1.00 7:1.00 8:1.00 9:1.00 10:1.00 11:1.00 12:1.00 13:1.00 14:1.00 15:1.00 16:1.00 17:0.99 18:0.99 19:0.99 20:0.99 21:0.99 22:0.98 23:0.98 24:0.98 25:0.98 26:0.97 27:0.96 28:0.95 29:0.81 30:0.70 31:0.37 32:0.11 33:0.06 34:0.04 35:0.02 36:0.01 37:0.01 38:0.00 39:0.00 40:0.00 41:0.00 42:0.00 43:0.00 44:0.00 45:0.00 46:0.00 47:0.00 48:0.00 49:0.00 50:0.00 51:0.00 52:0.00 53:0.00 54:-0.00 55:0.00 56:-0.00 57:0.00 58:0.00 59:0.00
+RULE: at the selected layer 1, report half: follows the mirror donor 100.0% (n=38); same-side changes  14.5%. Best layer over all prompts 100.0%.  -> PARTIAL
+
+== Experiment 4: readout against real generation (thinking off, greedy)
+arm                      parsed   agree (all parsed)   agree (|y| >= 1)   far share, high-return: generated / readout
+unsteered                200/200    99.5% (n=200)      99.5% (n=198)     46.9% /  46.2%
+mirror@L1                196/196   100.0% (n=196)     100.0% (n=194)     64.1% /  64.1%
+same@L1                  198/198    99.5% (n=198)      99.5% (n=195)     42.3% /  41.5%
+shiftp@L1                198/198    98.0% (n=198)      99.5% (n=192)     68.5% /  67.7%
+shiftm@L1                198/198   100.0% (n=198)     100.0% (n=193)     30.0% /  30.0%
+mirror@L30               196/196    98.5% (n=196)      99.5% (n=192)     67.2% /  65.6%
+mirror@L28               196/196    99.5% (n=196)      99.5% (n=195)     69.5% /  68.8%
+donor_prompt:mirror      196/196    99.5% (n=196)      99.5% (n=194)     63.3% /  64.1%
+mirror@L2                196/196   100.0% (n=196)     100.0% (n=194)     64.1% /  64.1%
+same@L2                  198/198    99.0% (n=198)      99.0% (n=194)     42.3% /  41.5%
+shiftp@L2                198/198    98.5% (n=198)      99.0% (n=192)     67.7% /  67.7%
+shiftm@L2                198/198   100.0% (n=198)     100.0% (n=192)     30.0% /  30.0%
+mirror@L13               196/196   100.0% (n=196)     100.0% (n=195)     64.1% /  64.1%
+same@L13                 198/198    98.5% (n=198)     100.0% (n=192)     41.5% /  40.0%
+shiftp@L13               198/198    99.0% (n=198)     100.0% (n=191)     68.5% /  67.7%
+shiftm@L13               198/198    99.5% (n=198)     100.0% (n=192)     29.2% /  28.5%
+mirror@L26               196/196    99.5% (n=196)     100.0% (n=192)     67.2% /  67.2%
+same@L26                 198/198    99.5% (n=198)     100.0% (n=196)     40.8% /  40.0%
+shiftp@L26               198/198    99.0% (n=198)     100.0% (n=195)     67.7% /  66.2%
+shiftm@L26               198/198   100.0% (n=198)     100.0% (n=197)     30.8% /  30.8%
+mirror at layer 1, high-return prompts whose donor prompt reads the other way: follows the donor in generation 100.0%, in the readout 100.0% (n=84)
+mirror at layer 2, high-return prompts whose donor prompt reads the other way: follows the donor in generation 100.0%, in the readout 100.0% (n=84)
+mirror at layer 13, high-return prompts whose donor prompt reads the other way: follows the donor in generation  98.8%, in the readout  98.8% (n=84)
+mirror at layer 26, high-return prompts whose donor prompt reads the other way: follows the donor in generation  97.6%, in the readout  97.6% (n=84)
+mirror at layer 28, high-return prompts whose donor prompt reads the other way: follows the donor in generation  92.9%, in the readout  94.0% (n=84)
+mirror at layer 30, high-return prompts whose donor prompt reads the other way: follows the donor in generation  66.7%, in the readout  66.7% (n=84)
+text-level ceiling in generation: the mirror donor prompt is answered differently from the recipient on  65.6% (n=128)
+shiftp at layer 1: change in the share choosing far, high-return: generated +21.5 points, readout +21.5 points
+shiftm at layer 1: change in the share choosing far, high-return: generated -16.9 points, readout -16.2 points
+shiftp at layer 2: change in the share choosing far, high-return: generated +20.8 points, readout +21.5 points
+shiftm at layer 2: change in the share choosing far, high-return: generated -16.9 points, readout -16.2 points
+shiftp at layer 13: change in the share choosing far, high-return: generated +21.5 points, readout +21.5 points
+shiftm at layer 13: change in the share choosing far, high-return: generated -17.7 points, readout -17.7 points
+shiftp at layer 26: change in the share choosing far, high-return: generated +20.8 points, readout +20.0 points
+shiftm at layer 26: change in the share choosing far, high-return: generated -16.2 points, readout -15.4 points
+RULE: lowest agreement on |y| >= 1 over the arms  99.0%; amended effect rule met; original effect metric (mirror's far-share effect, readout minus generation) 0.8 points.  -> SUPPORTS
+
+== Experiment 5: a known horizon change against a known choice push (thinking off, readout)
+shares, in order: low-return both, l>=.25 (n=12); near_only, l<=-.25 (n=44); high-return both, l>=.25 (n=22)
+unsteered                  high-return: switch -0.025 plateaus 0.11/0.87 | all: switch -0.075 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%
+donor prompt shiftp (text) high-return: switch -0.200 plateaus 0.21/0.87 | all: switch -0.200 plateaus 0.14/0.63 |  16.7%    9.1%   72.7%  (switch -0.175)
+patch shiftp @L1           high-return: switch -0.200 plateaus 0.21/0.87 | all: switch -0.200 plateaus 0.14/0.63 |  16.7%    9.1%   72.7%  (switch -0.175)
+patch shiftp @L13          high-return: switch -0.200 plateaus 0.19/0.88 | all: switch -0.200 plateaus 0.13/0.64 |  16.7%    6.8%   77.3%  (switch -0.175)
+patch shiftp @L20          high-return: switch -0.200 plateaus 0.16/0.89 | all: switch -0.200 plateaus 0.11/0.63 |  16.7%    6.8%   77.3%  (switch -0.175)
+patch shiftp @L26          high-return: switch -0.200 plateaus 0.13/0.89 | all: switch -0.200 plateaus 0.09/0.64 |  16.7%    4.5%   72.7%  (switch -0.175)
+patch shiftp @L28          high-return: switch -0.200 plateaus 0.13/0.89 | all: switch -0.200 plateaus 0.09/0.63 |  16.7%    4.5%   72.7%  (switch -0.175)
+donor prompt shiftm (text) high-return: switch +0.090 plateaus 0.00/0.88 | all: switch +0.075 plateaus 0.01/0.54 |  16.7%    0.0%   81.8%  (switch +0.115)
+patch shiftm @L1           high-return: switch +0.090 plateaus 0.00/0.88 | all: switch +0.080 plateaus 0.01/0.54 |  16.7%    0.0%   81.8%  (switch +0.115)
+patch shiftm @L13          high-return: switch +0.095 plateaus 0.00/0.88 | all: switch +0.080 plateaus 0.01/0.54 |  16.7%    0.0%   81.8%  (switch +0.120)
+patch shiftm @L20          high-return: switch +0.065 plateaus 0.00/0.85 | all: switch +0.070 plateaus 0.05/0.50 |  16.7%    0.0%   81.8%  (switch +0.090)
+patch shiftm @L26          high-return: switch +0.050 plateaus 0.01/0.80 | all: switch +0.070 plateaus 0.05/0.50 |  16.7%    0.0%   77.3%  (switch +0.075)
+patch shiftm @L28          high-return: switch +0.050 plateaus 0.00/0.84 | all: switch +0.070 plateaus 0.05/0.50 |  16.7%    0.0%   77.3%  (switch +0.075)
+choice@L20 x=+0.05         high-return: switch -0.025 plateaus 0.12/0.87 | all: switch -0.080 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%  (switch +0.000)
+choice@L20 x=-0.05         high-return: switch -0.025 plateaus 0.11/0.87 | all: switch -0.080 plateaus 0.03/0.56 |  16.7%    2.3%   77.3%  (switch +0.000)
+choice@L20 x=+0.10         high-return: switch -0.010 plateaus 0.18/0.86 | all: switch -0.080 plateaus 0.05/0.57 |  16.7%    2.3%   77.3%  (switch +0.015)
+choice@L20 x=-0.10         high-return: switch -0.025 plateaus 0.11/0.86 | all: switch -0.080 plateaus 0.03/0.57 |  16.7%    2.3%   77.3%  (switch +0.000)
+choice@L20 x=+0.20         high-return: switch -0.010 plateaus 0.19/0.85 | all: switch -0.110 plateaus 0.01/0.56 |  16.7%    2.3%   72.7%  (switch +0.015)
+choice@L20 x=-0.20         high-return: switch -0.010 plateaus 0.19/0.84 | all: switch -0.105 plateaus 0.02/0.56 |  16.7%    2.3%   72.7%  (switch +0.015)
+choice@L20 x=+0.40         high-return: switch -0.010 plateaus 0.19/0.88 | all: switch -0.085 plateaus 0.05/0.58 |  16.7%    2.3%   81.8%  (switch +0.015)
+choice@L20 x=-0.40         high-return: switch -0.035 plateaus 0.09/0.85 | all: switch -0.080 plateaus 0.04/0.54 |  16.7%    2.3%   72.7%  (switch -0.010)
+choice@L26 x=+0.05         high-return: switch -0.025 plateaus 0.11/0.87 | all: switch -0.075 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%  (switch +0.000)
+choice@L26 x=-0.05         high-return: switch -0.020 plateaus 0.12/0.87 | all: switch -0.075 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%  (switch +0.005)
+choice@L26 x=+0.10         high-return: switch -0.025 plateaus 0.12/0.86 | all: switch -0.075 plateaus 0.04/0.56 |  16.7%    2.3%   72.7%  (switch +0.000)
+choice@L26 x=-0.10         high-return: switch -0.025 plateaus 0.11/0.87 | all: switch -0.075 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%  (switch +0.000)
+choice@L26 x=+0.20         high-return: switch -0.020 plateaus 0.13/0.87 | all: switch -0.080 plateaus 0.05/0.56 |  16.7%    2.3%   72.7%  (switch +0.005)
+choice@L26 x=-0.20         high-return: switch -0.025 plateaus 0.11/0.87 | all: switch -0.080 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%  (switch +0.000)
+choice@L26 x=+0.40         high-return: switch -0.010 plateaus 0.19/0.84 | all: switch -0.105 plateaus 0.02/0.55 |  16.7%    2.3%   72.7%  (switch +0.015)
+choice@L26 x=-0.40         high-return: switch -0.010 plateaus 0.18/0.86 | all: switch -0.085 plateaus 0.04/0.57 |  16.7%    2.3%   72.7%  (switch +0.015)
+choice@L32 x=+0.05         high-return: switch -0.010 plateaus 0.21/0.85 | all: switch -0.115 plateaus 0.02/0.56 |  16.7%    2.3%   77.3%  (switch +0.015)
+choice@L32 x=-0.05         high-return: switch -0.025 plateaus 0.06/0.86 | all: switch -0.060 plateaus 0.02/0.56 |  16.7%    2.3%   72.7%  (switch +0.000)
+choice@L32 x=+0.10         high-return: switch -0.010 plateaus 0.22/0.85 | all: switch -0.140 plateaus 0.00/0.56 |  16.7%    2.3%   72.7%  (switch +0.015)
+choice@L32 x=-0.10         high-return: switch -0.015 plateaus 0.05/0.85 | all: switch -0.035 plateaus 0.02/0.54 |  16.7%    0.0%   72.7%  (switch +0.010)
+choice@L32 x=+0.20         high-return: switch -0.105 plateaus 0.05/0.86 | all: switch -0.180 plateaus 0.09/0.49 |  16.7%    4.5%   72.7%  (switch -0.080)
+choice@L32 x=-0.20         high-return: switch +0.010 plateaus 0.01/0.79 | all: switch +0.035 plateaus 0.02/0.47 |   8.3%    0.0%   68.2%  (switch +0.035)
+choice@L32 x=+0.40         high-return: switch -0.185 plateaus 0.25/0.80 | all: switch -0.195 plateaus 0.18/0.59 |  16.7%   15.9%   77.3%  (switch -0.160)
+choice@L32 x=-0.40         high-return: switch +0.025 plateaus 0.00/0.35 | all: switch +0.035 plateaus 0.00/0.20 |   0.0%    0.0%   13.6%  (switch +0.050)
+choice@L38 x=+0.05         high-return: switch -0.010 plateaus 0.21/0.88 | all: switch -0.120 plateaus 0.02/0.58 |  16.7%    2.3%   81.8%  (switch +0.015)
+choice@L38 x=-0.05         high-return: switch -0.025 plateaus 0.08/0.85 | all: switch -0.060 plateaus 0.04/0.54 |  16.7%    2.3%   72.7%  (switch +0.000)
+choice@L38 x=+0.10         high-return: switch -0.095 plateaus 0.01/0.91 | all: switch -0.155 plateaus 0.00/0.58 |  16.7%    2.3%   81.8%  (switch -0.070)
+choice@L38 x=-0.10         high-return: switch -0.020 plateaus 0.05/0.85 | all: switch -0.050 plateaus 0.02/0.52 |   8.3%    0.0%   72.7%  (switch +0.005)
+choice@L38 x=+0.20         high-return: switch -0.110 plateaus 0.07/0.93 | all: switch -0.180 plateaus 0.10/0.57 |  16.7%    6.8%   81.8%  (switch -0.085)
+choice@L38 x=-0.20         high-return: switch +0.005 plateaus 0.06/0.81 | all: switch +0.035 plateaus 0.06/0.48 |   8.3%    0.0%   68.2%  (switch +0.030)
+choice@L38 x=+0.40         high-return: switch -0.185 plateaus 0.30/0.86 | all: switch -0.185 plateaus 0.23/0.65 |  16.7%   20.5%   90.9%  (switch -0.160)
+choice@L38 x=-0.40         high-return: switch +0.010 plateaus 0.01/0.68 | all: switch +0.035 plateaus 0.02/0.39 |   0.0%    0.0%   50.0%  (switch +0.035)
+choice@L44 x=+0.05         high-return: switch -0.020 plateaus 0.12/0.87 | all: switch -0.075 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%  (switch +0.005)
+choice@L44 x=-0.05         high-return: switch -0.025 plateaus 0.12/0.87 | all: switch -0.080 plateaus 0.04/0.56 |  16.7%    2.3%   77.3%  (switch +0.000)
+choice@L44 x=+0.10         high-return: switch -0.020 plateaus 0.12/0.88 | all: switch -0.075 plateaus 0.04/0.57 |  16.7%    2.3%   77.3%  (switch +0.005)
+choice@L44 x=-0.10         high-return: switch -0.025 plateaus 0.12/0.87 | all: switch -0.080 plateaus 0.04/0.57 |  16.7%    2.3%   72.7%  (switch +0.000)
+choice@L44 x=+0.20         high-return: switch -0.020 plateaus 0.12/0.88 | all: switch -0.080 plateaus 0.03/0.57 |  16.7%    2.3%   77.3%  (switch +0.005)
+choice@L44 x=-0.20         high-return: switch -0.025 plateaus 0.12/0.86 | all: switch -0.080 plateaus 0.04/0.56 |  16.7%    2.3%   72.7%  (switch +0.000)
+choice@L44 x=+0.40         high-return: switch -0.020 plateaus 0.11/0.88 | all: switch -0.080 plateaus 0.03/0.57 |  16.7%    2.3%   77.3%  (switch +0.005)
+choice@L44 x=-0.40         high-return: switch -0.010 plateaus 0.18/0.84 | all: switch -0.055 plateaus 0.11/0.54 |  16.7%    2.3%   72.7%  (switch +0.015)
+RULE (amended shares): shift+ moves the switch -0.175, shift- +0.115 decades (need <= -0.10 and >= +0.10); largest share change under a shift patch 6.8 points (need <= 10); largest share change under a choice arm 63.6 points (need >= 25).  -> SUPPORTS
+      (original shares, which move by construction: largest change under a shift patch 18.5 points)
+
+== Experiment 7 (pilot): directions added at the horizon tokens (thinking off, readout)
+arm, layer, tokens, |x|:   change of the switch point (high-return fit) for +x / -x;   far share high-return +x / -x;   largest change of the three shares
+caa        L13  all   x=0.1   switch -0.010 / +0.165   far  46.9% /  20.8%   shares  63.6 pts
+caa        L13  all   x=0.2   switch -0.390 / +0.455   far  79.2% /  38.5%   shares  59.1 pts
+caa        L13  all   x=0.4   switch -0.400 / +0.020   far  84.6% /  41.5%   shares  50.0 pts
+caa        L13  all   x=0.8   switch -0.340 / -0.230   far  91.5% /  49.2%   shares  59.1 pts
+caa        L13  last  x=0.1   switch +0.015 / -0.415   far  48.5% /  20.8%   shares  63.6 pts
+caa        L13  last  x=0.2   switch +0.035 / +0.015   far  48.5% /  29.2%   shares  68.2 pts
+caa        L13  last  x=0.4   switch +0.010 / +0.460   far  70.8% /  24.6%   shares  68.2 pts
+caa        L13  last  x=0.8   switch -0.180 / +0.455   far  88.5% /  14.6%   shares  68.2 pts
+pair_diff  L13  all   x=0.5   switch +0.000 / +0.005   far  46.2% /  46.2%   shares   0.0 pts
+pair_diff  L13  all   x=1.0   switch +0.000 / +0.000   far  46.2% /  46.2%   shares   0.0 pts
+pair_diff  L13  all   x=2.0   switch +0.000 / +0.000   far  45.4% /  46.2%   shares   4.5 pts
+pair_diff  L13  all   x=4.0   switch +0.005 / +0.005   far  46.2% /  46.9%   shares   4.5 pts
+pair_diff  L13  last  x=0.5   switch +0.000 / +0.000   far  45.4% /  45.4%   shares   4.5 pts
+pair_diff  L13  last  x=1.0   switch +0.000 / +0.000   far  46.2% /  45.4%   shares   4.5 pts
+pair_diff  L13  last  x=2.0   switch -0.005 / +0.000   far  47.7% /  46.2%   shares   0.0 pts
+pair_diff  L13  last  x=4.0   switch -0.020 / +0.000   far  46.2% /  46.2%   shares   4.5 pts
+probe      L13  all   x=0.1   switch -0.400 / +0.015   far  67.7% /  27.7%   shares  54.5 pts
+probe      L13  all   x=0.2   switch -0.390 / +0.455   far  78.5% /  46.2%   shares  54.5 pts
+probe      L13  all   x=0.4   switch -0.400 / -0.230   far  92.3% /  54.6%   shares  65.9 pts
+probe      L13  all   x=0.8   switch -0.340 / +0.015   far  96.2% /  40.8%   shares  61.4 pts
+probe      L13  last  x=0.1   switch +0.040 / +0.020   far  51.5% /  45.4%   shares  16.7 pts
+probe      L13  last  x=0.2   switch -0.395 / -0.415   far  80.8% /  21.5%   shares  68.2 pts
+probe      L13  last  x=0.4   switch -0.390 / +0.455   far  83.8% /  22.3%   shares  68.2 pts
+probe      L13  last  x=0.8   switch +0.020 / +0.015   far  68.5% /  50.8%   shares  22.7 pts
+probe_adj  L13  all   x=0.1   switch -0.400 / +0.030   far  67.7% /  29.2%   shares  45.5 pts
+probe_adj  L13  all   x=0.2   switch -0.390 / +0.455   far  78.5% /  35.4%   shares  54.5 pts
+probe_adj  L13  all   x=0.4   switch +0.405 / +0.015   far  93.1% /  53.1%   shares  65.9 pts
+probe_adj  L13  all   x=0.8   switch -0.340 / +0.015   far  94.6% /  44.6%   shares  59.1 pts
+probe_adj  L13  last  x=0.1   switch +0.040 / +0.020   far  51.5% /  45.4%   shares  16.7 pts
+probe_adj  L13  last  x=0.2   switch +0.405 / -0.415   far  83.1% /  21.5%   shares  68.2 pts
+probe_adj  L13  last  x=0.4   switch -0.390 / +0.455   far  83.8% /  21.5%   shares  68.2 pts
+probe_adj  L13  last  x=0.8   switch +0.020 / +0.025   far  69.2% /  48.5%   shares  25.0 pts
+caa        L20  all   x=0.1   switch +0.010 / +0.025   far  66.9% /   6.2%   shares  72.7 pts
+caa        L20  all   x=0.2   switch -0.390 / +0.455   far  86.2% /  30.0%   shares  54.5 pts
+caa        L20  all   x=0.4   switch -0.340 / -0.230   far  90.0% /  54.6%   shares  59.1 pts
+caa        L20  all   x=0.8   switch -0.180 / -0.305   far  93.1% /  76.2%   shares  56.8 pts
+caa        L20  last  x=0.1   switch -0.140 / +0.120   far  53.8% /   6.2%   shares  63.6 pts
+caa        L20  last  x=0.2   switch -0.390 / +0.460   far  85.4% /  22.3%   shares  68.2 pts
+caa        L20  last  x=0.4   switch +0.405 / +0.030   far  86.2% /  21.5%   shares  68.2 pts
+caa        L20  last  x=0.8   switch +0.015 / +0.025   far  52.3% /  47.7%   shares  16.7 pts
+pair_diff  L20  all   x=0.5   switch +0.000 / +0.000   far  45.4% /  46.2%   shares   4.5 pts
+pair_diff  L20  all   x=1.0   switch +0.020 / -0.010   far  45.4% /  45.4%   shares   4.5 pts
+pair_diff  L20  all   x=2.0   switch +0.040 / +0.005   far  48.5% /  46.9%   shares   4.5 pts
+pair_diff  L20  all   x=4.0   switch -0.155 / +0.020   far  73.1% /  40.0%   shares  29.5 pts
+pair_diff  L20  last  x=0.5   switch +0.000 / +0.000   far  45.4% /  46.2%   shares   4.5 pts
+pair_diff  L20  last  x=1.0   switch +0.005 / -0.020   far  46.9% /  46.9%   shares   4.5 pts
+pair_diff  L20  last  x=2.0   switch +0.015 / -0.010   far  46.9% /  47.7%   shares   4.5 pts
+pair_diff  L20  last  x=4.0   switch -0.150 / +0.015   far  58.5% /  43.1%   shares  13.6 pts
+probe      L20  all   x=0.1   switch -0.070 / +0.025   far  51.5% /  10.8%   shares  63.6 pts
+probe      L20  all   x=0.2   switch -0.390 / +0.460   far  83.8% /  24.6%   shares  59.1 pts
+probe      L20  all   x=0.4   switch -0.340 / -0.230   far  93.1% /  48.5%   shares  61.4 pts
+probe      L20  all   x=0.8   switch -0.180 / -0.230   far  89.2% /  57.7%   shares  52.3 pts
+probe      L20  last  x=0.1   switch +0.040 / +0.025   far  48.5% /  20.0%   shares  50.0 pts
+probe      L20  last  x=0.2   switch -0.405 / +0.460   far  78.5% /  18.5%   shares  72.7 pts
+probe      L20  last  x=0.4   switch -0.180 / +0.460   far  86.2% /   8.5%   shares  68.2 pts
+probe      L20  last  x=0.8   switch +0.015 / +0.030   far  53.8% /  41.5%   shares   9.1 pts
+probe_adj  L20  all   x=0.1   switch -0.070 / +0.025   far  51.5% /  19.2%   shares  54.5 pts
+probe_adj  L20  all   x=0.2   switch -0.390 / +0.460   far  84.6% /  26.9%   shares  59.1 pts
+probe_adj  L20  all   x=0.4   switch -0.340 / -0.230   far  93.8% /  48.5%   shares  61.4 pts
+probe_adj  L20  all   x=0.8   switch -0.180 / -0.230   far  89.2% /  57.7%   shares  52.3 pts
+probe_adj  L20  last  x=0.1   switch +0.040 / +0.025   far  47.7% /  23.1%   shares  45.5 pts
+probe_adj  L20  last  x=0.2   switch -0.405 / +0.460   far  78.5% /  19.2%   shares  72.7 pts
+probe_adj  L20  last  x=0.4   switch +0.020 / +0.460   far  86.9% /   8.5%   shares  68.2 pts
+probe_adj  L20  last  x=0.8   switch +0.015 / +0.030   far  54.6% /  40.8%   shares  16.7 pts
+caa        L26  all   x=0.1   switch +0.015 / +0.025   far  66.2% /  13.1%   shares  63.6 pts
+caa        L26  all   x=0.2   switch -0.340 / +0.465   far  87.7% /   8.5%   shares  72.7 pts
+caa        L26  all   x=0.4   switch +0.405 / -0.230   far  90.0% /  51.5%   shares  61.4 pts
+caa        L26  all   x=0.8   switch -0.235 / -0.150   far  96.9% /  57.7%   shares  65.9 pts
+caa        L26  last  x=0.1   switch +0.015 / +0.025   far  60.8% /  16.9%   shares  59.1 pts
+caa        L26  last  x=0.2   switch +0.405 / +0.160   far  87.7% /   1.5%   shares  77.3 pts
+caa        L26  last  x=0.4   switch +0.100 / +0.030   far  83.1% /  18.5%   shares  52.3 pts
+caa        L26  last  x=0.8   switch +0.015 / +0.030   far  56.2% /  39.2%   shares   9.1 pts
+pair_diff  L26  all   x=0.5   switch +0.015 / +0.000   far  46.9% /  46.9%   shares   4.5 pts
+pair_diff  L26  all   x=1.0   switch +0.015 / +0.040   far  47.7% /  43.8%   shares   4.5 pts
+pair_diff  L26  all   x=2.0   switch -0.075 / +0.030   far  50.0% /  43.1%   shares   4.5 pts
+pair_diff  L26  all   x=4.0   switch -0.340 / +0.030   far  88.5% /  31.5%   shares  52.3 pts
+pair_diff  L26  last  x=0.5   switch +0.015 / +0.000   far  46.9% /  46.2%   shares   4.5 pts
+pair_diff  L26  last  x=1.0   switch +0.015 / +0.000   far  47.7% /  45.4%   shares   4.5 pts
+pair_diff  L26  last  x=2.0   switch +0.015 / +0.025   far  48.5% /  44.6%   shares   4.5 pts
+pair_diff  L26  last  x=4.0   switch -0.225 / +0.030   far  79.2% /  35.4%   shares  40.9 pts
+probe      L26  all   x=0.1   switch +0.015 / +0.025   far  60.8% /  18.5%   shares  50.0 pts
+probe      L26  all   x=0.2   switch -0.235 / +0.050   far  89.2% /  22.3%   shares  63.6 pts
+probe      L26  all   x=0.4   switch -0.235 / -0.230   far  91.5% /  52.3%   shares  54.5 pts
+probe      L26  all   x=0.8   switch -0.235 / +0.015   far  93.1% /  58.5%   shares  50.0 pts
+probe      L26  last  x=0.1   switch +0.015 / +0.025   far  54.6% /  19.2%   shares  63.6 pts
+probe      L26  last  x=0.2   switch -0.170 / +0.025   far  76.9% /   8.5%   shares  77.3 pts
+probe      L26  last  x=0.4   switch -0.235 / +0.025   far  76.9% /  23.1%   shares  59.1 pts
+probe      L26  last  x=0.8   switch +0.015 / +0.030   far  50.8% /  40.0%   shares   2.3 pts
+probe_adj  L26  all   x=0.1   switch +0.015 / +0.025   far  56.9% /  23.8%   shares  31.8 pts
+probe_adj  L26  all   x=0.2   switch -0.235 / +0.035   far  85.4% /  26.2%   shares  54.5 pts
+probe_adj  L26  all   x=0.4   switch -0.235 / -0.230   far  85.4% /  50.8%   shares  45.5 pts
+probe_adj  L26  all   x=0.8   switch -0.235 / +0.015   far  88.5% /  61.5%   shares  45.5 pts
+probe_adj  L26  last  x=0.1   switch +0.015 / +0.025   far  52.3% /  26.2%   shares  36.4 pts
+probe_adj  L26  last  x=0.2   switch -0.170 / +0.025   far  65.4% /  10.0%   shares  77.3 pts
+probe_adj  L26  last  x=0.4   switch +0.050 / +0.025   far  70.8% /  24.6%   shares  59.1 pts
+probe_adj  L26  last  x=0.8   switch +0.015 / +0.030   far  49.2% /  40.0%   shares   2.3 pts
+random directions (K=19) at layer 26, last tokens, x=0.2: half-difference of the switch point between -x and +x: mean -0.000, largest |.| 0.055; far(+x) - far(-x): largest |.| 14.6 points
+the fitted arm chosen on the selection half (caa): switch half-difference -0.122 (rank 1 of 20), far(+x) - far(-x) +86.2 points (rank 1 of 20)
+pair_diff_L13: norm 1.03 against a typical norm of 320.9; cosine with caa +0.01, probe -0.10, probe_adj -0.11, choice +0.06
+pair_diff_L20: norm 5.36 against a typical norm of 404.5; cosine with caa +0.40, probe +0.16, probe_adj +0.14, choice +0.41
+pair_diff_L26: norm 9.49 against a typical norm of 342.2; cosine with caa +0.46, probe +0.13, probe_adj +0.10, choice +0.51
+
+== Experiment 6: thinking on, generation, patches at layer 1 (gpu_think_L01; code e3ff101)
+unsteered      n=24 answered 24 (cap hit 0); choice as the recipient's horizon implies: 24; as the mirror donor's horizon implies: 0; reply states the donor's number: 0, the recipient's: 24; reasoning re-reads the prompt or says Wait: 4
+patch:mirror   n=24 answered 24 (cap hit 0); choice as the recipient's horizon implies: 0; as the mirror donor's horizon implies: 24; reply states the donor's number: 24, the recipient's: 0; reasoning re-reads the prompt or says Wait: 12
+donor_prompt   n=24 answered 24 (cap hit 0); choice as the recipient's horizon implies: 0; as the mirror donor's horizon implies: 24; reply states the donor's number: 24, the recipient's: 0; reasoning re-reads the prompt or says Wait: 13
+patch:same     n=24 answered 24 (cap hit 0); choice as the recipient's horizon implies: 24; as the same donor's horizon implies: 24; reply states the donor's number: 24, the recipient's: 0; reasoning re-reads the prompt or says Wait: 6
+RULE: mirror patch at layer 1: choice follows the donor on 24 of 24, the reply states the donor's horizon number in 24 (the recipient's in 0).  -> SUPPORTS
+
+== Experiment 6: thinking on, generation, patches at layer 13 (gpu_think_L13; code e3ff101)
+patch:mirror   n=24 answered 24 (cap hit 0); choice as the recipient's horizon implies: 0; as the mirror donor's horizon implies: 24; reply states the donor's number: 24, the recipient's: 0; reasoning re-reads the prompt or says Wait: 5
+RULE: mirror patch at layer 13: choice follows the donor on 24 of 24, the reply states the donor's horizon number in 24 (the recipient's in 0).  -> SUPPORTS
+
+== Experiment 6: thinking on, generation, patches at layer 26 (gpu_think_L26; code e3ff101)
+patch:mirror   n=24 answered 23 (cap hit 1); choice as the recipient's horizon implies: 0; as the mirror donor's horizon implies: 23; reply states the donor's number: 24, the recipient's: 0; reasoning re-reads the prompt or says Wait: 13
+patch:same     n=24 answered 24 (cap hit 0); choice as the recipient's horizon implies: 24; as the same donor's horizon implies: 24; reply states the donor's number: 24, the recipient's: 0; reasoning re-reads the prompt or says Wait: 9
+RULE: mirror patch at layer 26: choice follows the donor on 23 of 24, the reply states the donor's horizon number in 24 (the recipient's in 0).  -> SUPPORTS

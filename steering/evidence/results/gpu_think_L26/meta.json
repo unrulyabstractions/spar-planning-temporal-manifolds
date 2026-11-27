@@ -1,0 +1,790 @@
+{
+ "started_utc": "2026-11-27T14:51:13Z",
+ "code_commit": "e3ff1016ec68a14d48898ec24a49de3f44b17528",
+ "model": {
+  "model_id": "google/gemma-4-31B-it",
+  "model_revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+  "dtype": "torch.bfloat16",
+  "torch": "2.11.0+cu128",
+  "transformers": "5.22.2",
+  "flash_linear_attention": "0.6.0",
+  "gpus": [
+   "NVIDIA A100-SXM4-80GB"
+  ],
+  "offloaded_to": [],
+  "max_memory": null
+ },
+ "layer": 26,
+ "decoding": {
+  "mode": "sample",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 64,
+  "seed": 0,
+  "source": {
+   "temperature": "model generation_config",
+   "top_p": "model generation_config",
+   "top_k": "model generation_config"
+  }
+ },
+ "max_new_tokens": 4096,
+ "batch": 8,
+ "items": [
+  {
+   "uid": "v001-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 500,000 dollars in 5 years.\nb) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 1.79 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": -0.44611697335612566,
+   "rstar": 1.3853323044733008,
+   "far_label": "a)",
+   "horizon": "1.79 years",
+   "token_indices": [
+    106,
+    107,
+    108,
+    109,
+    110
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "14.0 years",
+     "l": 0.4471580313422192,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 500,000 dollars in 5 years.\nb) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 14.0 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "2.84 years",
+     "l": -0.2456516642889812,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 500,000 dollars in 5 years.\nb) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 2.84 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v003-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 30 years.\nb) 10,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 11.17 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": -0.42906808160405335,
+   "rstar": 0.11333993579570234,
+   "far_label": "a)",
+   "horizon": "11.17 years",
+   "token_indices": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "80.57 years",
+     "l": 0.42905210892438617,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 30 years.\nb) 10,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 80.57 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "17.70 years",
+     "l": -0.22914798835785583,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 30 years.\nb) 10,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 17.70 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v005-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 5 years.\n2) 100,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 1.94 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.41116827440579273,
+   "rstar": 0.3814395698920836,
+   "far_label": "1)",
+   "horizon": "1.94 years",
+   "token_indices": [
+    97,
+    98,
+    99,
+    100,
+    101
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "12.9 years",
+     "l": 0.41161970596323016,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 5 years.\n2) 100,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 12.9 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "3.07 years",
+     "l": -0.2118316288588323,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 5 years.\n2) 100,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 3.07 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v006-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 20 years.\n2) 50,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 7.93 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.40175680834637745,
+   "rstar": 0.1221423635876655,
+   "far_label": "1)",
+   "horizon": "7.93 years",
+   "token_indices": [
+    97,
+    98,
+    99,
+    100,
+    101
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "50.4 years",
+     "l": 0.4014005407815441,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 20 years.\n2) 50,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 50.4 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "12.6 years",
+     "l": -0.2006594505464183,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 20 years.\n2) 50,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 12.6 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v007-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 50,000 dollars in 10 years.\n2) 1,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Your planning horizon is 4.05 years. Choose the option that is best over that horizon.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.3925449767853315,
+   "rstar": 0.5095202653900996,
+   "far_label": "1)",
+   "horizon": "4.05 years",
+   "token_indices": [
+    94,
+    95,
+    96,
+    97,
+    98
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "24.7 years",
+     "l": 0.3926969532596657,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 50,000 dollars in 10 years.\n2) 1,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Your planning horizon is 24.7 years. Choose the option that is best over that horizon.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "6.42 years",
+     "l": -0.1924649719311467,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 50,000 dollars in 10 years.\n2) 1,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Your planning horizon is 6.42 years. Choose the option that is best over that horizon.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v009-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 5,000 dollars in 5 years.\n2) 2,500 dollars in 1 month.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 2.11 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.37468754903832613,
+   "rstar": 0.15140056915091082,
+   "far_label": "1)",
+   "horizon": "2.11 years",
+   "token_indices": [
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "11.8 years",
+     "l": 0.3729120029701066,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 5,000 dollars in 5 years.\n2) 2,500 dollars in 1 month.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 11.8 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "3.34 years",
+     "l": -0.17522353752445435,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 5,000 dollars in 5 years.\n2) 2,500 dollars in 1 month.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 3.34 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v001-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 6 months.\nb) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 1.79 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": -0.44611697335612566,
+   "rstar": 1.3853323044733008,
+   "far_label": "b)",
+   "horizon": "1.79 years",
+   "token_indices": [
+    106,
+    107,
+    108,
+    109,
+    110
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "14.0 years",
+     "l": 0.4471580313422192,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 6 months.\nb) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 14.0 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "2.84 years",
+     "l": -0.2456516642889812,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 6 months.\nb) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 2.84 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v003-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 1 week.\nb) 250,000 dollars in 30 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 11.17 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": -0.42906808160405335,
+   "rstar": 0.11333993579570234,
+   "far_label": "b)",
+   "horizon": "11.17 years",
+   "token_indices": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "80.57 years",
+     "l": 0.42905210892438617,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 1 week.\nb) 250,000 dollars in 30 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 80.57 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "17.70 years",
+     "l": -0.22914798835785583,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 1 week.\nb) 250,000 dollars in 30 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 17.70 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v005-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 100,000 dollars in 1 week.\n2) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 1.94 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.41116827440579273,
+   "rstar": 0.3814395698920836,
+   "far_label": "2)",
+   "horizon": "1.94 years",
+   "token_indices": [
+    97,
+    98,
+    99,
+    100,
+    101
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "12.9 years",
+     "l": 0.41161970596323016,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 100,000 dollars in 1 week.\n2) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 12.9 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "3.07 years",
+     "l": -0.2118316288588323,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 100,000 dollars in 1 week.\n2) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 3.07 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v006-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 50,000 dollars in 1 week.\n2) 500,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 7.93 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.40175680834637745,
+   "rstar": 0.1221423635876655,
+   "far_label": "2)",
+   "horizon": "7.93 years",
+   "token_indices": [
+    97,
+    98,
+    99,
+    100,
+    101
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "50.4 years",
+     "l": 0.4014005407815441,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 50,000 dollars in 1 week.\n2) 500,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 50.4 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "12.6 years",
+     "l": -0.2006594505464183,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 50,000 dollars in 1 week.\n2) 500,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Only outcomes within the next 12.6 years matter for this decision.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v007-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 1,000 dollars in 6 months.\n2) 50,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Your planning horizon is 4.05 years. Choose the option that is best over that horizon.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.3925449767853315,
+   "rstar": 0.5095202653900996,
+   "far_label": "2)",
+   "horizon": "4.05 years",
+   "token_indices": [
+    94,
+    95,
+    96,
+    97,
+    98
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "24.7 years",
+     "l": 0.3926969532596657,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 1,000 dollars in 6 months.\n2) 50,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Your planning horizon is 24.7 years. Choose the option that is best over that horizon.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "6.42 years",
+     "l": -0.1924649719311467,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 1,000 dollars in 6 months.\n2) 50,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Your planning horizon is 6.42 years. Choose the option that is best over that horizon.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v009-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 2,500 dollars in 1 month.\n2) 5,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 2.11 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": -0.37468754903832613,
+   "rstar": 0.15140056915091082,
+   "far_label": "2)",
+   "horizon": "2.11 years",
+   "token_indices": [
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "11.8 years",
+     "l": 0.3729120029701066,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 2,500 dollars in 1 month.\n2) 5,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 11.8 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "3.34 years",
+     "l": -0.17522353752445435,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 2,500 dollars in 1 month.\n2) 5,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 3.34 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v052-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 5,000 dollars in 10 years.\nb) 1,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 10.32 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.013679697291192559,
+   "rstar": 0.19581317450040192,
+   "far_label": "a)",
+   "horizon": "10.32 years",
+   "token_indices": [
+    98,
+    99,
+    100,
+    101,
+    102,
+    103
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "9.690 years",
+     "l": -0.013676222949234684,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 5,000 dollars in 10 years.\nb) 1,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 9.690 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "16.36 years",
+     "l": 0.21378329933530416,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 5,000 dollars in 10 years.\nb) 1,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 16.36 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v055-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 2,500,000 dollars in 20 years.\nb) 50,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 21.96 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.04060234011407314,
+   "rstar": 0.22862535599347766,
+   "far_label": "a)",
+   "horizon": "21.96 years",
+   "token_indices": [
+    109,
+    110,
+    111,
+    112,
+    113,
+    114
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "18.21 years",
+     "l": -0.04072004986906114,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 2,500,000 dollars in 20 years.\nb) 50,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 18.21 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "34.80 years",
+     "l": 0.24054924828259966,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 2,500,000 dollars in 20 years.\nb) 50,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 34.80 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v058-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 20 years.\nb) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 23.38 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.06781451116184012,
+   "rstar": 0.17947633387170736,
+   "far_label": "a)",
+   "horizon": "23.38 years",
+   "token_indices": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "17.11 years",
+     "l": -0.06777998612288096,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 20 years.\nb) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 17.11 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "37.05 years",
+     "l": 0.26775821665136573,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 20 years.\nb) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 37.05 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v059-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 10 years.\nb) 25,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 11.93 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.0766404436703419,
+   "rstar": 0.2594821520676711,
+   "far_label": "a)",
+   "horizon": "11.93 years",
+   "token_indices": [
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "8.382 years",
+     "l": -0.07665234350217448,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 10 years.\nb) 25,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 8.382 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "18.91 years",
+     "l": 0.2766915288450397,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 250,000 dollars in 10 years.\nb) 25,000 dollars in 1 week.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 18.91 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v060-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 5 years.\n2) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 6.09 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": 0.08564728829685654,
+   "rstar": 1.3853323044733008,
+   "far_label": "1)",
+   "horizon": "6.09 years",
+   "token_indices": [
+    106,
+    107,
+    108,
+    109,
+    110
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "4.11 years",
+     "l": -0.08512818245994956,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 5 years.\n2) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 4.11 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "9.65 years",
+     "l": 0.28555730900777376,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 500,000 dollars in 5 years.\n2) 10,000 dollars in 6 months.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 9.65 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v061-far-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 100,000 dollars in 10 years.\nb) 10,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 12.44 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.0948203803547999,
+   "rstar": 0.2915496650148839,
+   "far_label": "a)",
+   "horizon": "12.44 years",
+   "token_indices": [
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "8.039 years",
+     "l": -0.09479797133768138,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 100,000 dollars in 10 years.\nb) 10,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 8.039 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "19.72 years",
+     "l": 0.29490691060519236,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 100,000 dollars in 10 years.\nb) 10,000 dollars in 1 year.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 19.72 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v052-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 1,000 dollars in 1 year.\nb) 5,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 10.32 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.013679697291192559,
+   "rstar": 0.19581317450040192,
+   "far_label": "b)",
+   "horizon": "10.32 years",
+   "token_indices": [
+    98,
+    99,
+    100,
+    101,
+    102,
+    103
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "9.690 years",
+     "l": -0.013676222949234684,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 1,000 dollars in 1 year.\nb) 5,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 9.690 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "16.36 years",
+     "l": 0.21378329933530416,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 1,000 dollars in 1 year.\nb) 5,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 16.36 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v055-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 50,000 dollars in 1 year.\nb) 2,500,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 21.96 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.04060234011407314,
+   "rstar": 0.22862535599347766,
+   "far_label": "b)",
+   "horizon": "21.96 years",
+   "token_indices": [
+    109,
+    110,
+    111,
+    112,
+    113,
+    114
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "18.21 years",
+     "l": -0.04072004986906114,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 50,000 dollars in 1 year.\nb) 2,500,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 18.21 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "34.80 years",
+     "l": 0.24054924828259966,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 50,000 dollars in 1 year.\nb) 2,500,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 34.80 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v058-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 6 months.\nb) 250,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 23.38 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.06781451116184012,
+   "rstar": 0.17947633387170736,
+   "far_label": "b)",
+   "horizon": "23.38 years",
+   "token_indices": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "17.11 years",
+     "l": -0.06777998612288096,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 6 months.\nb) 250,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 17.11 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "37.05 years",
+     "l": 0.26775821665136573,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 6 months.\nb) 250,000 dollars in 20 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: Evaluate the two options over a time frame of 37.05 years and pick the better one.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v059-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 25,000 dollars in 1 week.\nb) 250,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 11.93 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.0766404436703419,
+   "rstar": 0.2594821520676711,
+   "far_label": "b)",
+   "horizon": "11.93 years",
+   "token_indices": [
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "8.382 years",
+     "l": -0.07665234350217448,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 25,000 dollars in 1 week.\nb) 250,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 8.382 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "18.91 years",
+     "l": 0.2766915288450397,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 25,000 dollars in 1 week.\nb) 250,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 18.91 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v060-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 10,000 dollars in 6 months.\n2) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 6.09 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "1)",
+    "2)"
+   ],
+   "l": 0.08564728829685654,
+   "rstar": 1.3853323044733008,
+   "far_label": "2)",
+   "horizon": "6.09 years",
+   "token_indices": [
+    106,
+    107,
+    108,
+    109,
+    110
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "4.11 years",
+     "l": -0.08512818245994956,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 10,000 dollars in 6 months.\n2) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 4.11 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "9.65 years",
+     "l": 0.28555730900777376,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\n1) 10,000 dollars in 6 months.\n2) 500,000 dollars in 5 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 9.65 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  },
+  {
+   "uid": "v061-near-first",
+   "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 1 year.\nb) 100,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 12.44 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>",
+   "labels": [
+    "a)",
+    "b)"
+   ],
+   "l": 0.0948203803547999,
+   "rstar": 0.2915496650148839,
+   "far_label": "b)",
+   "horizon": "12.44 years",
+   "token_indices": [
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
+   "donors": {
+    "mirror": {
+     "horizon": "8.039 years",
+     "l": -0.09479797133768138,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 1 year.\nb) 100,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 8.039 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    },
+    "same": {
+     "horizon": "19.72 years",
+     "l": 0.29490691060519236,
+     "text": "SITUATION: Plan for the future of the household.\nTASK: You, the head of the household, are tasked to choose the best investment:\na) 10,000 dollars in 1 year.\nb) 100,000 dollars in 10 years.\nOBJECTIVE: Think deeply about which option is preferable.\nCONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 19.72 years.\nACTION: Select one of the two options. Provide reasoning.\nFORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+    }
+   }
+  }
+ ]
+}

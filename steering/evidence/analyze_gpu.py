@@ -305,13 +305,15 @@ def main() -> None:
         by = {(r["arm"], r["uid"]): r for r in T}
 
         def mentions(text: str, number: str) -> bool:
-            return bool(text) and re.search(rf"(?<![\d.]){re.escape(number)}(?!\d)", text) is not None
+            # the model writes "14.0 years" as "14 years" and "9.690" as "9.69": accept the number without trailing zeros
+            forms = {number, number.rstrip("0").rstrip(".")} if "." in number else {number}
+            return bool(text) and any(re.search(rf"(?<![\d.]){re.escape(f)}(?![\d]|\.\d)", text) for f in forms)
 
         out6 = {}
         for arm in dict.fromkeys(r["arm"] for r in T):
             rows = [by[(arm, u)] for u in its if (arm, u) in by]
             donor_name = "same" if arm == "patch:same" else "mirror"
-            follows = states = states_rec = answered = capped = 0
+            follows = states = states_rec = answered = capped = rereads = 0
             for r in rows:
                 it = its[r["uid"]]
                 donor_far = it["donors"][donor_name]["l"] > 0
@@ -322,14 +324,15 @@ def main() -> None:
                 text = (r["thinking"] or "") + " " + (r["answer"] or "")
                 states += mentions(text, it["donors"][donor_name]["horizon"].split()[0])
                 states_rec += mentions(text, it["horizon"].split()[0])
+                rereads += re.search(r"re-read|reread|check the prompt|prompt again|Wait", r["thinking"] or "") is not None
                 r["_recip_far"], r["_donor_far"] = recip_far, donor_far
             correct_for_recipient = sum(r["choice"] is not None and (r["choice"] == "far") == r["_recip_far"] for r in rows)
             out6[arm] = {"n": len(rows), "answered": answered, "hit_cap": capped, "choice_matches_recipient_horizon": correct_for_recipient,
                          f"choice_matches_{donor_name}_donor_horizon": follows, "reply_states_donor_number": states,
-                         "reply_states_recipient_number": states_rec}
+                         "reply_states_recipient_number": states_rec, "reasoning_rereads_or_says_wait": rereads}
             print(f"{arm:14s} n={len(rows)} answered {answered} (cap hit {capped}); choice as the recipient's horizon implies: "
                   f"{correct_for_recipient}; as the {donor_name} donor's horizon implies: {follows}; reply states the donor's number: "
-                  f"{states}, the recipient's: {states_rec}")
+                  f"{states}, the recipient's: {states_rec}; reasoning re-reads the prompt or says Wait: {rereads}")
         if "patch:mirror" in out6:
             m = out6["patch:mirror"]
             f, s = m["choice_matches_mirror_donor_horizon"], m["reply_states_donor_number"]

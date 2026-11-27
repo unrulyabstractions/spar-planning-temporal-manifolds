@@ -3944,5 +3944,85 @@
    "loc_minus": -0.005
   }
  },
- "exp6": {}
+ "exp6": {
+  "gpu_think_L01": {
+   "unsteered": {
+    "n": 24,
+    "answered": 24,
+    "hit_cap": 0,
+    "choice_matches_recipient_horizon": 24,
+    "choice_matches_mirror_donor_horizon": 0,
+    "reply_states_donor_number": 0,
+    "reply_states_recipient_number": 24,
+    "reasoning_rereads_or_says_wait": 4
+   },
+   "patch:mirror": {
+    "n": 24,
+    "answered": 24,
+    "hit_cap": 0,
+    "choice_matches_recipient_horizon": 0,
+    "choice_matches_mirror_donor_horizon": 24,
+    "reply_states_donor_number": 24,
+    "reply_states_recipient_number": 0,
+    "reasoning_rereads_or_says_wait": 12
+   },
+   "donor_prompt": {
+    "n": 24,
+    "answered": 24,
+    "hit_cap": 0,
+    "choice_matches_recipient_horizon": 0,
+    "choice_matches_mirror_donor_horizon": 24,
+    "reply_states_donor_number": 24,
+    "reply_states_recipient_number": 0,
+    "reasoning_rereads_or_says_wait": 13
+   },
+   "patch:same": {
+    "n": 24,
+    "answered": 24,
+    "hit_cap": 0,
+    "choice_matches_recipient_horizon": 24,
+    "choice_matches_same_donor_horizon": 24,
+    "reply_states_donor_number": 24,
+    "reply_states_recipient_number": 0,
+    "reasoning_rereads_or_says_wait": 6
+   },
+   "verdict": "supports"
+  },
+  "gpu_think_L13": {
+   "patch:mirror": {
+    "n": 24,
+    "answered": 24,
+    "hit_cap": 0,
+    "choice_matches_recipient_horizon": 0,
+    "choice_matches_mirror_donor_horizon": 24,
+    "reply_states_donor_number": 24,
+    "reply_states_recipient_number": 0,
+    "reasoning_rereads_or_says_wait": 5
+   },
+   "verdict": "supports"
+  },
+  "gpu_think_L26": {
+   "patch:mirror": {
+    "n": 24,
+    "answered": 23,
+    "hit_cap": 1,
+    "choice_matches_recipient_horizon": 0,
+    "choice_matches_mirror_donor_horizon": 23,
+    "reply_states_donor_number": 24,
+    "reply_states_recipient_number": 0,
+    "reasoning_rereads_or_says_wait": 13
+   },
+   "patch:same": {
+    "n": 24,
+    "answered": 24,
+    "hit_cap": 0,
+    "choice_matches_recipient_horizon": 24,
+    "choice_matches_same_donor_horizon": 24,
+    "reply_states_donor_number": 24,
+    "reply_states_recipient_number": 0,
+    "reasoning_rereads_or_says_wait": 9
+   },
+   "verdict": "supports"
+  }
+ }
 }
