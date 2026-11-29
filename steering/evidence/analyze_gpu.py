@@ -144,6 +144,8 @@ def main() -> None:
     print("arm                      parsed   agree (all parsed)   agree (|y| >= 1)   far share, high-return: generated / readout")
     agree_rows = {}
     for (arm, layer), replies in G.items():
+        if arm[0].isdigit():      # generation checks of later experiments (PLAN2.md), appended to the same file;
+            continue              # analyze2.py scores those
         g = chose_far(replies)
         y = y0 if arm == "unsteered" else dprompt["mirror"] if arm == "donor_prompt:mirror" else get("3", arm, layer, "all", 1.0)
         ok = ~np.isnan(g) & ~np.isnan(y)
