@@ -306,3 +306,26 @@ Measure: share following the target, as in experiment 14.
 the 95% interval excluding 0, and exceeds every one of the nine random and nine shuffled controls. **Not shown**
 if `lineto_m` is within 5 points of `moveto`. Otherwise undecided. If `lineto_m` beats the plain `lineto`, that is
 reported as the effect of size alone.
+
+## Round 6 (written 2026-11-29 about 20:15 UTC, after the Qwen3-32B and thinking-on results were scored, before the run below)
+
+What the Qwen3-32B run showed (gpu_qwen32b, bank template):
+- Precondition NOT MET: far share 69.0% above against 29.3% below the boundary, a gap of 39.7 points (50 required).
+  Experiments 3, 4, 9 and 9a on this model are therefore NOT SCORED; `analyze2.py` still prints rule labels for 9 and
+  9a, and those labels do not count.
+- Described only: the all-token donor patch flips 94 to 100% at layers 1 to 32 of 64. The last horizon token alone
+  flips 11 to 22% up to layer 32 and 72% at layer 40, 61% at 44. So layers 21 and 28, which I fixed for experiments 9
+  and 9a before seeing this profile (by depth analogy with Gemma), lie before the point where the last token carries
+  the horizon. At those layers the per-prompt last-token patch itself moves the follow share only from 49% to 54 to
+  57%, so "recovered" is a ratio of two near-zero effects and says nothing.
+
+Experiment 16 (descriptive, no verdict, because the precondition is not met): 9a on Qwen3-32B at layers 40 and 44,
+the same code and options as 9a otherwise, in a copy of the results directory (gpu_qwen32b_L40) so the earlier rows
+stay as they were. To report: follow share for text, own, replace, moveto and no edit, and the recovered shares.
+What I will say about it, fixed now: "consistent with Gemma" if own exceeds the no-edit level by at least 10 points
+and replace and moveto both recover at least 0.8 at layer 40; "not consistent" if own does so and either recovers less
+than 0.5; otherwise "unclear". Layer 40 is the primary layer (largest last-token share in the profile above).
+
+Not run, and why: the centroid edit with thinking on. Experiment 13 already shows that a last-token-only donor patch
+at layer 26 changes nothing with thinking on (0 of 60), so an edit at that one token cannot survive the reasoning;
+and the remaining credit (about 4 dollars, no top-up possible today) does not cover a two-hour thinking-on run.
