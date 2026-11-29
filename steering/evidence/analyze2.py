@@ -315,6 +315,127 @@ def exp3(run: Run, out: dict, label: str, by_phrasing: bool = False) -> None:
                                                 "n_layers": nL, "n_report": n_rep}
 
 
+def return_threshold(run: Run, out: dict, layers) -> None:
+    rstar = np.array([it["rstar"] for it in run.items])
+    low = rstar < C.LOW_RETURN
+    dm = run.get("0", "donor_prompt:mirror")
+    ok = ~np.isnan(dm)
+    print(f"return-threshold check ({run.dir.name}): far share under the mirror patch; low-return = implied return under 7% (n={int((low & ok).sum())})")
+    res = {}
+    for label, k in (("low-return, l < 0 (patched so that far fits)", low & ok & (run.l < 0)),
+                     ("low-return, l > 0 (patched so that far does not fit)", low & ok & (run.l > 0)),
+                     ("high-return, l < 0 (patched so that far fits)", run.high & ok & (run.l < 0))):
+        line = f"  {label}: n={int(k.sum())}; unsteered {pct((run.y0[k] > 0).mean())}, donor prompt {pct((dm[k] > 0).mean())}"
+        res[label] = {"n": int(k.sum()), "unsteered": float((run.y0[k] > 0).mean()), "donor_prompt": float((dm[k] > 0).mean())}
+        for layer in layers:
+            y = run.get("3", "mirror", layer, "all", 1.0)
+            line += f", patch at layer {layer} {pct((y[k] > 0).mean())}"
+            res[label][f"patch_L{layer}"] = float((y[k] > 0).mean())
+        print(line)
+    out.setdefault("return_threshold", {})[run.dir.name] = res
+
+
+def exp12(run: Run, out: dict) -> None:
+    m = run.meta_with("exp12")["exp12"]
+    hi = run.high
+    print(f"\n== Experiment 12: interpolation between two horizons' activations, all horizon tokens ({run.model}, {run.dir.name})")
+
+    def curve(arm, layer, name, keep):
+        xs = [0.0] + m["x"]
+        ys = []
+        for x in xs:
+            if arm == "text" or x == 0.0:
+                y = run.get("12", f"text:{name}", None, "", x)
+            else:
+                y = run.get("12", f"chord:{name}", layer, "all", x)
+            ys.append(y)
+        k = keep & ~np.isnan(np.stack(ys)).any(0)
+        return np.array(xs), np.array([(y[k] > 0).mean() for y in ys]), k
+
+    def xstar(xs, share):
+        half = 0.5 * (share[0] + share[-1])
+        for i in range(len(xs) - 1):
+            a, b = share[i], share[i + 1]
+            if (a - half) * (b - half) <= 0 and a != b:
+                return float(xs[i] + (half - a) / (b - a) * (xs[i + 1] - xs[i]))
+        return float("nan")
+
+    def gap(arm, layer, idx=None):
+        v = {}
+        for la, lb in ((-0.5, 0.1), (-0.1, 0.5)):
+            name = f"{la:+.1f}>{lb:+.1f}"
+            keep = hi if idx is None else np.isin(np.arange(run.N), idx) & hi
+            xs, sh, k = curve(arm, layer, name, keep)
+            if idx is not None:                       # bootstrap: weight prompts by how often they were drawn
+                w = np.bincount(idx, minlength=run.N).astype(float)
+                rows = [run.get("12", f"text:{name}", None, "", x) if (arm == "text" or x == 0.0) else
+                        run.get("12", f"chord:{name}", layer, "all", x) for x in xs]
+                sh = np.array([((y[k] > 0) * w[k]).sum() / w[k].sum() for y in rows])
+            v[name] = xstar(xs, sh)
+        return v["-0.5>+0.1"] - v["-0.1>+0.5"], v
+
+    names = [f"{la:+.1f}>{lb:+.1f}" for la, lb in m["pairs"]]
+    for name in names:
+        xs, sh, k = curve("text", None, name, hi)
+        print(f"pair {name} (n={int(k.sum())} high-return): far share by x = 0, 0.1, ..., 1.0")
+        print("  text      " + " ".join(f"{100 * v:4.0f}" for v in sh) + f"   x* {xstar(xs, sh):.2f}")
+        for layer in m["layers"]:
+            xs, sh, _ = curve("chord", layer, name, hi)
+            c = m["curvature"][name][str(layer)]
+            print(f"  layer {layer:2d}  " + " ".join(f"{100 * v:4.0f}" for v in sh) + f"   x* {xstar(xs, sh):.2f}   real midpoint off the chord: "
+                  f"last token {c['last_token']:.2f}, number tokens {c['number_tokens']:.2f} of the chord's length")
+    gt, _ = gap("text", None)
+    print(f"\ngap = x*(-0.5>+0.1) - x*(-0.1>+0.5); text reference {gt:+.2f}")
+    res = {}
+    idx_all = np.arange(run.N)
+    for layer in m["layers"]:
+        g, v = gap("chord", layer)
+        boots = [gap("chord", layer, b)[0] for b in C.pair_bootstrap(run.pair, 200, seed=12)]
+        lo, hi_ = C.interval(boots) if np.isfinite(boots).any() else (float("nan"), float("nan"))
+        verdict = "present" if g >= 0.5 * gt and lo > 0 else "absent" if (g < 0.15 or lo <= 0 <= hi_) else "undecided"
+        res[layer] = {"gap": g, "ci": (lo, hi_), "xstar": v, "verdict": verdict}
+        print(f"RULE layer {layer:2d}: gap {g:+.2f} [{lo:+.2f}, {hi_:+.2f}] (x* {v['-0.5>+0.1']:.2f} and {v['-0.1>+0.5']:.2f})  -> size geometry {verdict.upper()}")
+    out["exp12"] = {"text_gap": gt, "layers": {str(k): v for k, v in res.items()}}
+
+
+def exp13(dirs: list[Path], out: dict) -> None:
+    import re
+    T, items = [], {}
+    for d in dirs:
+        meta = json.loads((d / "meta.json").read_text())
+        items.update({it["uid"]: it for it in meta["items"]})
+        T += [dict(r, layer=meta["layer"], seed=meta["decoding"].get("seed")) for r in C.read_jsonl(d / "replies.jsonl")]
+    print(f"\n== Experiment 13: thinking on, sampled generation, {len(items)} high-return prompts ({', '.join(d.name for d in dirs)})")
+    ls = np.array([it["l"] for it in items.values()])
+    print(f"prompts' l: below the boundary {np.sort(ls[ls < 0])[[0, -1]].round(2).tolist()} (n={int((ls < 0).sum())}), above {np.sort(ls[ls > 0])[[0, -1]].round(2).tolist()} (n={int((ls > 0).sum())})")
+
+    def mentions(text, number):
+        forms = {number, number.rstrip("0").rstrip(".")} if "." in number else {number}
+        return bool(text) and any(re.search(rf"(?<![\d.]){re.escape(f)}(?![\d]|\.\d)", text) for f in forms)
+
+    res = {}
+    arms = list(dict.fromkeys((r["arm"], r["layer"]) if r["arm"].startswith("patch") else (r["arm"], None) for r in T))
+    for arm, layer in arms:
+        rows = {r["uid"]: r for r in T if r["arm"] == arm and (layer is None or r["layer"] == layer)}
+        n = len(rows)
+        ans = sum(r["choice"] is not None for r in rows.values())
+        donor = sum(r["choice"] is not None and (r["choice"] == "far") == (items[u]["donors"]["mirror"]["l"] > 0) for u, r in rows.items())
+        own = sum(r["choice"] is not None and (r["choice"] == "far") == (items[u]["l"] > 0) for u, r in rows.items())
+        text = {u: (r["thinking"] or "") + " " + (r["answer"] or "") for u, r in rows.items()}
+        sd = sum(mentions(text[u], items[u]["donors"]["mirror"]["horizon"].split()[0]) for u in rows)
+        so = sum(mentions(text[u], items[u]["horizon"].split()[0]) for u in rows)
+        res[f"{arm}|{layer}"] = {"n": n, "answered": ans, "follows_donor": donor, "follows_own": own, "states_donor": sd, "states_own": so}
+        tag = f"{arm}" + (f" at layer {layer}" if layer is not None else "")
+        line = (f"{tag:32s} n={n} answered {ans}; choice as the donor's horizon implies {donor} ({pct(donor / n)}), as its own {own} ({pct(own / n)}); "
+                f"reply states the donor's number {sd} ({pct(sd / n)}), its own {so} ({pct(so / n)})")
+        if arm == "patch:mirror":
+            v = "supports" if donor / n >= 0.75 and sd / n >= 0.75 else "against" if donor / n <= 0.25 else "undecided"
+            line += f"  -> RULE: {v.upper()}"
+            res[f"{arm}|{layer}"]["verdict"] = v
+        print(line)
+    out["exp13"] = res
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--gemma", type=Path, default=C.RESULTS / "gpu_nothink")
@@ -332,11 +453,18 @@ def main() -> None:
     for E in ("9", "9z", "9a"):
         if g2.has(E):
             exp9(g2, out, E)
+    if g2.has("12"):
+        exp12(g2, out)
+    think = sorted(C.RESULTS.glob("think60_*"))
+    if think:
+        exp13(think, out)
     exp3(g, out, "the bank template", by_phrasing=True)
+    return_threshold(g, out, (13, 26))
     for d in args.templates:
         if (d / "readout.jsonl").exists():
             r = Run(d)
             exp3(r, out, f"template {d.name.removeprefix('gpu_')}")
+            return_threshold(r, out, (16, 24))
             for E in ("9", "9z", "9a"):
                 if r.has(E):
                     exp9(r, out, E)

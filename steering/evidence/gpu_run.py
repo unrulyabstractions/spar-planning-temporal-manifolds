@@ -396,6 +396,7 @@ def main() -> None:
                    help="try 1 to 3 decimals for a donor horizon (tokenizers without one token per digit)")
     p.add_argument("--layers89", type=int, nargs="+", default=[20, 26], help="layers of experiments 8 and 9")
     p.add_argument("--meta-out", default="meta.json", help="file name under --out for this process's meta")
+    p.add_argument("--layers12", type=int, nargs="+", default=[1, 8, 13, 16, 20, 24, 26, 28], help="layers of experiment 12")
     p.add_argument("--exp9-tag", default="9", help="experiment label of the exp9 rows and files (PLAN2.md, amendment 1)")
     p.add_argument("--exp9-drop-zero", action="store_true", help="exp9: leave out the target l_t = 0 (horizon = far delay)")
     p.add_argument("--exp9-absolute", action="store_true",
@@ -840,6 +841,76 @@ def main() -> None:
                 log(f"exp9 generation {kind} {dl:+.1f} at layer {l9}: parsed {len(both)} of {N}; generated choice equals the "
                     f"readout's sign on {same} of {len(both)}")
         log(f"exp9 done; {run.rate()}")
+
+    # -- exp12 (PLAN2.md, round 3): interpolation along the chord between two horizons' activations
+    if "exp12" in args.stages:
+        pairs12 = [(-0.1, 0.5), (-0.5, 0.1), (-0.3, 0.3)]
+        xs = [round(0.1 * k, 1) for k in range(1, 11)]
+        lay = [q for q in args.layers12 if q < L]
+        meta["exp12"] = {"pairs": pairs12, "layers": lay, "x": xs, "curvature": {}}
+
+        def rewrite(it, l_t):
+            """The prompt with its horizon at l_t, the number written in 5 tokens: (text, token indices) or None."""
+            h = donor_horizon(it["d_far"] * 10 ** l_t, 5, it["unit"])
+            if h is None:
+                return None
+            a, b = it["span"]
+            text = it["text"][:a] + h + it["text"][b:]
+            idx, decoded, _ = locate_span(lcm.tok, lcm.chat_text(text, False), text, a, a + len(h))
+            return (text, idx) if decoded.strip() == h else None
+
+        def read(texts_idx: dict, capture_it: bool):
+            """texts_idx {n: (text, idx)} -> y {n}, acts {n: [len(lay), n_tok, d]} (if capture_it)."""
+            ys, acts = {}, {}
+            for style, ns in run.batches(items, sorted(texts_idx)):
+                y, a = run.forward([texts_idx[n][0] for n in ns], style, [items[n]["far_label"] for n in ns],
+                                   [items[n]["labels"] for n in ns], capture=[texts_idx[n][1] for n in ns] if capture_it else None)
+                for i, n in enumerate(ns):
+                    ys[n] = y[i]
+                    if capture_it:
+                        acts[n] = a[i][lay, :len(texts_idx[n][1])].clone()
+            return ys, acts
+
+        for la, lb in pairs12:
+            name = f"{la:+.1f}>{lb:+.1f}"
+            A, B, M = ({n: r for n in all_n if (r := rewrite(items[n], q)) is not None} for q in (la, lb, (la + lb) / 2))
+            ok = [n for n in all_n if n in A and n in B and A[n][1] == B[n][1]]
+            yA, aA = read({n: A[n] for n in ok}, True)
+            yB, aB = read({n: B[n] for n in ok}, True)
+            okm = [n for n in ok if n in M and M[n][1] == A[n][1]]
+            _, aM = read({n: M[n] for n in okm}, True)
+            # how far the real midpoint's activation is from the chord's midpoint, in units of the chord's length
+            curv = {}
+            for li, layer in enumerate(lay):
+                num = torch.stack([(0.5 * (aA[n][li].float() + aB[n][li].float()) - aM[n][li].float()).norm(dim=-1) for n in okm])   # [n, tok]
+                den = torch.stack([(aB[n][li].float() - aA[n][li].float()).norm(dim=-1) for n in okm])
+                ratio = num / den.clamp_min(1e-6)
+                curv[layer] = {"last_token": float(ratio[:, -1].mean()), "number_tokens": float(ratio[:, :-1].mean()),
+                               "chord_norm_last": float(den[:, -1].mean()), "chord_norm_number": float(den[:, :-1].mean())}
+            meta["exp12"]["curvature"][name] = curv
+            log(f"exp12 {name}: {len(ok)} prompts with both ends in the same tokens ({len(okm)} with the midpoint too); "
+                f"midpoint off the chord (share of chord length), last token: " + " ".join(f"L{q}:{curv[q]['last_token']:.2f}" for q in lay))
+            for x, ys in ((0.0, yA), (1.0, yB)):
+                if ("12", f"text:{name}", None, x, "") not in done:
+                    write_row(readout_path, {"exp": "12", "arm": f"text:{name}", "layer": None, "x": x, "where": "", "y": as_list(ys, N)})
+            for x in xs[:-1]:
+                if ("12", f"text:{name}", None, x, "") in done:
+                    continue
+                T = {n: r for n in ok if (r := rewrite(items[n], la + x * (lb - la))) is not None}
+                ys, _ = read(T, False)
+                write_row(readout_path, {"exp": "12", "arm": f"text:{name}", "layer": None, "x": x, "where": "", "y": as_list(ys, N)})
+            for li, layer in enumerate(lay):
+                for x in xs:
+                    key = ("12", f"chord:{name}", layer, x, "all")
+                    if key in done:
+                        continue
+                    def make(style, ns, li=li, layer=layer, x=x):
+                        rows = [{"token_indices": A[n][1], "donor": aB[n][li]} for n in ns]
+                        return {"edit": PatchEdit(), "x": x, "layer": layer, "positions": at_prompt([r["token_indices"] for r in rows]), "rows": rows}
+                    y = run.readout(items, ok, text_of=lambda it, A=A: A[items.index(it)][0], make_edit=make)
+                    write_row(readout_path, {"exp": "12", "arm": f"chord:{name}", "layer": layer, "x": x, "where": "all", "y": as_list(y, N)})
+                    done.add(key)
+            log(f"exp12 {name} done; {run.rate()}")
 
     meta["finished_utc"] = utc_now()
     meta["n_prompt_passes"] = run.n_passes

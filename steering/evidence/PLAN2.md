@@ -179,3 +179,59 @@ carry everything; at layers 23 and 24 neither subset alone does (number tokens 3
 87 to 96%). A centroid over digit tokens of different numbers is not defined. 9a is run on the bank template only
 (layers 20 and 26), where it asks one thing: do centroids by absolute horizon carry less than centroids by l? If
 so, what the last token holds from layer 20 is the comparison with the far delay, not the horizon's size.
+
+## Round 3 (2026-11-29, about 13:50 UTC; written before any of these runs, after everything above was seen)
+
+Alan extended the budget ("as long as you can justify running more tests"; up to $100 today). Each addition has its
+reason stated. Already known when this was written: experiments 8, 9 (Gemma), 10; not yet experiment 11, 9z, 9a.
+
+### Return-threshold check (no new run)
+
+*Why.* A horizon edit should not change the model's return threshold; a general push toward "far" would. On
+low-return prompts (implied return under 7%) the model picks near even when far fits. Reported from experiment 3's
+existing rows, for each run: far share of low-return prompts under the mirror patch, beside the mirror donor
+prompt's and the high-return prompts'. No rule was set before looking (the first look was made before this was
+written): on Gemma, low-return prompts with l < 0 patched to l > 0 choose far on 6% (donor prompt: 6%), against
+89% for the high-return donor prompts.
+
+### Experiment 12: is there a horizon-size geometry at the horizon tokens? (Gemma, bank template)
+
+*Why.* Experiments 8 and 9 say that neither a direction nor the centroid curve shifts the horizon at the last
+token. Before concluding that there is nothing to steer along, test the geometry directly and at every token.
+Take two rewrites of one prompt, A at l_a and B at l_b, with the number written in the same number of tokens. Move
+A's horizon-token activations a fraction x of the way to B's, at one layer. If activation space near these points
+is organised by horizon size, the answer should switch at the x where the straight line passes the boundary: early
+for (l_a, l_b) = (−0.1, +0.5), late for (−0.5, +0.1). If the tokens hold digits and not a size (two numbers
+superposed), the switch has no reason to depend on which end is nearer the boundary.
+
+*Design.* Pairs (−0.1, +0.5), (−0.5, +0.1), (−0.3, +0.3); x = 0.1 to 1.0; layers 1, 8, 13, 16, 20, 24, 26, 28;
+all horizon tokens; all 200 prompts; readout. Text reference: the prompt actually rewritten to l_a + x(l_b − l_a).
+Also recorded: how far the real midpoint's activation lies from the chord's midpoint, as a share of the chord's
+length (a direct measure of curvature), per layer, for the last token and the number tokens.
+
+*Measure.* x* = the x at which the far share of high-return prompts crosses halfway between its values at x = 0
+and x = 1 (linear interpolation between grid points; pair-bootstrap interval). Gap = x*(−0.5, +0.1) −
+x*(−0.1, +0.5). The text reference gives the gap of a perfect size code (about 0.67).
+
+*Rule, per layer.* **Size geometry present** if the gap is at least half the text's gap and its 95% interval
+excludes 0. **Absent** if the gap is below 0.15 or its interval includes 0. Otherwise undecided. A layer where it
+is present is a candidate site for steering along a curve; if it is absent at all eight layers, the report's
+statement is that the horizon is not stored as a steerable size at its own tokens in this prompt format.
+
+### Experiment 13: thinking on, more prompts, and edits that are not a text rewrite (Gemma, bank template)
+
+*Why.* Experiment 6 was 24 prompts with one seed and all 12 above-boundary prompts within 0.09 of the boundary;
+it is the only evidence that a prompt-side edit survives reasoning, and the completion plan's thinking-on
+confirmation rests on it. Second, from layer 20 the last token alone carries about two thirds of the effect with
+thinking off, while the number tokens still spell the original horizon. With thinking on the model restates the
+horizon in its reasoning. Does an edit that leaves the written number readable survive that? If not, any
+thinking-on confirmation must edit the number tokens.
+
+*Design.* `exp6_thinking_on.py --per-cell 15` (60 high-return prompts: 15 per side and option order), sampled,
+seed 0, cap 4096. Arms: unsteered; mirror donor prompt; mirror patch, all horizon tokens, layer 13; the same at
+layer 26; mirror patch at layer 26, last token only; at layer 26, number tokens only.
+
+*Rules.* Confirmatory (experiment 6's rule as shares): the all-token patch **supports** at a layer if the choice
+follows the donor on at least 75% of prompts and the reply states the donor's number on at least 75%; **against**
+at 25% or less following. Exploratory, no rule: the last-token and number-token arms (choice following the donor;
+which number the reasoning states).

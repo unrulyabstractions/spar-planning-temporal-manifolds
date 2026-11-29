@@ -78,6 +78,7 @@ def main() -> None:
     p.add_argument("--batch", type=int, default=8)
     p.add_argument("--max-new", type=int, default=4096)
     p.add_argument("--arms", nargs="+", default=["unsteered", "patch:mirror", "donor_prompt", "patch:same"])
+    p.add_argument("--seed", type=int, default=0)
     p.add_argument("--temperature", type=float)
     p.add_argument("--top-p", type=float)
     p.add_argument("--top-k", type=int)
@@ -88,7 +89,7 @@ def main() -> None:
     out = args.out / "replies.jsonl"
     done = {(r["arm"], r["uid"]) for r in C.read_jsonl(out)} if out.exists() else set()
     lcm = LocalChatModel(args.model, allow_offload=args.allow_offload)
-    decoding = resolve_decoding("sample", True, args.model, args.temperature, args.top_p, args.top_k, seed=0)
+    decoding = resolve_decoding("sample", True, args.model, args.temperature, args.top_p, args.top_k, seed=args.seed)
     items = build(lcm, C.bank(), args.per_cell)
     log(f"{len(items)} prompts; layer {args.layer}; decoding {decoding.settings()}; code {code_commit()}")
     (args.out / "meta.json").write_text(json.dumps({
@@ -112,8 +113,13 @@ def main() -> None:
             elif arm == "unsteered":
                 replies = lcm.generate([it["text"] for it in group], True, args.max_new, decoding)
             else:
-                name = arm.split(":")[1]
-                rows = [{"token_indices": it["token_indices"], "donor": donor_activations(it, name)} for it in group]
+                name = arm.split(":")[1]                      # patch:<donor>[:last | :number]: which horizon tokens
+                part = arm.split(":")[2] if arm.count(":") == 2 else "all"
+                rows = []
+                for it in group:
+                    k = len(it["token_indices"])
+                    keep = [k - 1] if part == "last" else list(range(k - 1)) if part == "number" else list(range(k))
+                    rows.append({"token_indices": [it["token_indices"][j] for j in keep], "donor": donor_activations(it, name)[keep]})
                 with steering(lcm.model, PatchEdit(), 1.0, args.layer, at_prompt([r["token_indices"] for r in rows]), rows=rows):
                     replies = lcm.generate([it["text"] for it in group], True, args.max_new, decoding)
             with open(out, "a") as f:
