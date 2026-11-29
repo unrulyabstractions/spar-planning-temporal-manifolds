@@ -142,44 +142,63 @@ def exp8(run: Run, out: dict) -> None:
                    "null": {f"{a}|{b}": v for (a, b), v in null.items()}, "text_shift_report": t}
 
 
-def exp9(run: Run, out: dict) -> None:
-    m = run.meta_with("exp9")["exp9"]
+def exp9(run: Run, out: dict, E: str = "9") -> None:
+    """E: the experiment label ("9"; "9z" without the target l_t = 0; "9a" with absolute targets). The rules of
+    PLAN2.md are scored for "9" only; the others are exploratory (amendment 1)."""
+    m = run.meta_with(f"exp{E}")[f"exp{E}"]
     layers, targets, L = m["layers"], m["targets"], m["rule_layer"]
+    absolute = m.get("absolute", False)
     hs, hr = run.high & run.sel, run.high & run.rep
-    big = [t for t in targets if abs(t) >= 0.2]
-    print(f"\n== Experiment 9: the curve by replacement at the last horizon token ({run.model}); layers {layers}, rule layer {L}")
+    d_log = np.log10(np.array([it["d_far"] for it in run.items])) if absolute else np.zeros(run.N)
+    print(f"\n== Experiment {E}: the curve by replacement at the last horizon token ({run.model}, {run.dir.name}); layers {layers}, "
+          f"rule layer {L}; targets: {'absolute log10(years)' if absolute else 'l_t'} {targets[0]:+.1f} to {targets[-1]:+.1f}"
+          f"{'' if 0.0 in targets or absolute else ', without 0'}")
     print(f"gate: {m['gate']}; centroids from {m['n_centroid_prompts']} selection-half prompts; largest rewrite error {m['max_rewrite_l_error']:.4f} decades")
     for layer in layers:
         q = m[f"L{layer}"]
         print(f"layer {layer}: centroid norm {q['centroid_norm']:.1f}; share of centroid variance on PCs 1-4 "
               f"{[round(v, 3) for v in q['pc_variance_share'][:4]]}; adjacent centroid distances {[round(v, 1) for v in q['adjacent_centroid_distance']]}")
 
-    def follow(arm, layer, keep):
-        v = []
-        for t in big:
-            y = run.get("9", arm, layer, "last" if layer is not None else "", t)
-            v += list(((y > 0) == (t > 0))[keep])
-        return float(np.mean(v))
+    def pairs(arm, layer, keep):
+        """(effective l, far chosen) over all (prompt in keep, target) pairs; arm None = the unedited prompt."""
+        le, far = [], []
+        for t in targets:
+            y = run.y0 if arm is None else run.get(E, arm, layer, "last" if layer is not None else "", t)
+            le += list((t - d_log)[keep])
+            far += list((y > 0)[keep])
+        return np.array(le), np.array(far, float)
 
-    none = {h: float(np.mean([((run.y0 > 0) == (t > 0))[k].mean() for t in big])) for h, k in (("sel", hs), ("rep", hr))}
+    def follow(arm, layer, keep):
+        le, far = pairs(arm, layer, keep)
+        k = np.abs(le) >= 0.2 - 1e-9
+        return float(((far == 1) == (le > 0))[k].mean())
+
+    def pooled(arm, layer):
+        le, far = pairs(arm, layer, hr)
+        f = C.fit4(le, far)
+        return f"switch {f['loc']:+.3f}, plateaus {f['lo']:.2f} / {f['hi']:.2f}"
+
+    none = {h: follow(None, None, k) for h, k in (("sel", hs), ("rep", hr))}
+    shown = [t for t in targets if abs(t - round(t * 5) / 5) < 1e-9] if absolute else targets     # every 0.2 if absolute
     res = {}
     for layer in layers:
-        print(f"\nlayer {layer}: far share on report-half high-return prompts (n={int(hr.sum())}) after the edit, by target l_t")
-        print("target    " + " ".join(f"{t:+5.1f}" for t in targets) + "   | follows target, |l_t| >= 0.2: report (selection)   recovered")
+        print(f"\nlayer {layer}: far share on report-half high-return prompts (n={int(hr.sum())}) after the edit, by target")
+        print("target    " + " ".join(f"{t:+5.1f}" for t in shown) + "   | follows target, |effective l| >= 0.2: report (selection)   recovered | pooled fit")
         text = (follow("text", None, hr), follow("text", None, hs))
-        print("text      " + " ".join(f"{100 * (run.get('9', 'text', None, '', t)[hr] > 0).mean():5.0f}" for t in targets) +
-              f"   | {pct(text[0])} ({pct(text[1])})")
+        print("text      " + " ".join(f"{100 * (run.get(E, 'text', None, '', t)[hr] > 0).mean():5.0f}" for t in shown) +
+              f"   | {pct(text[0])} ({pct(text[1])})           | {pooled('text', None)}")
         own = follow("own", layer, hr)
         for arm in ("own", "replace", "moveto", "sub4"):
             f, fs = follow(arm, layer, hr), follow(arm, layer, hs)
             rec = (f - none["rep"]) / (own - none["rep"]) if own > none["rep"] else np.nan
             res[(layer, arm)] = {"follow_report": f, "follow_selection": fs, "recovered_of_own": rec}
-            print(f"{arm:9s} " + " ".join(f"{100 * (run.get('9', arm, layer, 'last', t)[hr] > 0).mean():5.0f}" for t in targets) +
-                  f"   | {pct(f)} ({pct(fs)})   {rec:5.2f}")
+            print(f"{arm:9s} " + " ".join(f"{100 * (run.get(E, arm, layer, 'last', t)[hr] > 0).mean():5.0f}" for t in shown) +
+                  f"   | {pct(f)} ({pct(fs)})   {rec:5.2f}   | {pooled(arm, layer)}")
         print(f"unedited prompts follow the targets on {pct(none['rep'])} (the no-effect level); text rewrite {pct(text[0])}")
     best = max(res[(L, "replace")]["recovered_of_own"], res[(L, "moveto")]["recovered_of_own"])
     v1 = "supports" if best >= 0.8 else "against" if best < 0.25 else "undecided"
-    print(f"\nRULE 1 at layer {L}: replace recovers {res[(L, 'replace')]['recovered_of_own']:.2f} and moveto "
+    v1 = v1 if E == "9" else f"exploratory ({v1} by rule 1's thresholds)"
+    print(f"\n{'RULE 1' if E == '9' else 'as rule 1'} at layer {L}: replace recovers {res[(L, 'replace')]['recovered_of_own']:.2f} and moveto "
           f"{res[(L, 'moveto')]['recovered_of_own']:.2f} of the per-prompt patch's effect  -> {v1.upper()}")
 
     t = run.text_shift(hr)
@@ -188,7 +207,7 @@ def exp9(run: Run, out: dict) -> None:
     shift = {}
     for layer in layers:
         for d in (0.1, 0.2, 0.3):
-            ys = {a: (run.get("9", a, layer, "last", d), run.get("9", a, layer, "last", -d)) for a in ("curve", "line")}
+            ys = {a: (run.get(E, a, layer, "last", d), run.get(E, a, layer, "last", -d)) for a in ("curve", "line")}
             Dc, Dl = run.D(*ys["curve"], hr), run.D(*ys["line"], hr)
             idx = np.flatnonzero(hr)
             boots = []
@@ -201,8 +220,8 @@ def exp9(run: Run, out: dict) -> None:
             shift[(layer, d)] = {"curve": (Dc, run.deep_change(ys["curve"], hr)), "line": (Dl, run.deep_change(ys["line"], hr)), "diff_ci": (lo, hi)}
             print(f"{layer:5d} {d:3.1f}   {Dc:+.3f}  {pct(shift[(layer, d)]['curve'][1])}  {norms[f'curve:{d:+.1f}']:7.2f}   | "
                   f"{Dl:+.3f}  {pct(shift[(layer, d)]['line'][1])}  {norms[f'line:{d:+.1f}']:7.2f}   | {Dc - Dl:+.3f} [{lo:+.3f}, {hi:+.3f}]")
-    shuf = sorted({r["arm"] for r in run.R if r["exp"] == "9" and r["arm"].startswith("shuffle")})
-    nullD = [run.D(run.get("9", a, L, "last", 0.2), run.get("9", a, L, "last", -0.2), hr) for a in shuf]
+    shuf = sorted({r["arm"] for r in run.R if r["exp"] == E and r["arm"].startswith("shuffle")})
+    nullD = [run.D(run.get(E, a, L, "last", 0.2), run.get(E, a, L, "last", -0.2), hr) for a in shuf]
     Dc, dc = shift[(L, 0.2)]["curve"]
     above = sum(abs(Dc) > abs(a) for a in nullD)
     if Dc < 0 and abs(Dc) >= 0.5 * abs(t[0]) and dc <= 0.10 and above == len(shuf):
@@ -212,16 +231,17 @@ def exp9(run: Run, out: dict) -> None:
     else:
         v2 = "undecided"
     print(f"shuffled curves at layer {L}, d 0.2: |D| largest {max(map(abs, nullD)):.3f}, median {np.median(np.abs(nullD)):.3f} (K={len(shuf)})")
-    print(f"RULE 2 at layer {L}: curve shift +-0.2: D {Dc:+.3f} against the text's {t[0]:+.3f}; deep-side change {pct(dc)}; "
+    v2 = v2 if E == "9" else f"exploratory ({v2} by rule 2's thresholds)"
+    print(f"{'RULE 2' if E == '9' else 'as rule 2'} at layer {L}: curve shift +-0.2: D {Dc:+.3f} against the text's {t[0]:+.3f}; deep-side change {pct(dc)}; "
           f"|D| above {above} of {len(shuf)} shuffled curves  -> {v2.upper()}")
     for (arm, layer), replies in run.G.items():
-        if arm.startswith("9:"):
+        if arm.startswith("9:") and E == "9":
             kind, d = arm.split(":")[1], float(arm.split(":")[2])
-            y = run.get("9", kind, layer, "last", d)
+            y = run.get(E, kind, layer, "last", d)
             ok = [n for n in range(run.N) if replies[n] and replies[n]["choice"]]
             same = sum((y[n] > 0) == (replies[n]["choice"] == "far") for n in ok)
             print(f"generation check, {kind} {d:+.1f} at layer {layer}: parsed {len(ok)} of {run.N}; generated choice = readout sign on {same}")
-    out.setdefault("exp9", {})[run.dir.name] = {
+    out.setdefault(f"exp{E}", {})[run.dir.name] = {
         "rule_layer": L, "rule1": v1, "rule2": v2, "follow": {f"{a}|{b}": v for (a, b), v in res.items()},
         "shift": {f"{a}|{b}": v for (a, b), v in shift.items()}, "shuffle_D": nullD, "text_shift_report": t, "no_effect_level": none}
 
@@ -309,18 +329,24 @@ def main() -> None:
               f"first run's on {int(((g2.y0 > 0) != (g.y0 > 0)).sum())} of {g.N} prompts (largest |difference| {np.abs(g2.y0 - g.y0).max():.3f} logits)")
     if g2.has("8"):
         exp8(g2, out)
-    if g2.has("9"):
-        exp9(g2, out)
+    for E in ("9", "9z", "9a"):
+        if g2.has(E):
+            exp9(g2, out, E)
     exp3(g, out, "the bank template", by_phrasing=True)
     for d in args.templates:
         if (d / "readout.jsonl").exists():
-            exp3(Run(d), out, f"template {d.name.removeprefix('gpu_')}")
+            r = Run(d)
+            exp3(r, out, f"template {d.name.removeprefix('gpu_')}")
+            for E in ("9", "9z", "9a"):
+                if r.has(E):
+                    exp9(r, out, E)
     for d in args.models:
         if (d / "readout.jsonl").exists():
             r = Run(d)
             exp3(r, out, "the bank template, second model")
-            if r.has("9"):
-                exp9(r, out)
+            for E in ("9", "9z", "9a"):
+                if r.has(E):
+                    exp9(r, out, E)
     (C.RESULTS / "gpu2_summary.json").write_text(json.dumps(out, indent=1, default=lambda o: None) + "\n")
 
 

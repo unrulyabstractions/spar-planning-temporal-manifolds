@@ -396,6 +396,10 @@ def main() -> None:
                    help="try 1 to 3 decimals for a donor horizon (tokenizers without one token per digit)")
     p.add_argument("--layers89", type=int, nargs="+", default=[20, 26], help="layers of experiments 8 and 9")
     p.add_argument("--meta-out", default="meta.json", help="file name under --out for this process's meta")
+    p.add_argument("--exp9-tag", default="9", help="experiment label of the exp9 rows and files (PLAN2.md, amendment 1)")
+    p.add_argument("--exp9-drop-zero", action="store_true", help="exp9: leave out the target l_t = 0 (horizon = far delay)")
+    p.add_argument("--exp9-absolute", action="store_true",
+                   help="exp9: targets are absolute horizons, log10(years) from -0.2 to 2.2, not multiples of the far delay")
     args = p.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -693,13 +697,19 @@ def main() -> None:
 
     # -- exp9 (PLAN2.md): the curve by replacement at the last horizon token
     if "exp9" in args.stages:
-        targets = [round(-0.5 + 0.1 * k, 1) for k in range(11)]
+        E9 = args.exp9_tag
+        sfx = "" if E9 == "9" else f"_{E9}"
+        absolute = args.exp9_absolute
+        targets = [round(-0.2 + 0.1 * k, 1) for k in range(25)] if absolute else [round(-0.5 + 0.1 * k, 1) for k in range(11)]
+        if args.exp9_drop_zero:
+            targets = [t for t in targets if t != 0.0]
+        lo_t, hi_t = targets[0], targets[-1]
         lay = list(args.layers89)
         rew = [[None] * N for _ in targets]            # rew[k][n] = {"text", "horizon", "l", "last"}
-        with open(args.out / "rewrites.jsonl", "w") as f:
+        with open(args.out / f"rewrites{sfx}.jsonl", "w") as f:
             for k, t in enumerate(targets):
                 for n, it in enumerate(items):
-                    h = f"{it['d_far'] * 10 ** t:.2f} {it['unit']}"
+                    h = f"{(1.0 if absolute else it['d_far']) * 10 ** t:.2f} {it['unit']}"
                     a, b = it["span"]
                     text = it["text"][:a] + h + it["text"][b:]
                     idx, decoded, _ = locate_span(lcm.tok, lcm.chat_text(text, False), text, a, a + len(h))
@@ -707,7 +717,7 @@ def main() -> None:
                         raise SystemExit(f"{it['uid']}: rewrite tokens decode to {decoded!r}, not {h!r}")
                     rew[k][n] = {"text": text, "horizon": h, "l": math.log10(float(h.split()[0]) / it["d_far"]), "last": idx[-1]}
                     f.write(json.dumps({"uid": it["uid"], "target": t, "horizon": h, "l": rew[k][n]["l"]}) + "\n")
-        worst = max(abs(rew[k][n]["l"] - t) for k, t in enumerate(targets) for n in all_n)
+        worst = max(abs(rew[k][n]["l"] - (t - math.log10(items[n]["d_far"]) if absolute else t)) for k, t in enumerate(targets) for n in all_n)
         log(f"exp9: {len(targets)} targets x {N} prompts rewritten; largest |l of the rewrite - target| {worst:.4f}")
         acts9 = torch.zeros(len(targets), N, len(lay), acts0[0].shape[-1])
         for k, t in enumerate(targets):
@@ -718,23 +728,27 @@ def main() -> None:
                 for i, n in enumerate(ns):
                     ys[n] = y[i]
                     acts9[k, n] = a[i, lay, 0].float()
-            if ("9", "text", None, t, "") not in done:
-                write_row(readout_path, {"exp": "9", "arm": "text", "layer": None, "x": t, "where": "", "y": as_list(ys, N)})
-                done.add(("9", "text", None, t, ""))
+            if (E9, "text", None, t, "") not in done:
+                write_row(readout_path, {"exp": E9, "arm": "text", "layer": None, "x": t, "where": "", "y": as_list(ys, N)})
+                done.add((E9, "text", None, t, ""))
         log(f"exp9: rewrites read and captured; {run.rate()}")
         sel_idx = [n for n in all_n if sel[n]]
         tt = np.array(targets)
         last_idx = [[it["token_indices"][-1]] for it in items]
-        own_l = np.clip(np.array([it["l"] for it in items]), -0.5, 0.5)
-        meta["exp9"] = {"targets": targets, "layers": lay, "n_centroid_prompts": len(sel_idx), "max_rewrite_l_error": worst}
-        np.savez(args.out / "centroids.npz", targets=tt,
+        # a prompt's own place on the target axis: l, or (absolute targets) log10 of its horizon in years
+        own_l = np.clip(np.array([it["l"] + math.log10(it["d_far"]) if absolute else it["l"] for it in items]), lo_t, hi_t)
+        d_log = np.array([math.log10(it["d_far"]) for it in items])
+        EK = f"exp{E9}"
+        meta[EK] = {"targets": targets, "layers": lay, "n_centroid_prompts": len(sel_idx), "max_rewrite_l_error": worst,
+                    "absolute": absolute, "tag": E9}
+        np.savez(args.out / f"centroids{sfx}.npz", targets=tt,
                  **{f"L{layer:02d}": acts9[:, sel_idx, li].mean(1).numpy() for li, layer in enumerate(lay)})
 
         def curve_at(Cn: np.ndarray, l: np.ndarray) -> np.ndarray:
             """Piecewise-linear curve through the rows of Cn (at `targets`), at each l (clamped): [len(l), d]."""
-            pos = (np.clip(l, -0.5, 0.5) + 0.5) / 0.1
-            i = np.minimum(np.floor(pos).astype(int), len(targets) - 2)
-            frac = (pos - i)[:, None]
+            l = np.clip(l, lo_t, hi_t)
+            i = np.clip(np.searchsorted(tt, l, side="right") - 1, 0, len(targets) - 2)
+            frac = ((l - tt[i]) / (tt[i + 1] - tt[i]))[:, None]
             return (1 - frac) * Cn[i] + frac * Cn[i + 1]
 
         def row_arm(edit, layer, vec_of):
@@ -756,7 +770,7 @@ def main() -> None:
         g1 = max(abs(y_rep[n] - y_add[n]) for n in all_n)
         g2 = max(abs(y_sub[n] - y0[n]) for n in all_n)
         log(f"exp9 gate at layer {layer0}: max |replace - add of the difference| {g1:.4f}; max |own-subspace replace - unsteered| {g2:.4f}")
-        meta["exp9"]["gate"] = {"replace_vs_add": g1, "own_subspace_vs_unsteered": g2}
+        meta[EK]["gate"] = {"replace_vs_add": g1, "own_subspace_vs_unsteered": g2}
         if g1 > 0.5 or g2 > 0.5:
             raise SystemExit("exp9 gate failed: the per-prompt edits do not act as specified")
 
@@ -769,44 +783,45 @@ def main() -> None:
             B = torch.from_numpy(Vt[:4].astype(np.float32))
             shifts = (0.1, -0.1, 0.2, -0.2, 0.3, -0.3)
             norms = {f"curve:{dl:+.1f}": float(np.linalg.norm(curve_at(Cn, own_l + dl) - own_c, axis=1).mean()) for dl in shifts}
-            norms.update({f"line:{dl:+.1f}": float((np.abs(np.clip(own_l + dl, -0.5, 0.5) - own_l) * np.linalg.norm(beta)).mean()) for dl in shifts})
-            meta["exp9"][f"L{layer}"] = {
+            norms.update({f"line:{dl:+.1f}": float((np.abs(np.clip(own_l + dl, lo_t, hi_t) - own_l) * np.linalg.norm(beta)).mean()) for dl in shifts})
+            meta[EK][f"L{layer}"] = {
                 "pc_variance_share": (S ** 2 / (S ** 2).sum()).tolist(), "beta_norm_per_decade": float(np.linalg.norm(beta)),
                 "centroid_norm": float(np.linalg.norm(Cn, axis=1).mean()),
                 "adjacent_centroid_distance": np.linalg.norm(np.diff(Cn, axis=0), axis=1).tolist(), "mean_edit_norm": norms}
-            log(f"  exp9 layer {layer}: centroid norm {meta['exp9'][f'L{layer}']['centroid_norm']:.1f}; variance on PCs "
+            log(f"  exp9 layer {layer}: centroid norm {meta[EK][f'L{layer}']['centroid_norm']:.1f}; variance on PCs "
                 f"{[round(float(v), 3) for v in (S ** 2 / (S ** 2).sum())[:4]]}; |beta| per decade {np.linalg.norm(beta):.2f}; "
                 f"adjacent centroid distances {[round(float(v), 2) for v in np.linalg.norm(np.diff(Cn, axis=0), axis=1)]}")
             for k, t in enumerate(targets):
-                run_arm("9", "own", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: acts9[k, n, li].numpy()))
-                run_arm("9", "replace", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: Cn[k]))
-                run_arm("9", "moveto", layer, t, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, k=k: Cn[k] - own_c[n]))
-                run_arm("9", "sub4", layer, t, "last", all_n, row_arm(RowEdit("subspace", B), layer, lambda n, k=k: Cn[k]))
+                run_arm(E9, "own", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: acts9[k, n, li].numpy()))
+                run_arm(E9, "replace", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: Cn[k]))
+                run_arm(E9, "moveto", layer, t, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, k=k: Cn[k] - own_c[n]))
+                run_arm(E9, "sub4", layer, t, "last", all_n, row_arm(RowEdit("subspace", B), layer, lambda n, k=k: Cn[k]))
             for dl in shifts:
                 moved = curve_at(Cn, own_l + dl)
-                run_arm("9", "curve", layer, dl, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, moved=moved: moved[n] - own_c[n]))
-                step = np.clip(own_l + dl, -0.5, 0.5) - own_l
-                run_arm("9", "line", layer, dl, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, step=step: step[n] * beta))
+                run_arm(E9, "curve", layer, dl, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, moved=moved: moved[n] - own_c[n]))
+                step = np.clip(own_l + dl, lo_t, hi_t) - own_l
+                run_arm(E9, "line", layer, dl, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, step=step: step[n] * beta))
             rng = np.random.default_rng(20261129)
             for k in range(19):
                 Cp = Cn[rng.permutation(len(targets))]
                 base_p = curve_at(Cp, own_l)
                 for dl in (0.2, -0.2):
                     moved = curve_at(Cp, own_l + dl)
-                    run_arm("9", f"shuffle{k:02d}", layer, dl, "last", all_n,
+                    run_arm(E9, f"shuffle{k:02d}", layer, dl, "last", all_n,
                             row_arm(RowEdit("add"), layer, lambda n, moved=moved, base_p=base_p: moved[n] - base_p[n]))
-            rows9 = [r for r in rows_of("9") if r["arm"] == "replace" and r["layer"] == layer and abs(r["x"]) >= 0.2]
+            rows9 = [r for r in rows_of(E9) if r["arm"] == "replace" and r["layer"] == layer]
             keep = [n for n in all_n if sel[n] and high[n]]
-            follow_sel[layer] = float(np.mean([(r["y"][n] > 0) == (r["x"] > 0) for r in rows9 for n in keep]))
+            eff = lambda r, n: r["x"] - d_log[n] if absolute else r["x"]          # the target as a multiple of the far delay
+            follow_sel[layer] = float(np.mean([(r["y"][n] > 0) == (eff(r, n) > 0) for r in rows9 for n in keep if abs(eff(r, n)) >= 0.2]))
             log(f"  exp9 layer {layer} done: replace follows the target on {follow_sel[layer]:.3f} of the selection half; {run.rate()}")
         l9 = max(lay, key=lambda q: follow_sel[q])
-        meta["exp9"]["replace_follow_selection_half"] = follow_sel
-        meta["exp9"]["rule_layer"] = l9
+        meta[EK]["replace_follow_selection_half"] = follow_sel
+        meta[EK]["rule_layer"] = l9
         li = lay.index(l9)
         Cn = acts9[:, sel_idx, li].mean(1).double().numpy()
         own_c = curve_at(Cn, own_l)
         beta = ((tt - tt.mean())[:, None] * (Cn - Cn.mean(0))).sum(0) / ((tt - tt.mean()) ** 2).sum()
-        for kind in ("curve", "line"):
+        for kind in ("curve", "line") if E9 == "9" else ():
             for dl in (0.2, -0.2):
                 if (f"9:{kind}:{dl:+.1f}", l9) in gens:
                     continue
@@ -814,7 +829,7 @@ def main() -> None:
                     moved = curve_at(Cn, own_l + dl)
                     make = row_arm(RowEdit("add"), l9, lambda n, moved=moved: moved[n] - own_c[n])
                 else:
-                    step = np.clip(own_l + dl, -0.5, 0.5) - own_l
+                    step = np.clip(own_l + dl, lo_t, hi_t) - own_l
                     make = row_arm(RowEdit("add"), l9, lambda n, step=step: step[n] * beta)
                 g = run.generate(items, all_n, args.max_new, args.gen_batch, make_edit=make)
                 gens[(f"9:{kind}:{dl:+.1f}", l9)] = {"arm": f"9:{kind}:{dl:+.1f}", "layer": l9, "replies": as_list(g, N)}

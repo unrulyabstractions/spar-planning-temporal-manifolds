@@ -135,3 +135,37 @@ donor differs by at most 10 points between readout and generation). Experiment 9
 ## Cost
 
 One A100 80 GB, estimated 3 to 4 hours, about $5. Alan's personal vast.ai account, as on 2026-11-27.
+
+## Amendment 1 (2026-11-29, about 13:10 UTC; made AFTER seeing experiments 8 and 9 on Gemma)
+
+What was seen. Experiment 8: no fitted direction moves the switch point on the report half at any strength below
+the general-push regime (rule: against). Experiment 9: replacing the last horizon token's activation by the
+centroid recovers 0.63 of the per-prompt patch at layer 26 (rule 1: undecided); translation along the centroid
+curve does not move the switch point (rule 2: against). Two things in the data were not anticipated:
+
+1. **The centroid at l_t = 0 is an outlier.** The rewrite at l_t = 0 states the far option's own delay ("5.00
+   years" beside "in 5 years"), and its centroid sits 32 to 47 units from both neighbours, against 6 to 14 between
+   other neighbours. The other ten centroids lie on a smooth, monotone curve. Every `curve` arm interpolates through
+   that point for prompts near the boundary, which are the prompts that decide the switch point.
+2. **The deep-side shares are too coarse on one half.** The report half has 12 high-return prompts with l ≤ −0.25
+   and 8 with l ≥ +0.25, so one prompt is 8 to 12.5 points, and the text rewrite by ±0.2 itself changes a deep-side
+   share by 25 points. The 10-point clause could not be met by a perfect edit. The rules' verdicts stand as
+   written; the results report also gives each arm's pooled switch fit (below), which does not have this problem.
+
+Additions, all exploratory (no pass or fail; reported as found):
+
+- **Experiment 9z**: experiment 9 on Gemma, bank template, layers 20 and 26, with the target l_t = 0 left out
+  (ten targets; the curve interpolates from −0.1 to +0.1 directly). Same arms. `--exp9-tag 9z --exp9-drop-zero`.
+- **Experiment 9a**: absolute targets. In the bank template the horizon comes after the options, so by the last
+  horizon token the model can already have compared the horizon with the far delay, and what a centroid over l
+  carries may be that comparison and not the horizon's size. In `prose_first` the horizon comes before the options,
+  so its tokens can only hold the horizon itself. Targets: log10(horizon in years) from −0.2 to 2.2 in steps of
+  0.1 (25 targets; the far delays are 2 to 50 years); each prompt rewritten to each; centroids over the selection
+  half by absolute horizon; arms `own`, `replace`, `moveto`, `sub4`, `curve`, `line`, `shuffle` as before, with a
+  prompt's own place on the axis being log10 of its horizon. Run on `prose_first` (where it should work if the
+  horizon's size is stored at its tokens) and on the bank template (where the same centroids should carry less).
+  Layers: chosen from `prose_first`'s experiment 3 profile once it is seen. `--exp9-tag 9a --exp9-absolute`.
+- **Pooled switch fit**, for every experiment 9 variant: for an arm, all (report-half high-return prompt, target)
+  pairs are pooled, each with its effective l (the target as a multiple of that prompt's far delay), and the
+  free-plateau switch is fitted to them. An edit that carries the horizon gives a switch near 0 and plateaus like
+  the text rewrite's; one that carries nothing gives a flat line.
