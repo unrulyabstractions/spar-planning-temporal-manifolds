@@ -1,0 +1,137 @@
+# Second round: fine strength sweep, the curve by replacement, other templates, a second model
+
+Written 2026-11-29 before any of these runs. Follows `PLAN.md` and `RESULTS.md`; same definitions (l, high-return
+prompts, readout, selection half = odd pair numbers, report half = even, switch point by `common.fit4`). All runs are
+thinking off, greedy. Scripts: `gpu_run.py` (stages exp8, exp9; options `--template`, `--meta-out`),
+`analyze2.py`.
+
+Known before writing this (and so not evidence against the rules being post hoc): everything in `RESULTS.md`; and
+Jared's reports of 2026-11-27 and 2026-11-28 on Qwen3-8B with thinking on (branch `origin/jared`,
+`jared/autoresearch/`): pushes along fitted directions at the horizon tokens do not beat random directions; a patch
+restricted to 4 principal components of the horizon means carries about half of the full patch.
+
+**Deep-side shares** (used by several rules): among high-return prompts, the share choosing far on those with
+l ≤ −0.25, and on those with l ≥ +0.25. A horizon shift of 0.2 or less should leave both nearly unchanged; a
+general push toward one option changes one of them.
+
+## Experiment 8: fine strength sweep of the fitted directions (Gemma)
+
+*Question.* The pilot (experiment 7) used strengths of 0.1 to 0.8 of the typical activation norm and saw a general
+push. At smaller strengths, does any fitted direction shift the switch point and leave the deep-side shares alone?
+
+*Design.* Add x · (typical norm) · (unit direction) at the last horizon token (" years"), layers 20 and 26.
+Directions from experiment 1, site `horizon_last`: `caa`, `caa_near_only`, `probe`, `probe_adj`, and `choice` (the
+general-push control). x ∈ ±{0.0125, 0.025, 0.05, 0.075, 0.1, 0.15}. 19 random directions (seed 20261129) at
+x ∈ ±{0.05, 0.1}. All 200 verification prompts, readout.
+
+*Measure.* For a direction, layer and strength: D = switch(+x) − switch(−x) on high-return prompts; the largest
+change of a deep-side share against unsteered, over both signs.
+
+*Rule.* On the selection half, among the four fitted directions (not `choice`), both layers and all strengths, take
+the arm with the largest |D| whose deep-side shares change by at most 10 points; if none qualifies, the verdict is
+"against" at once. On the report half, that arm **supports** "a fitted direction shifts the horizon" if |D| ≥ 0.15,
+the deep-side shares change by at most 10 points, and |D| exceeds that of all 19 random directions at the same layer
+and the nearest strength not below x that has random arms (0.1 for x above 0.1). **Against** if |D| < 0.075 or the
+deep-side shares change by more than 20 points. Otherwise undecided. `choice` is reported beside it under the same
+measure: if `choice` also passes, the measure does not separate the two and the verdict is "undecided" whatever
+the fitted arm does.
+
+## Experiment 9: the curve by replacement at the last horizon token (Gemma)
+
+*Question.* Experiment 3's partial patches gave a dose response, and a patch needs a second prompt. Can the
+*average* activation for a target horizon stand in for the donor? That is the published curve recipe (replace the
+activation with the point of a curve through per-horizon means) built from a patch that is known to work.
+
+*Design.* Targets l_t ∈ {−0.5, −0.4, …, +0.5} (11 values). Every verification prompt is rewritten to each target
+(horizon = far delay × 10^l_t, two decimals, years). One pass per rewrite gives its readout (the text ceiling at
+that target) and its activation at the last horizon token. Centroid c(l_t) = mean of that activation over the
+selection-half prompts. The curve c(l) is the piecewise-linear interpolation through the 11 centroids, clamped to
+[−0.5, +0.5]. Layers 20 and 26, last horizon token only (experiment 3: that token alone carries 63 to 71% of the
+patch's effect at layers 20 to 28, so that is the ceiling here). Arms, all on all 200 prompts by readout:
+
+| arm | edit at the last horizon token | count per layer |
+|---|---|---|
+| `own:l_t` | replace by this prompt's own rewrite's activation (per-prompt ceiling for this token) | 11 |
+| `replace:l_t` | replace by c(l_t) | 11 |
+| `moveto:l_t` | add c(l_t) − c(l_own) | 11 |
+| `sub4:l_t` | replace only the coordinates in the top 4 principal components of the centroids by c(l_t)'s | 11 |
+| `curve:δ` | add c(l_own + δ) − c(l_own), δ ∈ ±{0.1, 0.2, 0.3} | 6 |
+| `line:δ` | add (clamp(l_own + δ) − clamp(l_own)) · β, β = least-squares slope of the centroids on l_t | 6 |
+| `shuffle k:δ` | as `curve:δ` with the 11 centroids' l_t labels permuted (19 permutations, seed 20261129), δ = ±0.2 | 38 |
+
+*Measures.* (a) Following the target: on report-half high-return prompts and targets with |l_t| ≥ 0.2, the share
+whose readout sign is that of l_t (far if l_t > 0). The same share for the rewritten text is the ceiling.
+(b) For `curve`, `line`, `shuffle`: D = switch(+δ) − switch(−δ), expected negative (a longer horizon moves the
+switch to smaller l); and the deep-side shares. The text's own D at δ = ±0.2 is taken from the rewrites
+(prompts whose own l lies within ±0.3 can be rewritten to l ± 0.2 on the grid only approximately, so the text D is
+computed from experiment 3's shift donors where present, as in experiment 5).
+
+*Rules, on the report half, at the layer (20 or 26) with the higher `replace` following share on the selection half.*
+1. **The centroid carries the horizon** if `replace` or `moveto` recovers at least 80% of what `own` does, where
+   an arm's effect is its following share minus the following share of the unedited prompts (about 50%, since the
+   targets are symmetric). Against if it recovers less than 25%.
+2. **Translation along the curve is a clean shift** if `curve` at δ = ±0.2 has |D| at least half of the text's |D|,
+   with the expected sign, deep-side shares within 10 points of unsteered, and |D| above all 19 shuffled curves.
+   Against if |D| < 0.075 or deep-side shares move by more than 20 points.
+3. **Curve against line (H2), no pass or fail.** Reported: D and deep-side changes of `curve` and `line` at each δ,
+   the paired-bootstrap interval of D(curve) − D(line), the edit norms of both, and how straight the centroids are
+   (share of their variance on the first principal component).
+
+A generation check (as experiment 4): the `curve` and `line` arms at δ = ±0.2 at the rule's layer are generated on
+all 200 prompts and compared with their readouts.
+
+## Experiment 10: other prompt templates (Gemma)
+
+*Question.* Experiments 3 and 4 used the bank's field-style template (four CONSTRAINT phrasings). Does the result
+hold for a differently written prompt, and when the horizon comes before the options?
+
+*Design.* The 200 verification items re-rendered from their fields (rewards, delays, labels, option order,
+horizon), outside the bank (the bank is not changed):
+
+- `prose`: "I'm trying to decide how to invest some money for my family.\nOption a) pays 10,000 dollars in 6
+  months.\nOption b) pays 500,000 dollars in 5 years.\nI only care about what happens within the next 1.79
+  years.\nWhich option should I pick?\nAnswer in this form: I choose: <a) or b)>. My reasoning: <1-3 sentences>"
+- `prose_first`: the same with the horizon sentence moved to directly after the first sentence, before the options.
+
+For each: unsteered generation, the readout check, and experiment 3 as in `PLAN.md` (mirror patch at every layer;
+same-side, shift and token-subset patches every 8 layers). Also, with no new run: experiment 3's Gemma result
+broken down by the bank's four CONSTRAINT phrasings.
+
+*Precondition (per template).* The model follows the horizon: unsteered far share on high-return prompts with
+l ≥ 0.1 minus that with l ≤ −0.1 is at least 50 points, and one opening of the reply holds for at least 90% of
+replies (the readout needs it). If not, the template is reported as "not usable", with the numbers, and is not
+scored.
+
+*Rule (experiment 3's main clause).* At some layer, the mirror patch follows the donor on at least 80% of
+report-half high-return prompts whose donor prompt reads the other way. The layer profile is reported. For
+`prose_first` an earlier or later cut-off than layer 28 is a finding, not a failure. By phrasing: reported, with
+the same 80% line, no verdict (the groups are small).
+
+## Experiment 11: a second model (Qwen3-8B, thinking off)
+
+*Question.* Does any of this hold outside Gemma? Qwen3-8B (`Qwen/Qwen3-8B`, 36 layers) is the model of Jared's
+thinking-on experiments, so the result can be put beside his.
+
+*Design.* The bank template. Unsteered generation and the readout check; experiment 3 (mirror patch at every
+layer; other patches every 4 layers); experiment 4's generation check at the selected layer and at layers 12 and
+16 (Jared's layers); experiment 9 at layers 12 and 16. No experiment 8 (it needs directions fitted from a saved
+extraction run, which does not exist for this model with thinking off).
+
+*Precondition.* As in experiment 10. If Qwen3-8B fails it, the same is run once on `Qwen/Qwen3-32B`, and both are
+reported.
+
+*Rules.* Experiment 3's main clause (≥ 80% at some layer) and experiment 4's amended clause (share following the
+donor differs by at most 10 points between readout and generation). Experiment 9's rules as above, at the layer of
+12 and 16 chosen on the selection half. The layer window as a fraction of depth is reported beside Gemma's.
+
+## What would count against the completion plan
+
+- Experiment 8 "against" and experiment 9 rule 2 "against" together: neither a direction nor the curve shifts the
+  horizon cleanly with thinking off on Gemma. The plan's verification gate would then most likely fail, and the
+  report's steering section would be the negative result with the patch as its positive control.
+- Experiment 10 or 11 failing experiment 3's main clause where the precondition holds: the patch result is specific
+  to one template or one model.
+
+## Cost
+
+One A100 80 GB, estimated 3 to 4 hours, about $5. Alan's personal vast.ai account, as on 2026-11-27.

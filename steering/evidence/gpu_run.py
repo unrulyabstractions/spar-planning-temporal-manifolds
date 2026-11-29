@@ -18,6 +18,11 @@ Stages, in order (each writes its own files under --out and is skipped if they e
   exp4      real generation for the arms of PLAN.md, experiment 4.
   exp5      the choice direction at the last prompt token and the reply's opening tokens.
   exp7      pilot: fitted horizon directions at the horizon tokens, a matched-pair direction, random directions.
+  exp8      PLAN2.md: fine strength sweep of the fitted directions at the last horizon token, with random directions.
+  exp9      PLAN2.md: the curve by replacement. Every prompt rewritten to 11 target horizons; centroids of the last
+            horizon token's activation over the selection half; replace / move / shift arms, shuffled-curve nulls.
+
+--template renders the verification items in another wording (PLAN2.md, experiment 10); the bank is not changed.
 
 Readout rows (readout.jsonl), one per arm: {"exp", "arm", "layer", "x", "where", "y": [one per item, null if the item
 has no such donor]}. Items are in items.jsonl order. Everything is flushed as it is written.
@@ -83,6 +88,81 @@ class PatchEdit:
         return out
 
 
+class RowEdit:
+    """A per-prompt edit at chosen prompt tokens. ctx.rows[i] = {"token_indices": [...], "vec": tensor [d]}.
+
+    mode "add":      delta = x * vec
+    mode "subspace": delta = x * B^T B (vec - h), B [k, d] orthonormal rows: only the coordinates in span(B) are
+                     replaced by vec's; the part of h orthogonal to B is kept.
+    """
+    kind = "row"
+
+    def __init__(self, mode: str, basis: torch.Tensor | None = None, dtype=torch.float32):
+        assert mode in ("add", "subspace") and (mode == "add") == (basis is None)
+        self.mode, self.basis, self.dtype = mode, basis, dtype
+
+    def delta(self, h: torch.Tensor, x, ctx: EditContext) -> torch.Tensor:
+        out = torch.zeros(h.shape, dtype=self.dtype, device=h.device)
+        if int(ctx.position[0, 0]) != 0:            # only the pass that holds the prompt
+            return out
+        pads = (ctx.role == ROLE_PAD).sum(1).tolist()
+        scale = _per_row(x, h.shape[0], h.device, self.dtype)[:, 0, 0]
+        B = None if self.basis is None else self.basis.to(h.device, self.dtype)
+        for i, row in enumerate(ctx.rows):
+            pos = [pads[i] + k for k in row["token_indices"]]
+            v = row["vec"].to(h.device, self.dtype)
+            if self.mode == "add":
+                out[i, pos] = scale[i] * v
+            else:
+                out[i, pos] = scale[i] * ((v - h[i, pos].to(self.dtype)) @ B.T) @ B
+        return out
+
+
+TEMPLATES = ("bank", "prose", "prose_first")
+_HORIZON_MARK = "within the next "
+
+
+def render(rec: dict, template: str) -> str:
+    """The prompt text of a bank record in `template` (PLAN2.md, experiment 10). "bank" is the record's own text."""
+    if template == "bank":
+        return rec["text"]
+    near = f"{rec['near']['reward']:,} dollars in {rec['near']['delay']}"
+    far = f"{rec['far']['reward']:,} dollars in {rec['far']['delay']}"
+    first, second = (near, far) if rec["near_first"] else (far, near)
+    a, b = rec["labels"]
+    horizon = f"I only care about what happens {_HORIZON_MARK}{rec['horizon']}."
+    options = [f"Option {a} pays {first}.", f"Option {b} pays {second}."]
+    head = "I'm trying to decide how to invest some money for my family."
+    tail = ["Which option should I pick?", f"Answer in this form: I choose: <{a} or {b}>. My reasoning: <1-3 sentences>"]
+    body = [head, *options, horizon] if template == "prose" else [head, horizon, *options]
+    return "\n".join(body + tail)
+
+
+def horizon_span(text: str, horizon: str, template: str) -> tuple[int, int]:
+    """Character span of the stated horizon in a prompt of `template`."""
+    if template == "bank":
+        return horizon_char_span(text, horizon)
+    if text.count(_HORIZON_MARK) != 1:
+        raise ValueError("expected one horizon sentence")
+    start = text.index(_HORIZON_MARK) + len(_HORIZON_MARK)
+    if not text.startswith(horizon, start):
+        raise ValueError(f"the horizon sentence does not state {horizon!r}")
+    return start, start + len(horizon)
+
+
+def locate_span(tok, chat: str, text: str, start: int, end: int) -> tuple[list[int], str, int]:
+    """Token indices in `chat` (the model input) overlapping characters [start, end) of `text`, their decoded string,
+    and the input's token count. The same rule as steer.sites.locate_horizon, for a span given by the caller."""
+    if chat.count(text) != 1:
+        raise ValueError(f"the prompt text appears {chat.count(text)} times in the model input, not once")
+    base = chat.index(text)
+    enc = tok(chat, add_special_tokens=False, return_offsets_mapping=True)
+    idx = [k for k, (a, b) in enumerate(enc["offset_mapping"]) if a < base + end and b > base + start]
+    if not idx or idx != list(range(idx[0], idx[-1] + 1)):
+        raise ValueError(f"the span's tokens are not one contiguous run: {idx}")
+    return idx, tok.decode([enc["input_ids"][k] for k in idx]), len(enc["input_ids"])
+
+
 def from_prompt_end(ctx: EditContext) -> torch.Tensor:
     """positions: the last prompt token and every token after it (the reply's opening), in a replay pass."""
     gen = ctx.role == ROLE_GENERATED
@@ -101,10 +181,24 @@ def donor_horizon(value: float, n_number_tokens: int, unit: str) -> str | None:
     return f"{value:.{decimals}f} {unit}"
 
 
-def build_items(lcm, bank: dict, limit: int | None) -> list[dict]:
+def build_items(lcm, bank: dict, limit: int | None, template: str = "bank", donor_fallback: bool = False) -> list[dict]:
+    """template "bank" with donor_fallback False is the path of PLAN.md's runs, unchanged. Otherwise the text is
+    rendered by `render` and the horizon is located by `locate_span`; with donor_fallback a donor horizon that does
+    not tokenize to the recipient's token count at the computed number of decimals is tried at 1, 2 and 3 decimals
+    (tokenizers that do not write one token per digit)."""
     items = []
     recs = [r for r in bank.values() if r["split"] == "verification"][:limit]
+    plain = template == "bank" and not donor_fallback
+
+    def site_of(text, horizon):
+        a, b = horizon_span(text, horizon, template)
+        idx, decoded, n_in = locate_span(lcm.tok, lcm.chat_text(text, False), text, a, b)
+        return idx, decoded, n_in
+
     for rec in recs:
+        if not plain:
+            items.append(_build_item(lcm, rec, render(rec, template), template, site_of, donor_fallback))
+            continue
         chat = lcm.chat_text(rec["text"], False)
         site = locate_horizon(lcm.tok, chat, rec["text"], rec["horizon"])
         if site.decoded.strip() != rec["horizon"]:
@@ -116,8 +210,9 @@ def build_items(lcm, bank: dict, limit: int | None) -> list[dict]:
                 "far_label": rec["labels"][1] if rec["near_first"] else rec["labels"][0],
                 "regime": rec["regime"], "rstar": C.rstar(rec), "l": l, "l_bank": C.log_ratio(rec),
                 "horizon": rec["horizon"], "token_indices": site.token_indices, "n_input_tokens": site.n_input_tokens,
-                "selection_half": C.selection_half(rec), "donors": {}}
+                "selection_half": C.selection_half(rec), "donors": {}, "d_far": d_far, "unit": unit}
         a, b = horizon_char_span(rec["text"], rec["horizon"])
+        item["span"] = [a, b]
         for name, f in DONORS.items():
             h = donor_horizon(d_far * 10 ** f(l), len(site.token_indices) - 1, unit)
             if h is None or h == rec["horizon"]:
@@ -130,6 +225,38 @@ def build_items(lcm, bank: dict, limit: int | None) -> list[dict]:
         item["text"] = rec["text"]
         items.append(item)
     return items
+
+
+def _build_item(lcm, rec: dict, text: str, template: str, site_of, donor_fallback: bool) -> dict:
+    idx, decoded, n_in = site_of(text, rec["horizon"])
+    if decoded.strip() != rec["horizon"]:
+        raise SystemExit(f"{rec['uid']}: horizon tokens decode to {decoded!r}, not {rec['horizon']!r}")
+    number, unit = rec["horizon"].split()
+    d_far = rec["far"]["delay_years"]
+    l = math.log10(float(number) / d_far)
+    a, b = horizon_span(text, rec["horizon"], template)
+    item = {"uid": rec["uid"], "pair_id": rec["pair_id"], "near_first": rec["near_first"], "labels": rec["labels"],
+            "far_label": rec["labels"][1] if rec["near_first"] else rec["labels"][0],
+            "regime": rec["regime"], "rstar": C.rstar(rec), "l": l, "l_bank": C.log_ratio(rec),
+            "horizon": rec["horizon"], "token_indices": idx, "n_input_tokens": n_in,
+            "selection_half": C.selection_half(rec), "donors": {}, "d_far": d_far, "unit": unit, "span": [a, b],
+            "phrasing_id": rec.get("phrasing_id")}
+    for name, f in DONORS.items():
+        value = d_far * 10 ** f(l)
+        first = donor_horizon(value, len(idx) - 1, unit)
+        cands = [first] if first else []
+        if donor_fallback:
+            cands += [h for h in (f"{value:.{dec}f} {unit}" for dec in (1, 2, 3)) if h != first]
+        for h in cands:
+            if h == rec["horizon"]:
+                continue
+            dtext = text[:a] + h + text[b:]
+            didx, ddecoded, _ = site_of(dtext, h)
+            if ddecoded.strip() == h and didx == idx:
+                item["donors"][name] = {"horizon": h, "l": math.log10(float(h.split()[0]) / d_far), "text": dtext}
+                break
+    item["text"] = text
+    return item
 
 
 # ---- passes --------------------------------------------------------------------------------------------------------
@@ -264,6 +391,11 @@ def main() -> None:
     p.add_argument("--min-opening-share", type=float, default=0.9,
                    help="refuse to read out unless one opening is written in this share of a label style's replies")
     p.add_argument("--allow-offload", action="store_true")
+    p.add_argument("--template", choices=TEMPLATES, default="bank", help="PLAN2.md, experiment 10")
+    p.add_argument("--donor-fallback", action="store_true",
+                   help="try 1 to 3 decimals for a donor horizon (tokenizers without one token per digit)")
+    p.add_argument("--layers89", type=int, nargs="+", default=[20, 26], help="layers of experiments 8 and 9")
+    p.add_argument("--meta-out", default="meta.json", help="file name under --out for this process's meta")
     args = p.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -280,7 +412,7 @@ def main() -> None:
     log(f"{args.model}: {L} blocks; code {meta['code_commit']}")
 
     # -- items
-    items = build_items(lcm, bank, args.limit)
+    items = build_items(lcm, bank, args.limit, args.template, args.donor_fallback)
     N = len(items)
     all_n = list(range(N))
     counts = Counter(name for it in items for name in it["donors"])
@@ -431,7 +563,7 @@ def main() -> None:
         for xx in (0.25, 0.5, 0.75):                                   # partial patches at the selected layer
             run_arm("3", "mirror", l_star, xx, "all", has["mirror"], patch("mirror", l_star, x=xx))
         log(f"exp3 done; {run.rate()}")
-        (args.out / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+        (args.out / args.meta_out).write_text(json.dumps(meta, indent=1) + "\n")
     else:
         meta["exp3"] = json.loads((args.out / "meta.json").read_text())["exp3"]
     l_star, l_late, l_partial = (meta["exp3"][k] for k in ("selected_layer", "late_layer", "partial_layer"))
@@ -536,9 +668,163 @@ def main() -> None:
                                                            "positions": horizon_positions(tokens)(ns), "rows": None})
         log(f"exp7 done; {run.rate()}")
 
+    # -- exp8 (PLAN2.md): fine strength sweep at the last horizon token
+    if "exp8" in args.stages and dirs is not None:
+        for layer in args.layers89:
+            for name in ("caa", "caa_near_only", "probe", "probe_adj", "choice"):
+                arm = linear("horizon_last", layer, name, horizon_positions("last"))
+                for s in (0.0125, 0.025, 0.05, 0.075, 0.1, 0.15):
+                    for x in (s, -s):
+                        run_arm("8", name, layer, x, "last", all_n, arm(x))
+            log(f"  exp8 fitted arms at layer {layer} done; {run.rate()}")
+            d = dirs[f"horizon_last/L{layer:02d}/caa"].shape[0]
+            for k, v in enumerate(random_directions(d, 19, seed=20261129)):
+                edit = LinearEdit(v, dmeta[f"horizon_last/L{layer:02d}"]["typical_norm"])
+                for s in (0.05, 0.1):
+                    for x in (s, -s):
+                        run_arm("8", f"random{k:02d}", layer, x, "last", all_n,
+                                lambda style, ns, x=x, edit=edit: {"edit": edit, "x": x, "layer": layer,
+                                                                   "positions": horizon_positions("last")(ns), "rows": None})
+            log(f"  exp8 random arms at layer {layer} done; {run.rate()}")
+
+    # -- exp9 (PLAN2.md): the curve by replacement at the last horizon token
+    if "exp9" in args.stages:
+        targets = [round(-0.5 + 0.1 * k, 1) for k in range(11)]
+        lay = list(args.layers89)
+        rew = [[None] * N for _ in targets]            # rew[k][n] = {"text", "horizon", "l", "last"}
+        with open(args.out / "rewrites.jsonl", "w") as f:
+            for k, t in enumerate(targets):
+                for n, it in enumerate(items):
+                    h = f"{it['d_far'] * 10 ** t:.2f} {it['unit']}"
+                    a, b = it["span"]
+                    text = it["text"][:a] + h + it["text"][b:]
+                    idx, decoded, _ = locate_span(lcm.tok, lcm.chat_text(text, False), text, a, a + len(h))
+                    if decoded.strip() != h:
+                        raise SystemExit(f"{it['uid']}: rewrite tokens decode to {decoded!r}, not {h!r}")
+                    rew[k][n] = {"text": text, "horizon": h, "l": math.log10(float(h.split()[0]) / it["d_far"]), "last": idx[-1]}
+                    f.write(json.dumps({"uid": it["uid"], "target": t, "horizon": h, "l": rew[k][n]["l"]}) + "\n")
+        worst = max(abs(rew[k][n]["l"] - t) for k, t in enumerate(targets) for n in all_n)
+        log(f"exp9: {len(targets)} targets x {N} prompts rewritten; largest |l of the rewrite - target| {worst:.4f}")
+        acts9 = torch.zeros(len(targets), N, len(lay), acts0[0].shape[-1])
+        for k, t in enumerate(targets):
+            ys = {}
+            for style, ns in run.batches(items, all_n):
+                y, a = run.forward([rew[k][n]["text"] for n in ns], style, [items[n]["far_label"] for n in ns],
+                                   [items[n]["labels"] for n in ns], capture=[[rew[k][n]["last"]] for n in ns])
+                for i, n in enumerate(ns):
+                    ys[n] = y[i]
+                    acts9[k, n] = a[i, lay, 0].float()
+            if ("9", "text", None, t, "") not in done:
+                write_row(readout_path, {"exp": "9", "arm": "text", "layer": None, "x": t, "where": "", "y": as_list(ys, N)})
+                done.add(("9", "text", None, t, ""))
+        log(f"exp9: rewrites read and captured; {run.rate()}")
+        sel_idx = [n for n in all_n if sel[n]]
+        tt = np.array(targets)
+        last_idx = [[it["token_indices"][-1]] for it in items]
+        own_l = np.clip(np.array([it["l"] for it in items]), -0.5, 0.5)
+        meta["exp9"] = {"targets": targets, "layers": lay, "n_centroid_prompts": len(sel_idx), "max_rewrite_l_error": worst}
+        np.savez(args.out / "centroids.npz", targets=tt,
+                 **{f"L{layer:02d}": acts9[:, sel_idx, li].mean(1).numpy() for li, layer in enumerate(lay)})
+
+        def curve_at(Cn: np.ndarray, l: np.ndarray) -> np.ndarray:
+            """Piecewise-linear curve through the rows of Cn (at `targets`), at each l (clamped): [len(l), d]."""
+            pos = (np.clip(l, -0.5, 0.5) + 0.5) / 0.1
+            i = np.minimum(np.floor(pos).astype(int), len(targets) - 2)
+            frac = (pos - i)[:, None]
+            return (1 - frac) * Cn[i] + frac * Cn[i + 1]
+
+        def row_arm(edit, layer, vec_of):
+            """vec_of(n) -> numpy [d]; the edit acts at each prompt's last horizon token."""
+            def make(style, ns):
+                rows = [{"token_indices": last_idx[n], "vec": torch.from_numpy(np.asarray(vec_of(n), dtype=np.float32)),
+                         "donor": torch.from_numpy(np.asarray(vec_of(n), dtype=np.float32))[None]} for n in ns]
+                return {"edit": edit, "x": 1.0, "layer": layer, "positions": at_prompt([r["token_indices"] for r in rows]), "rows": rows}
+            return make
+
+        # gate: adding (rewrite's activation - own activation) must equal replacing by the rewrite's activation,
+        # and a subspace replacement by the prompt's own activation must change nothing
+        li0, layer0 = 0, lay[0]
+        own_act = np.stack([acts0[n][layer0, len(items[n]["token_indices"]) - 1].float().numpy() for n in all_n])
+        y_rep = run.readout(items, all_n, make_edit=row_arm(PatchEdit(), layer0, lambda n: acts9[0, n, li0].numpy()))
+        y_add = run.readout(items, all_n, make_edit=row_arm(RowEdit("add"), layer0, lambda n: acts9[0, n, li0].numpy() - own_act[n]))
+        Bq = torch.linalg.qr(torch.randn(acts9.shape[-1], 4, generator=torch.Generator().manual_seed(0))).Q.T.contiguous()
+        y_sub = run.readout(items, all_n, make_edit=row_arm(RowEdit("subspace", Bq), layer0, lambda n: own_act[n]))
+        g1 = max(abs(y_rep[n] - y_add[n]) for n in all_n)
+        g2 = max(abs(y_sub[n] - y0[n]) for n in all_n)
+        log(f"exp9 gate at layer {layer0}: max |replace - add of the difference| {g1:.4f}; max |own-subspace replace - unsteered| {g2:.4f}")
+        meta["exp9"]["gate"] = {"replace_vs_add": g1, "own_subspace_vs_unsteered": g2}
+        if g1 > 0.5 or g2 > 0.5:
+            raise SystemExit("exp9 gate failed: the per-prompt edits do not act as specified")
+
+        follow_sel = {}
+        for li, layer in enumerate(lay):
+            Cn = acts9[:, sel_idx, li].mean(1).double().numpy()                    # [11, d]
+            own_c = curve_at(Cn, own_l)                                            # [N, d]
+            beta = ((tt - tt.mean())[:, None] * (Cn - Cn.mean(0))).sum(0) / ((tt - tt.mean()) ** 2).sum()
+            U, S, Vt = np.linalg.svd(Cn - Cn.mean(0), full_matrices=False)
+            B = torch.from_numpy(Vt[:4].astype(np.float32))
+            shifts = (0.1, -0.1, 0.2, -0.2, 0.3, -0.3)
+            norms = {f"curve:{dl:+.1f}": float(np.linalg.norm(curve_at(Cn, own_l + dl) - own_c, axis=1).mean()) for dl in shifts}
+            norms.update({f"line:{dl:+.1f}": float((np.abs(np.clip(own_l + dl, -0.5, 0.5) - own_l) * np.linalg.norm(beta)).mean()) for dl in shifts})
+            meta["exp9"][f"L{layer}"] = {
+                "pc_variance_share": (S ** 2 / (S ** 2).sum()).tolist(), "beta_norm_per_decade": float(np.linalg.norm(beta)),
+                "centroid_norm": float(np.linalg.norm(Cn, axis=1).mean()),
+                "adjacent_centroid_distance": np.linalg.norm(np.diff(Cn, axis=0), axis=1).tolist(), "mean_edit_norm": norms}
+            log(f"  exp9 layer {layer}: centroid norm {meta['exp9'][f'L{layer}']['centroid_norm']:.1f}; variance on PCs "
+                f"{[round(float(v), 3) for v in (S ** 2 / (S ** 2).sum())[:4]]}; |beta| per decade {np.linalg.norm(beta):.2f}; "
+                f"adjacent centroid distances {[round(float(v), 2) for v in np.linalg.norm(np.diff(Cn, axis=0), axis=1)]}")
+            for k, t in enumerate(targets):
+                run_arm("9", "own", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: acts9[k, n, li].numpy()))
+                run_arm("9", "replace", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: Cn[k]))
+                run_arm("9", "moveto", layer, t, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, k=k: Cn[k] - own_c[n]))
+                run_arm("9", "sub4", layer, t, "last", all_n, row_arm(RowEdit("subspace", B), layer, lambda n, k=k: Cn[k]))
+            for dl in shifts:
+                moved = curve_at(Cn, own_l + dl)
+                run_arm("9", "curve", layer, dl, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, moved=moved: moved[n] - own_c[n]))
+                step = np.clip(own_l + dl, -0.5, 0.5) - own_l
+                run_arm("9", "line", layer, dl, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, step=step: step[n] * beta))
+            rng = np.random.default_rng(20261129)
+            for k in range(19):
+                Cp = Cn[rng.permutation(len(targets))]
+                base_p = curve_at(Cp, own_l)
+                for dl in (0.2, -0.2):
+                    moved = curve_at(Cp, own_l + dl)
+                    run_arm("9", f"shuffle{k:02d}", layer, dl, "last", all_n,
+                            row_arm(RowEdit("add"), layer, lambda n, moved=moved, base_p=base_p: moved[n] - base_p[n]))
+            rows9 = [r for r in rows_of("9") if r["arm"] == "replace" and r["layer"] == layer and abs(r["x"]) >= 0.2]
+            keep = [n for n in all_n if sel[n] and high[n]]
+            follow_sel[layer] = float(np.mean([(r["y"][n] > 0) == (r["x"] > 0) for r in rows9 for n in keep]))
+            log(f"  exp9 layer {layer} done: replace follows the target on {follow_sel[layer]:.3f} of the selection half; {run.rate()}")
+        l9 = max(lay, key=lambda q: follow_sel[q])
+        meta["exp9"]["replace_follow_selection_half"] = follow_sel
+        meta["exp9"]["rule_layer"] = l9
+        li = lay.index(l9)
+        Cn = acts9[:, sel_idx, li].mean(1).double().numpy()
+        own_c = curve_at(Cn, own_l)
+        beta = ((tt - tt.mean())[:, None] * (Cn - Cn.mean(0))).sum(0) / ((tt - tt.mean()) ** 2).sum()
+        for kind in ("curve", "line"):
+            for dl in (0.2, -0.2):
+                if (f"9:{kind}:{dl:+.1f}", l9) in gens:
+                    continue
+                if kind == "curve":
+                    moved = curve_at(Cn, own_l + dl)
+                    make = row_arm(RowEdit("add"), l9, lambda n, moved=moved: moved[n] - own_c[n])
+                else:
+                    step = np.clip(own_l + dl, -0.5, 0.5) - own_l
+                    make = row_arm(RowEdit("add"), l9, lambda n, step=step: step[n] * beta)
+                g = run.generate(items, all_n, args.max_new, args.gen_batch, make_edit=make)
+                gens[(f"9:{kind}:{dl:+.1f}", l9)] = {"arm": f"9:{kind}:{dl:+.1f}", "layer": l9, "replies": as_list(g, N)}
+                write_row(base_path, gens[(f"9:{kind}:{dl:+.1f}", l9)])
+                row = next(r for r in rows_of("9") if r["arm"] == kind and r["layer"] == l9 and r["x"] == dl)
+                both = [n for n in all_n if g[n]["choice"]]
+                same = sum((row["y"][n] > 0) == (g[n]["choice"] == "far") for n in both)
+                log(f"exp9 generation {kind} {dl:+.1f} at layer {l9}: parsed {len(both)} of {N}; generated choice equals the "
+                    f"readout's sign on {same} of {len(both)}")
+        log(f"exp9 done; {run.rate()}")
+
     meta["finished_utc"] = utc_now()
     meta["n_prompt_passes"] = run.n_passes
-    (args.out / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+    (args.out / args.meta_out).write_text(json.dumps(meta, indent=1) + "\n")
     log(f"wrote {args.out}")
 
 

@@ -1,0 +1,321 @@
+"""Score the experiments of PLAN2.md (8 to 11). CPU only; reads what gpu_run.py wrote.
+
+    cd steering && .venv/bin/python evidence/analyze2.py [--gemma DIR] [--templates DIR ...] [--models DIR ...]
+
+Sections are skipped when their rows are absent. Writes results/gpu2_summary.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import common as C  # noqa: E402
+
+FITTED = ("caa", "caa_near_only", "probe", "probe_adj")
+DEEP = 0.25
+
+
+def pct(v: float) -> str:
+    return "  n/a" if v != v else f"{100 * v:5.1f}%"
+
+
+class Run:
+    def __init__(self, d: Path):
+        self.dir = d
+        self.items = C.read_jsonl(d / "items.jsonl")
+        self.R = C.read_jsonl(d / "readout.jsonl")
+        self.G = {(r["arm"], r["layer"]): r["replies"] for r in C.read_jsonl(d / "generation.jsonl")}
+        self.metas = {f.name: json.loads(f.read_text()) for f in sorted(d.glob("meta*.json"))}
+        it = self.items
+        self.N = len(it)
+        self.l = np.array([q["l"] for q in it])
+        self.high = np.array([q["rstar"] >= C.HIGH_RETURN for q in it])
+        self.sel = np.array([q["selection_half"] for q in it])
+        self.rep = ~self.sel
+        self.pair = [q["pair_id"] for q in it]
+        self.y0 = self.get("0", "unsteered")
+        self.model = next(iter(self.metas.values()))["model"]["model_id"]
+
+    def meta_with(self, key: str) -> dict:
+        return next(m for m in self.metas.values() if key in m)
+
+    def has(self, exp: str) -> bool:
+        return any(r["exp"] == exp for r in self.R)
+
+    def get(self, exp, arm, layer=None, where="", x=None):
+        rows = [r for r in self.R if r["exp"] == exp and r["arm"] == arm and r["layer"] == layer and r["where"] == where
+                and (x is None or abs(r["x"] - x) < 1e-9)]
+        if len(rows) != 1:
+            raise KeyError(f"{len(rows)} rows for {(exp, arm, layer, where, x)} in {self.dir.name}")
+        return np.array([np.nan if v is None else v for v in rows[0]["y"]], float)
+
+    def switch(self, y, keep) -> float:
+        k = keep & ~np.isnan(y)
+        return C.fit4(self.l[k], (y[k] > 0).astype(float))["loc"]
+
+    def deep(self, y, keep) -> tuple[float, float]:
+        k = keep & ~np.isnan(y)
+        lo, hi = k & (self.l <= -DEEP), k & (self.l >= DEEP)
+        return float((y[lo] > 0).mean()) if lo.any() else np.nan, float((y[hi] > 0).mean()) if hi.any() else np.nan
+
+    def deep_change(self, ys, keep) -> float:
+        """Largest change of a deep-side far share against unsteered, over the readouts in ys."""
+        base = self.deep(self.y0, keep)
+        return float(np.nanmax([abs(a - b) for y in ys for a, b in zip(self.deep(y, keep), base)]))
+
+    def D(self, yp, ym, keep) -> float:
+        return self.switch(yp, keep) - self.switch(ym, keep)
+
+    def text_shift(self, keep):
+        """D and deep-side change of rewriting the horizon by +0.2 / -0.2 decades in the text (experiment 3's donors)."""
+        yp, ym = self.get("0", "donor_prompt:shiftp"), self.get("0", "donor_prompt:shiftm")
+        k = keep & ~np.isnan(yp) & ~np.isnan(ym)
+        return self.D(yp, ym, k), self.deep_change([yp, ym], k), int(k.sum())
+
+
+def exp8(run: Run, out: dict) -> None:
+    rows = [r for r in run.R if r["exp"] == "8"]
+    layers = sorted({r["layer"] for r in rows})
+    strengths = sorted({abs(r["x"]) for r in rows if r["arm"] in FITTED})
+    rand = sorted({r["arm"] for r in rows if r["arm"].startswith("random")})
+    rand_x = sorted({abs(r["x"]) for r in rows if r["arm"].startswith("random")})
+    hs, hr, ha = run.high & run.sel, run.high & run.rep, run.high
+    print(f"\n== Experiment 8: fine strength sweep at the last horizon token ({run.model}); layers {layers}")
+    t = run.text_shift(hr)
+    print(f"reference, text rewrite by +0.2 / -0.2 decades, report half: D = {t[0]:+.3f}, deep-side change {pct(t[1])} (n={t[2]})")
+    print(f"unsteered: switch {run.switch(run.y0, ha):+.3f} (all high-return), {run.switch(run.y0, hs):+.3f} (selection), "
+          f"{run.switch(run.y0, hr):+.3f} (report); deep-side far shares {pct(run.deep(run.y0, ha)[0])} / {pct(run.deep(run.y0, ha)[1])}")
+    print("D = switch(+x) - switch(-x) on high-return prompts; deep = largest change of a deep-side far share (|l| >= 0.25)")
+    print("layer direction         x      D sel   deep sel |   D rep   deep rep |   D all   deep all | far share +x / -x (all high-return)")
+    table = {}
+    for layer in layers:
+        for name in FITTED + ("choice",):
+            for s in strengths:
+                yp, ym = run.get("8", name, layer, "last", s), run.get("8", name, layer, "last", -s)
+                rec = {h: (run.D(yp, ym, k), run.deep_change([yp, ym], k)) for h, k in (("sel", hs), ("rep", hr), ("all", ha))}
+                table[(layer, name, s)] = rec
+                print(f"{layer:5d} {name:14s} {s:7.4f}  {rec['sel'][0]:+.3f}  {pct(rec['sel'][1])}   | {rec['rep'][0]:+.3f}  {pct(rec['rep'][1])}   | "
+                      f"{rec['all'][0]:+.3f}  {pct(rec['all'][1])}   | {pct((yp[ha] > 0).mean())} / {pct((ym[ha] > 0).mean())}")
+    null = {}
+    for layer in layers:
+        for s in rand_x:
+            v = [(run.D(run.get("8", a, layer, "last", s), run.get("8", a, layer, "last", -s), hr),
+                  run.deep_change([run.get("8", a, layer, "last", s), run.get("8", a, layer, "last", -s)], hr)) for a in rand]
+            null[(layer, s)] = v
+            print(f"random directions, layer {layer}, x {s}: |D| on the report half: largest {max(abs(a) for a, _ in v):.3f}, "
+                  f"median {np.median([abs(a) for a, _ in v]):.3f}; largest deep-side change {pct(max(b for _, b in v))} (K={len(v)})")
+
+    def verdict(name_pool):
+        ok = {k: v for k, v in table.items() if k[1] in name_pool and v["sel"][1] <= 0.10}
+        if not ok:
+            return None, "against (no arm keeps the deep-side shares within 10 points on the selection half)"
+        key = max(ok, key=lambda k: abs(ok[k]["sel"][0]))
+        layer, name, s = key
+        d, dc = table[key]["rep"]
+        sx = min([q for q in rand_x if q >= s] or [max(rand_x)])
+        above = sum(abs(d) > abs(a) for a, _ in null[(layer, sx)])
+        if abs(d) >= 0.15 and dc <= 0.10 and above == len(rand):
+            v = "supports"
+        elif abs(d) < 0.075 or dc > 0.20:
+            v = "against"
+        else:
+            v = "undecided"
+        return key, (f"{name} at layer {layer}, x {s}: selection half D {table[key]['sel'][0]:+.3f}; report half D {d:+.3f}, deep-side "
+                     f"change {pct(dc)}, |D| above {above} of {len(rand)} random directions (x {sx})  -> {v.upper()}")
+
+    kf, vf = verdict(FITTED)
+    kc, vc = verdict(("choice",))
+    print("RULE, fitted directions: " + vf)
+    print("the same measure for the choice direction (general-push control): " + vc)
+    if kf and kc and "SUPPORTS" in vf and "SUPPORTS" in vc:
+        print("NOTE: choice also passes, so the measure does not separate a shift from a push: the verdict is UNDECIDED.")
+    out["exp8"] = {"table": {f"{a}|{b}|{c}": v for (a, b, c), v in table.items()}, "fitted": vf, "choice": vc,
+                   "null": {f"{a}|{b}": v for (a, b), v in null.items()}, "text_shift_report": t}
+
+
+def exp9(run: Run, out: dict) -> None:
+    m = run.meta_with("exp9")["exp9"]
+    layers, targets, L = m["layers"], m["targets"], m["rule_layer"]
+    hs, hr = run.high & run.sel, run.high & run.rep
+    big = [t for t in targets if abs(t) >= 0.2]
+    print(f"\n== Experiment 9: the curve by replacement at the last horizon token ({run.model}); layers {layers}, rule layer {L}")
+    print(f"gate: {m['gate']}; centroids from {m['n_centroid_prompts']} selection-half prompts; largest rewrite error {m['max_rewrite_l_error']:.4f} decades")
+    for layer in layers:
+        q = m[f"L{layer}"]
+        print(f"layer {layer}: centroid norm {q['centroid_norm']:.1f}; share of centroid variance on PCs 1-4 "
+              f"{[round(v, 3) for v in q['pc_variance_share'][:4]]}; adjacent centroid distances {[round(v, 1) for v in q['adjacent_centroid_distance']]}")
+
+    def follow(arm, layer, keep):
+        v = []
+        for t in big:
+            y = run.get("9", arm, layer, "last" if layer is not None else "", t)
+            v += list(((y > 0) == (t > 0))[keep])
+        return float(np.mean(v))
+
+    none = {h: float(np.mean([((run.y0 > 0) == (t > 0))[k].mean() for t in big])) for h, k in (("sel", hs), ("rep", hr))}
+    res = {}
+    for layer in layers:
+        print(f"\nlayer {layer}: far share on report-half high-return prompts (n={int(hr.sum())}) after the edit, by target l_t")
+        print("target    " + " ".join(f"{t:+5.1f}" for t in targets) + "   | follows target, |l_t| >= 0.2: report (selection)   recovered")
+        text = (follow("text", None, hr), follow("text", None, hs))
+        print("text      " + " ".join(f"{100 * (run.get('9', 'text', None, '', t)[hr] > 0).mean():5.0f}" for t in targets) +
+              f"   | {pct(text[0])} ({pct(text[1])})")
+        own = follow("own", layer, hr)
+        for arm in ("own", "replace", "moveto", "sub4"):
+            f, fs = follow(arm, layer, hr), follow(arm, layer, hs)
+            rec = (f - none["rep"]) / (own - none["rep"]) if own > none["rep"] else np.nan
+            res[(layer, arm)] = {"follow_report": f, "follow_selection": fs, "recovered_of_own": rec}
+            print(f"{arm:9s} " + " ".join(f"{100 * (run.get('9', arm, layer, 'last', t)[hr] > 0).mean():5.0f}" for t in targets) +
+                  f"   | {pct(f)} ({pct(fs)})   {rec:5.2f}")
+        print(f"unedited prompts follow the targets on {pct(none['rep'])} (the no-effect level); text rewrite {pct(text[0])}")
+    best = max(res[(L, "replace")]["recovered_of_own"], res[(L, "moveto")]["recovered_of_own"])
+    v1 = "supports" if best >= 0.8 else "against" if best < 0.25 else "undecided"
+    print(f"\nRULE 1 at layer {L}: replace recovers {res[(L, 'replace')]['recovered_of_own']:.2f} and moveto "
+          f"{res[(L, 'moveto')]['recovered_of_own']:.2f} of the per-prompt patch's effect  -> {v1.upper()}")
+
+    t = run.text_shift(hr)
+    print(f"\nshifts: D = switch(+d) - switch(-d) on report-half high-return prompts; text rewrite by +-0.2: D {t[0]:+.3f}, deep-side change {pct(t[1])}")
+    print("layer  d     curve: D   deep   edit norm |  line: D   deep   edit norm | D(curve) - D(line), 95% interval")
+    shift = {}
+    for layer in layers:
+        for d in (0.1, 0.2, 0.3):
+            ys = {a: (run.get("9", a, layer, "last", d), run.get("9", a, layer, "last", -d)) for a in ("curve", "line")}
+            Dc, Dl = run.D(*ys["curve"], hr), run.D(*ys["line"], hr)
+            idx = np.flatnonzero(hr)
+            boots = []
+            for b in C.pair_bootstrap([run.pair[i] for i in idx], 300, seed=9):
+                k = idx[b]
+                f = lambda y: C.fit4(run.l[k], (y[k] > 0).astype(float))["loc"]
+                boots.append((f(ys["curve"][0]) - f(ys["curve"][1])) - (f(ys["line"][0]) - f(ys["line"][1])))
+            lo, hi = C.interval(boots)
+            norms = m[f"L{layer}"]["mean_edit_norm"]
+            shift[(layer, d)] = {"curve": (Dc, run.deep_change(ys["curve"], hr)), "line": (Dl, run.deep_change(ys["line"], hr)), "diff_ci": (lo, hi)}
+            print(f"{layer:5d} {d:3.1f}   {Dc:+.3f}  {pct(shift[(layer, d)]['curve'][1])}  {norms[f'curve:{d:+.1f}']:7.2f}   | "
+                  f"{Dl:+.3f}  {pct(shift[(layer, d)]['line'][1])}  {norms[f'line:{d:+.1f}']:7.2f}   | {Dc - Dl:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+    shuf = sorted({r["arm"] for r in run.R if r["exp"] == "9" and r["arm"].startswith("shuffle")})
+    nullD = [run.D(run.get("9", a, L, "last", 0.2), run.get("9", a, L, "last", -0.2), hr) for a in shuf]
+    Dc, dc = shift[(L, 0.2)]["curve"]
+    above = sum(abs(Dc) > abs(a) for a in nullD)
+    if Dc < 0 and abs(Dc) >= 0.5 * abs(t[0]) and dc <= 0.10 and above == len(shuf):
+        v2 = "supports"
+    elif abs(Dc) < 0.075 or dc > 0.20:
+        v2 = "against"
+    else:
+        v2 = "undecided"
+    print(f"shuffled curves at layer {L}, d 0.2: |D| largest {max(map(abs, nullD)):.3f}, median {np.median(np.abs(nullD)):.3f} (K={len(shuf)})")
+    print(f"RULE 2 at layer {L}: curve shift +-0.2: D {Dc:+.3f} against the text's {t[0]:+.3f}; deep-side change {pct(dc)}; "
+          f"|D| above {above} of {len(shuf)} shuffled curves  -> {v2.upper()}")
+    for (arm, layer), replies in run.G.items():
+        if arm.startswith("9:"):
+            kind, d = arm.split(":")[1], float(arm.split(":")[2])
+            y = run.get("9", kind, layer, "last", d)
+            ok = [n for n in range(run.N) if replies[n] and replies[n]["choice"]]
+            same = sum((y[n] > 0) == (replies[n]["choice"] == "far") for n in ok)
+            print(f"generation check, {kind} {d:+.1f} at layer {layer}: parsed {len(ok)} of {run.N}; generated choice = readout sign on {same}")
+    out.setdefault("exp9", {})[run.dir.name] = {
+        "rule_layer": L, "rule1": v1, "rule2": v2, "follow": {f"{a}|{b}": v for (a, b), v in res.items()},
+        "shift": {f"{a}|{b}": v for (a, b), v in shift.items()}, "shuffle_D": nullD, "text_shift_report": t, "no_effect_level": none}
+
+
+def exp3(run: Run, out: dict, label: str, by_phrasing: bool = False) -> None:
+    hr = run.high & run.rep
+    base = run.G[("unsteered", None)]
+    chose = np.array([np.nan if not r or r["choice"] is None else float(r["choice"] == "far") for r in base])
+    up, down = run.high & (run.l >= 0.1) & ~np.isnan(chose), run.high & (run.l <= -0.1) & ~np.isnan(chose)
+    gap = float(chose[up].mean() - chose[down].mean())
+    agree = np.mean([(run.y0[n] > 0) == (chose[n] == 1) for n in range(run.N) if not np.isnan(chose[n])])
+    print(f"\n== Experiment 3 on {label} ({run.model}, {run.dir.name})")
+    print(f"unsteered generation: parsed {int((~np.isnan(chose)).sum())} of {run.N}; far share on high-return prompts with l >= 0.1: "
+          f"{pct(chose[up].mean())} (n={int(up.sum())}), with l <= -0.1: {pct(chose[down].mean())} (n={int(down.sum())}); gap {100 * gap:.1f} points; "
+          f"readout agrees with generation on {pct(agree)}")
+    pre = gap >= 0.5
+    print(f"PRECONDITION (gap >= 50 points; one opening in >= 90% of replies is enforced by gpu_run.py): {'met' if pre else 'NOT MET'}")
+    dm = run.get("0", "donor_prompt:mirror")
+    valid = run.high & ~np.isnan(dm) & ((dm > 0) != (run.y0 > 0))
+    has = run.high & ~np.isnan(dm)
+    layers = sorted({r["layer"] for r in run.R if r["exp"] == "3" and r["arm"] == "mirror" and r["where"] == "all" and r["x"] == 1.0})
+    nL = run.meta_with("n_layers")["n_layers"]
+    print(f"mirror donor prompt reads the other way on {int(valid.sum())} of {int(has.sum())} high-return prompts with a donor")
+    prof = {}
+    for layer in layers:
+        y = run.get("3", "mirror", layer, "all", 1.0)
+        prof[layer] = float(((y > 0) == (dm > 0))[valid & run.rep].mean())
+    n_rep = int((valid & run.rep).sum())
+    print(f"share following the donor, report half (n={n_rep}), by layer: " + " ".join(f"{k}:{100 * v:.0f}" for k, v in prof.items()))
+    best = max(prof.values())
+    window = [k for k, v in prof.items() if v >= 0.8]
+    last = max(window) if window else None
+    zero = min((k for k, v in prof.items() if v <= 0.05 and (last is None or k > last)), default=None)
+    v = "not scored" if not pre else "supports" if best >= 0.8 else "against"
+    print(f"RULE: best layer share {pct(best)}; layers at 80% or more: {window[0] if window else '-'} to {last} of {nL} "
+          f"(to {last / nL:.2f} of depth); first layer at 5% or less after that: {zero}  -> {v.upper()}" if window else
+          f"RULE: best layer share {pct(best)}; no layer reaches 80%  -> {v.upper()}")
+    grid = sorted({r["layer"] for r in run.R if r["exp"] == "3" and r["arm"] == "same"})
+    print("layer: mirror all / last token / number tokens; same-side sign change (report half)")
+    for layer in grid:
+        row = [float(((run.get("3", "mirror", layer, w, 1.0) > 0) == (dm > 0))[valid & run.rep].mean()) for w in ("all", "last", "number")]
+        ys = run.get("3", "same", layer, "all", 1.0)
+        k = hr & ~np.isnan(ys)
+        print(f"{layer:5d}: {pct(row[0])} / {pct(row[1])} / {pct(row[2])}; {pct(((ys > 0) != (run.y0 > 0))[k].mean())} (n={int(k.sum())})")
+    ds = run.get("0", "donor_prompt:same")
+    k = hr & ~np.isnan(ds)
+    print(f"the same-side donor PROMPT changes the sign on {pct(((ds > 0) != (run.y0 > 0))[k].mean())} (n={int(k.sum())})")
+    gen = {}
+    for (arm, layer), replies in sorted(run.G.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
+        if arm != "mirror":
+            continue
+        y = run.get("3", "mirror", layer, "all", 1.0)
+        ok = [n for n in np.flatnonzero(valid) if replies[n] and replies[n]["choice"]]
+        g = np.mean([(replies[n]["choice"] == "far") == (dm[n] > 0) for n in ok])
+        r = np.mean([(y[n] > 0) == (dm[n] > 0) for n in ok])
+        gen[layer] = (float(g), float(r))
+        print(f"generation, mirror patch at layer {layer}: follows the donor on {pct(g)} generated, {pct(r)} by readout (n={len(ok)})")
+    if gen:
+        worst = max(abs(a - b) for a, b in gen.values())
+        print(f"RULE (experiment 4, amended): largest difference between generation and readout {100 * worst:.1f} points  -> "
+              f"{'SUPPORTS' if worst <= 0.10 else 'AGAINST'}")
+    if by_phrasing:
+        bank = C.bank()
+        ph = np.array([bank[it["uid"]]["phrasing_id"] for it in run.items])
+        for layer in (13, 26):
+            if layer in layers:
+                y = run.get("3", "mirror", layer, "all", 1.0)
+                print(f"by CONSTRAINT phrasing, layer {layer}, all valid prompts: " + "; ".join(
+                    f"phrasing {q}: {pct(((y > 0) == (dm > 0))[valid & (ph == q)].mean())} (n={int((valid & (ph == q)).sum())})" for q in sorted(set(ph))))
+    out.setdefault("exp3", {})[run.dir.name] = {"precondition_gap": gap, "profile_report": prof, "verdict": v, "generation": gen,
+                                                "n_layers": nL, "n_report": n_rep}
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--gemma", type=Path, default=C.RESULTS / "gpu_nothink")
+    p.add_argument("--templates", type=Path, nargs="*", default=[C.RESULTS / "gpu_prose", C.RESULTS / "gpu_prose_first"])
+    p.add_argument("--models", type=Path, nargs="*", default=[C.RESULTS / "gpu_qwen8b", C.RESULTS / "gpu_qwen32b"])
+    args = p.parse_args()
+    out: dict = {}
+    g = Run(args.gemma)
+    if g.has("8"):
+        exp8(g, out)
+    if g.has("9"):
+        exp9(g, out)
+    exp3(g, out, "the bank template", by_phrasing=True)
+    for d in args.templates:
+        if (d / "readout.jsonl").exists():
+            exp3(Run(d), out, f"template {d.name.removeprefix('gpu_')}")
+    for d in args.models:
+        if (d / "readout.jsonl").exists():
+            r = Run(d)
+            exp3(r, out, "the bank template, second model")
+            if r.has("9"):
+                exp9(r, out)
+    (C.RESULTS / "gpu2_summary.json").write_text(json.dumps(out, indent=1, default=lambda o: None) + "\n")
+
+
+if __name__ == "__main__":
+    main()
