@@ -278,3 +278,31 @@ A generation check of `replace` at five targets (layer 20) goes with it.
 
 `prose` template on Gemma (layers 20, 26), and the second models that are run (Qwen3-32B at layers 21 and 28;
 Qwen3-8B at 12 and 16 if time allows). Why: one model and one template is the weakness of 9a as it stands.
+
+## Round 5 (2026-11-29, about 15:40 UTC; written after seeing experiment 14, before the run below)
+
+What was seen (layer 20, report half). Rule 1: `loo` follows the target on 86.2% against `replace`'s 87.4%, pooled
+switch −0.135 against −0.125: **it interpolates**. Rule 2: `replace` 87.1% against `fitline` 79.9%, +7.2 points
+[+4.1, +11.1]: better, below the 10-point bar: **undecided**. Rule 3: `moveto` 87.2% against `lineto` 65.7%, +21.5
+points [+16.1, +27.0]: **the curve displacement is more precise than the line displacement**.
+
+Rule 3's comparison is not yet fair. `lineto` moves along the least-squares slope, whose length per decade (30) is
+far below the length of the curve's own displacements, so it may simply be too small an edit. The midterm plan
+asks for the comparison at matched per-token size, and for random and shuffled controls of the same form.
+
+### Experiment 15: controls for the curve displacement (Gemma, bank template, absolute targets, layer 20)
+
+For every prompt and target, the curve displacement c(t) − c(own) has a length m. New arms, each adding a vector
+of that same length m, signed by whether the target is above or below the prompt's own horizon:
+
+- `lineto_m`: along the least-squares line's direction;
+- `randto0` … `randto8`: along nine random directions (seed 20261130);
+- `shufto0` … `shufto8`: the curve displacement computed from centroids whose target labels are permuted (same
+  seed), so each has the form and the typical length of a real displacement but points to the wrong horizon.
+
+Measure: share following the target, as in experiment 14.
+
+*Rule.* **H2 holds in displacement form at this site** if `moveto` exceeds `lineto_m` by at least 10 points with
+the 95% interval excluding 0, and exceeds every one of the nine random and nine shuffled controls. **Not shown**
+if `lineto_m` is within 5 points of `moveto`. Otherwise undecided. If `lineto_m` beats the plain `lineto`, that is
+reported as the effect of size alone.

@@ -401,6 +401,8 @@ def main() -> None:
     p.add_argument("--exp9-drop-zero", action="store_true", help="exp9: leave out the target l_t = 0 (horizon = far delay)")
     p.add_argument("--exp9-extra", action="store_true",
                    help="exp9: the arms of PLAN2.md round 4 (interpolated and straight-line replacements, subspace sizes)")
+    p.add_argument("--exp9-controls", type=int, nargs="*",
+                   help="exp9: the controls of PLAN2.md round 5 for the displacement arm, at these layers")
     p.add_argument("--exp9-absolute", action="store_true",
                    help="exp9: targets are absolute horizons, log10(years) from -0.2 to 2.2, not multiples of the far delay")
     args = p.parse_args()
@@ -814,6 +816,31 @@ def main() -> None:
                     for kk in (1, 2, 8):
                         Bk = torch.from_numpy(Vt[:kk].astype(np.float32))
                         run_arm(E9, f"sub{kk}", layer, t, "last", all_n, row_arm(RowEdit("subspace", Bk), layer, lambda n, k=k: Cn[k]))
+                pass
+            if args.exp9_controls is not None and layer in args.exp9_controls:      # PLAN2.md round 5
+                unit = beta / np.linalg.norm(beta)
+                rng5 = np.random.default_rng(20261130)
+                rand_units = rng5.standard_normal((9, Cn.shape[1]))
+                rand_units /= np.linalg.norm(rand_units, axis=1, keepdims=True)
+                perms = [rng5.permutation(len(targets)) for _ in range(9)]
+                sizes = {}
+                for k, t in enumerate(targets):
+                    disp = Cn[k][None] - own_c                                   # [N, d]: the curve displacement
+                    mag = np.linalg.norm(disp, axis=1) * np.sign(t - own_l)      # its length, signed by the direction of travel
+                    sizes[t] = float(np.abs(mag).mean())
+                    run_arm(E9, "lineto_m", layer, t, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, mag=mag: mag[n] * unit))
+                    for j in range(9):
+                        run_arm(E9, f"randto{j}", layer, t, "last", all_n,
+                                row_arm(RowEdit("add"), layer, lambda n, mag=mag, j=j: mag[n] * rand_units[j]))
+                        Cp = Cn[perms[j]]
+                        base_p = curve_at(Cp, own_l)
+                        run_arm(E9, f"shufto{j}", layer, t, "last", all_n,
+                                row_arm(RowEdit("add"), layer, lambda n, Cp=Cp, base_p=base_p, k=k: Cp[k] - base_p[n]))
+                meta[EK][f"L{layer}"]["moveto_mean_norm_by_target"] = sizes
+                meta[EK][f"L{layer}"]["lineto_mean_norm"] = float(np.mean([abs(t - own_l).mean() for t in targets]) * np.linalg.norm(beta))
+                log(f"  exp9 controls at layer {layer} done: mean curve displacement norm {np.mean(list(sizes.values())):.1f}, "
+                    f"mean least-squares line displacement norm {meta[EK][f'L{layer}']['lineto_mean_norm']:.1f}; {run.rate()}")
+            if args.exp9_extra:
                 meta[EK][f"L{layer}"]["line_residual_share"] = float(((Cn - fit_line) ** 2).sum() / ((Cn - Cn.mean(0)) ** 2).sum())
                 meta[EK][f"L{layer}"]["loo_error_over_step"] = [float(np.linalg.norm(0.5 * (Cn[k - 1] + Cn[k + 1]) - Cn[k]) /
                                                                      (0.5 * np.linalg.norm(Cn[k + 1] - Cn[k - 1]))) for k in range(1, K_ - 1)]
