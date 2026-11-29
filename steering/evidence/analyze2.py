@@ -231,10 +231,31 @@ def exp9(run: Run, out: dict, E: str = "9") -> None:
             q = m[f"L{layer}"]
             v5 = ("holds" if d >= 0.10 and lo > 0 and fa > max(rnd + shf) else "not shown" if abs(d) < 0.05 else "undecided")
             res[(layer, "controls")] = {"moveto": fa, "lineto_m": fb, "diff": d, "ci": (lo, hi), "random": rnd, "shuffled": shf, "verdict": v5}
-            print(f"  controls (round 5): mean displacement norm {np.mean(list(q['moveto_mean_norm_by_target'].values())):.1f} (the plain line's: {q['lineto_mean_norm']:.1f})")
+            print(f"  controls (round 5): mean displacement norm {np.mean(list(q.get('moveto_mean_norm_by_target', {0: float('nan')}).values())):.1f} (the plain line's: {q.get('lineto_mean_norm', float('nan')):.1f})")
             print(f"  moveto {pct(fa)}; size-matched line {pct(fb)} (plain line {pct(follow('lineto', layer, hr)) if ts_of('lineto', layer) else 'n/a'}); difference {100 * d:+.1f} points [{100 * lo:+.1f}, {100 * hi:+.1f}]")
             print(f"  size-matched random directions: " + " ".join(f"{100 * v:.0f}" for v in rnd) + f"; shuffled curves: " + " ".join(f"{100 * v:.0f}" for v in shf))
             print(f"  RULE (experiment 15): H2 in displacement form {v5.upper()}")
+        if absolute:
+            # Added after seeing experiment 15 (not part of any rule). A displacement is signed toward the target, so
+            # a general push could also "follow". Split the (prompt, target) pairs: crossing = the target lies on the
+            # other side of the far delay from the prompt's own horizon (the answer should flip); same side = it
+            # should not. A push flips same-side pairs that move toward the boundary; a horizon edit does not.
+            print("  split of the pairs with |effective l| >= 0.2 and |own l| >= 0.05 (post hoc): crossing pairs that follow / same-side pairs that keep their side")
+            split = {}
+            for arm in ["text", "own", "replace", "moveto", "lineto_m", "lineto", "fitline", "randto0", "shufto0"]:
+                lay_ = None if arm == "text" else layer
+                if not ts_of(arm, lay_):
+                    continue
+                cr, st = [], []
+                for t in ts_of(arm, lay_):
+                    y = run.get(E, arm, lay_, "" if arm == "text" else "last", t)
+                    eff = t - d_log
+                    k = hr & (np.abs(eff) >= 0.2 - 1e-9) & (np.abs(run.l) >= 0.05)
+                    cr += list(((y > 0) == (eff > 0))[k & ((eff > 0) != (run.l > 0))])
+                    st += list(((y > 0) == (eff > 0))[k & ((eff > 0) == (run.l > 0))])
+                split[arm] = (float(np.mean(cr)), len(cr), float(np.mean(st)), len(st))
+                print(f"    {arm:9s} {pct(split[arm][0])} (n={len(cr)}) / {pct(split[arm][2])} (n={len(st)})")
+            res[(layer, "split")] = split
     best = max(res[(L, "replace")]["recovered_of_own"], res[(L, "moveto")]["recovered_of_own"])
     v1 = "supports" if best >= 0.8 else "against" if best < 0.25 else "undecided"
     v1 = v1 if E == "9" else f"exploratory ({v1} by rule 1's thresholds)"

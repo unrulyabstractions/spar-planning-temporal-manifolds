@@ -1,0 +1,11 @@
+setup and weights finished 12:17:45
+
+=== done: crlf setup version  [12:17:37 UTC]
+9it/s]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3.5-27B/snapshots/81a287ca484a5e71148f5beb7f367bb5286d70f9
+downloaded in 245 s
+
+=== done: weights  [12:17:34 UTC]
+
+CHAIN DONE 13:32:30

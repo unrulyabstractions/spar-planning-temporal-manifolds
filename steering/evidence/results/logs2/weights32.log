@@ -1,0 +1,33 @@
+
+=== weights: Qwen/Qwen3-32B  [13:35:36 UTC]
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 23ms
+Fetching 27 files:   0%|          | 0/27 [00:00<?, ?it/s]Fetching 27 files:   4%|▎         | 1/27 [00:00<00:07,  3.64it/s]Fetching 27 files:  26%|██▌       | 7/27 [03:27<10:17, 30.89s/it]Fetching 27 files:  30%|██▉       | 8/27 [04:05<10:13, 32.27s/it]Fetching 27 files:  33%|███▎      | 9/27 [07:22<19:33, 65.18s/it]Fetching 27 files:  37%|███▋      | 10/27 [08:26<18:23, 64.93s/it]Fetching 27 files:  41%|████      | 11/27 [09:06<15:43, 58.97s/it]Fetching 27 files:  44%|████▍     | 12/27 [09:09<11:09, 44.64s/it]Fetching 27 files:  48%|████▊     | 13/27 [09:44<09:50, 42.14s/it]Fetching 27 files:  52%|█████▏    | 14/27 [10:20<08:44, 40.37s/it]Fetching 27 files:  56%|█████▌    | 15/27 [10:57<07:54, 39.55s/it]Fetching 27 files:  59%|█████▉    | 16/27 [11:28<06:46, 36.96s/it]Fetching 27 files:  63%|██████▎   | 17/27 [11:29<04:23, 26.34s/it]Fetching 27 files:  67%|██████▋   | 18/27 [11:30<02:52, 19.12s/it]Fetching 27 files:  70%|███████   | 19/27 [11:31<01:48, 13.57s/it]Fetching 27 files:  74%|███████▍  | 20/27 [11:31<01:08,  9.74s/it]Fetching 27 files:  78%|███████▊  | 21/27 [11:36<00:48,  8.07s/it]Fetching 27 files:  81%|████████▏ | 22/27 [12:15<01:27, 17.45s/it]Fetching 27 files:  85%|████████▌ | 23/27 [12:55<01:37, 24.26s/it]Fetching 27 files:  89%|████████▉ | 24/27 [12:56<00:52, 17.36s/it]Fetching 27 files:  93%|█████████▎| 25/27 [12:57<00:24, 12.33s/it]Fetching 27 files:  96%|█████████▋| 26/27 [12:58<00:09,  9.06s/it]Fetching 27 files: 100%|██████████| 27/27 [13:00<00:00,  6.83s/it]Fetching 27 files: 100%|██████████| 27/27 [13:00<00:00, 28.91s/it]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 24ms
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files:   8%|▊         | 1/13 [00:00<00:01,  7.84it/s]Fetching 13 files:  62%|██████▏   | 8/13 [00:00<00:00, 35.09it/s]Fetching 13 files:  92%|█████████▏| 12/13 [00:00<00:00, 10.75it/s]Fetching 13 files:  92%|█████████▏| 12/13 [00:20<00:00, 10.75it/s]Fetching 13 files: 100%|██████████| 13/13 [00:20<00:00,  2.71s/it]Fetching 13 files: 100%|██████████| 13/13 [00:20<00:00,  1.61s/it]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3.5-0.8B/snapshots/2fc06364715b967f1860aea9cf38778875588b17
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 26ms
+/tmp/.tmp9p6NgJ/archive-v0/lJ7ECQCTevyCb69f/lib/python3.11/site-packages/huggingface_hub/cli/download.py:158: UserWarning: Ignoring `--include` since filenames have been explicitly set.
+  warnings.warn("Ignoring `--include` since filenames have been explicitly set.")
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00, 1614.44it/s]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3.5-2B/snapshots/15852e8c16360a2fea060d615a32b45270f8a8fc
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 27ms
+/tmp/.tmpIPX3YQ/archive-v0/6AtoNh73MQslnCfD/lib/python3.11/site-packages/huggingface_hub/cli/download.py:158: UserWarning: Ignoring `--include` since filenames have been explicitly set.
+  warnings.warn("Ignoring `--include` since filenames have been explicitly set.")
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00, 1627.59it/s]
+[32m✓ Downloaded[0m
+  path: /root/.cache/huggingface/hub/models--Qwen--Qwen3.5-27B/snapshots/81a287ca484a5e71148f5beb7f367bb5286d70f9
+downloaded in 807 s
+
+=== done: weights  [13:49:03 UTC]
