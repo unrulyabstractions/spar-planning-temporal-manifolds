@@ -275,6 +275,15 @@ RULE layer 24: gap +0.08 [+0.05, +0.10] (x* 0.51 and 0.43)  -> size geometry ABS
 RULE layer 26: gap +0.08 [+0.05, +0.10] (x* 0.53 and 0.45)  -> size geometry ABSENT
 RULE layer 28: gap +0.08 [+0.04, +0.11] (x* 0.55 and 0.47)  -> size geometry ABSENT
 
+== Experiment 13: thinking on, sampled generation, 60 high-return prompts (think60_L13, think60_L26)
+prompts' l: below the boundary [-0.45, -0.24] (n=30), above [0.01, 0.23] (n=30)
+unsteered                        n=60 answered 60; choice as the donor's horizon implies 0 (  0.0%), as its own 60 (100.0%); reply states the donor's number 0 (  0.0%), its own 60 (100.0%)
+donor_prompt                     n=60 answered 60; choice as the donor's horizon implies 60 (100.0%), as its own 0 (  0.0%); reply states the donor's number 60 (100.0%), its own 0 (  0.0%)
+patch:mirror at layer 13         n=60 answered 60; choice as the donor's horizon implies 59 ( 98.3%), as its own 1 (  1.7%); reply states the donor's number 60 (100.0%), its own 0 (  0.0%)  -> RULE: SUPPORTS
+patch:mirror at layer 26         n=60 answered 59; choice as the donor's horizon implies 57 ( 95.0%), as its own 2 (  3.3%); reply states the donor's number 60 (100.0%), its own 0 (  0.0%)  -> RULE: SUPPORTS
+patch:mirror:last at layer 26    n=60 answered 60; choice as the donor's horizon implies 0 (  0.0%), as its own 60 (100.0%); reply states the donor's number 0 (  0.0%), its own 60 (100.0%)
+patch:mirror:number at layer 26  n=60 answered 51; choice as the donor's horizon implies 51 ( 85.0%), as its own 0 (  0.0%); reply states the donor's number 60 (100.0%), its own 0 (  0.0%)
+
 == Experiment 3 on the bank template (google/gemma-4-31B-it, gpu_nothink)
 unsteered generation: parsed 200 of 200; far share on high-return prompts with l >= 0.1:  85.7% (n=42), with l <= -0.1:  12.1% (n=58); gap 73.6 points; readout agrees with generation on  99.5%
 PRECONDITION (gap >= 50 points; one opening in >= 90% of replies is enforced by gpu_run.py): met
@@ -457,7 +466,7 @@ moveto       39    39    42    47    53    74    73    74    74    77    79   | 
 sub4         42    42    53    56    60    76    76    79    79    81    81   |  65.7% ( 68.0%)    0.74   | switch -0.155, plateaus 0.39 / 0.81
 unedited prompts follow the targets on  50.0% (the no-effect level); text rewrite  77.0%
 
-RULE 1 at layer 16: replace recovers 0.90 and moveto 0.81 of the per-prompt patch's effect  -> SUPPORTS
+RULE 1 at layer 16: replace recovers 0.90 and moveto 0.81 of the per-prompt patch's effect  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (SUPPORTS BY THE THRESHOLDS)
 
 shifts: D = switch(+d) - switch(-d) on report-half high-return prompts; text rewrite by +-0.2: D -0.210, deep-side change  25.0%
 layer  d     curve: D   deep   edit norm |  line: D   deep   edit norm | D(curve) - D(line), 95% interval
@@ -468,8 +477,167 @@ layer  d     curve: D   deep   edit norm |  line: D   deep   edit norm | D(curve
    16 0.2   -0.160   12.5%    15.52   | -0.140   12.5%     7.18   | -0.020 [-0.278, +0.200]
    16 0.3   -0.335   25.0%    17.69   | -0.140   12.5%    10.16   | -0.195 [-0.394, +0.173]
 shuffled curves at layer 16, d 0.2: |D| largest 0.410, median 0.045 (K=19)
-RULE 2 at layer 16: curve shift +-0.2: D -0.160 against the text's -0.210; deep-side change  12.5%; |D| above 12 of 19 shuffled curves  -> UNDECIDED
+RULE 2 at layer 16: curve shift +-0.2: D -0.160 against the text's -0.210; deep-side change  12.5%; |D| above 12 of 19 shuffled curves  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (UNDECIDED BY THE THRESHOLDS)
 generation check, curve +0.2 at layer 16: parsed 200 of 200; generated choice = readout sign on 196
 generation check, curve -0.2 at layer 16: parsed 200 of 200; generated choice = readout sign on 197
 generation check, line +0.2 at layer 16: parsed 200 of 200; generated choice = readout sign on 197
 generation check, line -0.2 at layer 16: parsed 200 of 200; generated choice = readout sign on 193
+
+== Experiment 3 on the bank template, second model (Qwen/Qwen3-32B, gpu_qwen32b)
+unsteered generation: parsed 200 of 200; far share on high-return prompts with l >= 0.1:  69.0% (n=42), with l <= -0.1:  29.3% (n=58); gap 39.7 points; readout agrees with generation on  96.5%
+PRECONDITION (gap >= 50 points; one opening in >= 90% of replies is enforced by gpu_run.py): NOT MET
+mirror donor prompt reads the other way on 34 of 128 high-return prompts with a donor
+share following the donor, report half (n=18), by layer: 1:100 2:100 3:100 4:100 5:100 6:100 7:100 8:100 9:100 10:100 11:100 12:100 13:100 14:100 15:100 16:94 17:100 18:100 19:100 20:100 21:100 22:100 23:100 24:94 25:100 26:100 27:100 28:100 29:94 30:100 31:100 32:100 33:100 34:100 35:100 36:94 37:100 38:94 39:94 40:94 41:83 42:78 43:78 44:67 45:56 46:50 47:39 48:28 49:22 50:6 51:11 52:11 53:6 54:0 55:6 56:6 57:0 58:0 59:0 60:6 61:6 62:0 63:6
+RULE: best layer share 100.0%; layers at 80% or more: 1 to 41 of 64 (to 0.64 of depth); first layer at 5% or less after that: 54  -> NOT SCORED
+layer: mirror all / last token / number tokens; same-side sign change (report half)
+    1: 100.0% /  11.1% / 100.0%;  12.9% (n=62)
+    8: 100.0% /  22.2% / 100.0%;  14.5% (n=62)
+   16:  94.4% /  16.7% /  94.4%;  16.1% (n=62)
+   18: 100.0% /  22.2% /  94.4%;  14.5% (n=62)
+   21: 100.0% /  22.2% /  88.9%;  16.1% (n=62)
+   24:  94.4% /  16.7% /  94.4%;  16.1% (n=62)
+   28: 100.0% /  11.1% /  88.9%;  16.1% (n=62)
+   32: 100.0% /  11.1% /  88.9%;  16.1% (n=62)
+   40:  94.4% /  72.2% /  22.2%;  19.4% (n=62)
+   44:  66.7% /  61.1% /  16.7%;  11.3% (n=62)
+   48:  27.8% /  27.8% /  16.7%;   6.5% (n=62)
+   56:   5.6% /   0.0% /   0.0%;   1.6% (n=62)
+the same-side donor PROMPT changes the sign on  16.1% (n=62)
+generation, mirror patch at layer 1: follows the donor on  97.1% generated, 100.0% by readout (n=34)
+generation, mirror patch at layer 18: follows the donor on  91.2% generated,  97.1% by readout (n=34)
+generation, mirror patch at layer 21: follows the donor on  85.3% generated,  91.2% by readout (n=34)
+generation, mirror patch at layer 28: follows the donor on  88.2% generated,  94.1% by readout (n=34)
+generation, mirror patch at layer 44: follows the donor on  55.9% generated,  55.9% by readout (n=34)
+RULE (experiment 4, amended): largest difference between generation and readout 5.9 points  -> SUPPORTS
+
+== Experiment 9: the curve by replacement at the last horizon token (Qwen/Qwen3-32B, gpu_qwen32b); layers [21, 28], rule layer 28; targets: l_t -0.5 to +0.5
+gate: {'replace_vs_add': 0.0, 'own_subspace_vs_unsteered': 0.0}; centroids from 100 selection-half prompts; largest rewrite error 0.0021 decades
+layer 21: centroid norm 162.3; share of centroid variance on PCs 1-4 [0.516, 0.372, 0.043, 0.029]; adjacent centroid distances [11.3, 27.2, 25.1, 9.8, 70.2, 64.2, 12.9, 14.7, 21.3, 20.6]
+layer 28: centroid norm 209.3; share of centroid variance on PCs 1-4 [0.552, 0.33, 0.046, 0.032]; adjacent centroid distances [13.3, 30.8, 30.3, 12.1, 88.2, 79.4, 16.9, 17.6, 25.9, 25.2]
+
+layer 21: far share on report-half high-return prompts (n=62) after the edit, by target
+target     -0.5  -0.4  -0.3  -0.2  -0.1  +0.0  +0.1  +0.2  +0.3  +0.4  +0.5   | follows target, |effective l| >= 0.2: report (selection)   recovered | pooled fit
+text         16    15    23    44    50    79    68    69    68    66    66   |  71.6% ( 68.2%)           | switch -0.190, plateaus 0.15 / 0.69
+own          40    40    42    47    48    56    56    56    55    56    60   |  57.3% ( 51.5%)    1.00   | switch -0.135, plateaus 0.40 / 0.57
+replace      45    44    48    55    55    56    61    60    60    56    56   |  55.0% ( 50.7%)    0.69   | switch -0.250, plateaus 0.44 / 0.58
+moveto       42    42    44    47    47    53    55    53    53    53    55   |  55.0% ( 51.1%)    0.69   | switch -0.125, plateaus 0.42 / 0.54
+sub4         48    50    52    52    56    56    56    58    56    55    58   |  53.2% ( 49.3%)    0.44   | switch -0.210, plateaus 0.49 / 0.57
+unedited prompts follow the targets on  50.0% (the no-effect level); text rewrite  71.6%
+
+layer 28: far share on report-half high-return prompts (n=62) after the edit, by target
+target     -0.5  -0.4  -0.3  -0.2  -0.1  +0.0  +0.1  +0.2  +0.3  +0.4  +0.5   | follows target, |effective l| >= 0.2: report (selection)   recovered | pooled fit
+text         16    15    23    44    50    79    68    69    68    66    66   |  71.6% ( 68.2%)           | switch -0.190, plateaus 0.15 / 0.69
+own          44    42    45    48    48    53    52    55    55    55    56   |  55.2% ( 50.7%)    1.00   | switch -0.145, plateaus 0.41 / 0.56
+replace      44    44    44    52    50    56    55    56    55    55    56   |  55.0% ( 50.9%)    0.96   | switch -0.195, plateaus 0.43 / 0.56
+moveto       47    45    47    50    53    55    53    55    55    52    53   |  53.2% ( 50.9%)    0.62   | switch -0.205, plateaus 0.46 / 0.54
+sub4         53    52    52    55    53    56    56    56    55    53    55   |  51.0% ( 49.6%)    0.19   | switch -0.210, plateaus 0.52 / 0.55
+unedited prompts follow the targets on  50.0% (the no-effect level); text rewrite  71.6%
+
+RULE 1 at layer 28: replace recovers 0.96 and moveto 0.62 of the per-prompt patch's effect  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (SUPPORTS BY THE THRESHOLDS)
+
+shifts: D = switch(+d) - switch(-d) on report-half high-return prompts; text rewrite by +-0.2: D -0.065, deep-side change  25.0%
+layer  d     curve: D   deep   edit norm |  line: D   deep   edit norm | D(curve) - D(line), 95% interval
+   21 0.1   -0.085    0.0%    21.39   | -0.065    0.0%     6.46   | -0.020 [-0.347, +0.199]
+   21 0.2   -0.065    0.0%    26.97   | -0.085    0.0%    12.28   | +0.020 [-0.105, +0.320]
+   21 0.3   -0.155    0.0%    28.80   | -0.090    0.0%    17.38   | -0.065 [-0.298, +0.065]
+   28 0.1   -0.030    0.0%    26.28   | -0.020    0.0%     8.08   | -0.010 [-0.108, +0.025]
+   28 0.2   -0.055    0.0%    33.55   | -0.030    0.0%    15.36   | -0.025 [-0.184, +0.286]
+   28 0.3   -0.045   12.5%    36.31   | -0.085    0.0%    21.74   | +0.040 [-0.165, +0.223]
+shuffled curves at layer 28, d 0.2: |D| largest 0.200, median 0.020 (K=19)
+RULE 2 at layer 28: curve shift +-0.2: D -0.055 against the text's -0.065; deep-side change   0.0%; |D| above 16 of 19 shuffled curves  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (AGAINST BY THE THRESHOLDS)
+generation check, curve +0.2 at layer 28: parsed 200 of 200; generated choice = readout sign on 193
+generation check, curve -0.2 at layer 28: parsed 200 of 200; generated choice = readout sign on 195
+generation check, line +0.2 at layer 28: parsed 200 of 200; generated choice = readout sign on 198
+generation check, line -0.2 at layer 28: parsed 200 of 200; generated choice = readout sign on 195
+
+== Experiment 9a: the curve by replacement at the last horizon token (Qwen/Qwen3-32B, gpu_qwen32b); layers [21, 28], rule layer 28; targets: absolute log10(years) -0.2 to +2.2
+gate: {'replace_vs_add': 0.0, 'own_subspace_vs_unsteered': 0.0}; centroids from 100 selection-half prompts; largest rewrite error 0.0024 decades
+layer 21: centroid norm 167.4; share of centroid variance on PCs 1-4 [0.474, 0.168, 0.155, 0.053]; adjacent centroid distances [14.7, 90.5, 70.3, 18.0, 56.0, 55.0, 28.6, 17.6, 38.5, 35.0, 18.3, 78.2, 71.3, 25.9, 27.7, 35.6, 41.8, 22.4, 49.8, 36.1, 39.4, 83.9, 75.6, 23.1]
+layer 28: centroid norm 212.7; share of centroid variance on PCs 1-4 [0.461, 0.17, 0.148, 0.059]; adjacent centroid distances [15.9, 104.4, 85.6, 20.1, 68.1, 68.2, 32.1, 21.4, 43.5, 42.8, 20.8, 96.3, 87.8, 30.3, 31.6, 41.9, 51.6, 30.5, 60.4, 43.4, 44.2, 95.3, 87.4, 26.8]
+
+layer 21: far share on report-half high-return prompts (n=62) after the edit, by target
+target     -0.2  +0.0  +0.2  +0.4  +0.6  +0.8  +1.0  +1.2  +1.4  +1.6  +1.8  +2.0  +2.2   | follows target, |effective l| >= 0.2: report (selection)   recovered | pooled fit
+text         10     6    21    34    40    50    61    61    58    65    65    56    60   |  72.0% ( 71.6%)           | switch -0.265, plateaus 0.05 / 0.63
+own          39    35    40    45    45    53    63    56    53    60    53    61    55   |  56.7% ( 54.5%)    1.00   | switch -0.055, plateaus 0.42 / 0.56
+replace      37    39    40    40    42    53    61    63    58    63    56    60    56   |  57.9% ( 54.7%)    1.15   | switch -0.015, plateaus 0.41 / 0.58
+moveto       42    35    44    45    47    55    63    58    56    60    55    56    53   |  55.9% ( 53.7%)    0.89   | switch -0.170, plateaus 0.42 / 0.56
+sub4         40    40    42    45    50    52    58    60    61    60    58    55    56   |  57.0% ( 54.1%)    1.04   | switch -0.015, plateaus 0.43 / 0.58
+unedited prompts follow the targets on  48.9% (the no-effect level); text rewrite  72.0%
+  split of the pairs with |effective l| >= 0.2 and |own l| >= 0.05 (post hoc): crossing pairs that follow / same-side pairs that keep their side
+    text       69.8% (n=556) /  73.2% (n=586)
+    own        42.3% (n=556) /  68.6% (n=586)
+    replace    45.3% (n=556) /  69.5% (n=586)
+    moveto     41.5% (n=556) /  68.3% (n=586)
+
+layer 28: far share on report-half high-return prompts (n=62) after the edit, by target
+target     -0.2  +0.0  +0.2  +0.4  +0.6  +0.8  +1.0  +1.2  +1.4  +1.6  +1.8  +2.0  +2.2   | follows target, |effective l| >= 0.2: report (selection)   recovered | pooled fit
+text         10     6    21    34    40    50    61    61    58    65    65    56    60   |  72.0% ( 71.6%)           | switch -0.265, plateaus 0.05 / 0.63
+own          42    39    45    48    48    53    61    55    53    56    53    65    55   |  54.1% ( 54.6%)    1.00   | switch -0.085, plateaus 0.45 / 0.54
+replace      40    39    44    44    44    48    60    56    55    55    56    58    56   |  53.9% ( 56.0%)    0.96   | switch +0.135, plateaus 0.45 / 0.54
+moveto       40    39    47    47    48    58    61    58    55    56    55    58    58   |  54.0% ( 55.0%)    0.99   | switch -0.235, plateaus 0.46 / 0.55
+sub4         42    42    47    48    53    53    58    56    56    55    56    56    56   |  54.3% ( 54.6%)    1.03   | switch -0.105, plateaus 0.46 / 0.55
+unedited prompts follow the targets on  48.9% (the no-effect level); text rewrite  72.0%
+  split of the pairs with |effective l| >= 0.2 and |own l| >= 0.05 (post hoc): crossing pairs that follow / same-side pairs that keep their side
+    text       69.8% (n=556) /  73.2% (n=586)
+    own        38.3% (n=556) /  69.6% (n=586)
+    replace    37.1% (n=556) /  71.0% (n=586)
+    moveto     39.0% (n=556) /  69.5% (n=586)
+
+as rule 1 at layer 28: replace recovers 0.96 and moveto 0.99 of the per-prompt patch's effect  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (EXPLORATORY (SUPPORTS BY RULE 1'S THRESHOLDS) BY THE THRESHOLDS)
+
+shifts: D = switch(+d) - switch(-d) on report-half high-return prompts; text rewrite by +-0.2: D -0.065, deep-side change  25.0%
+layer  d     curve: D   deep   edit norm |  line: D   deep   edit norm | D(curve) - D(line), 95% interval
+   21 0.1   -0.005    0.0%    30.09   | -0.045    0.0%     5.30   | +0.040 [-0.143, +0.305]
+   21 0.2   -0.115    0.0%    37.56   | -0.060    0.0%    10.46   | -0.055 [-0.245, +0.283]
+   21 0.3   -0.115    0.0%    38.60   | -0.090    0.0%    15.50   | -0.025 [-0.242, +0.371]
+   28 0.1   -0.060    0.0%    36.07   | -0.005    0.0%     6.12   | -0.055 [-0.163, +0.125]
+   28 0.2   -0.145    8.3%    45.10   | -0.030    0.0%    12.09   | -0.115 [-0.230, +0.260]
+   28 0.3   -0.095    8.3%    45.97   | -0.060    0.0%    17.92   | -0.035 [-0.236, +0.315]
+shuffled curves at layer 28, d 0.2: |D| largest 0.115, median 0.045 (K=19)
+as rule 2 at layer 28: curve shift +-0.2: D -0.145 against the text's -0.065; deep-side change   8.3%; |D| above 19 of 19 shuffled curves  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (EXPLORATORY (SUPPORTS BY RULE 2'S THRESHOLDS) BY THE THRESHOLDS)
+
+== Experiment 9a: the curve by replacement at the last horizon token (Qwen/Qwen3-32B, gpu_qwen32b_L40); layers [40, 44], rule layer 40; targets: absolute log10(years) -0.2 to +2.2
+gate: {'replace_vs_add': 0.0, 'own_subspace_vs_unsteered': 0.0}; centroids from 100 selection-half prompts; largest rewrite error 0.0024 decades
+layer 40: centroid norm 228.5; share of centroid variance on PCs 1-4 [0.438, 0.151, 0.148, 0.057]; adjacent centroid distances [29.0, 138.4, 114.0, 35.1, 101.9, 88.1, 45.1, 27.8, 51.0, 48.3, 31.7, 113.4, 108.6, 34.8, 46.7, 57.3, 58.8, 41.8, 61.3, 56.5, 49.1, 113.0, 105.2, 32.9]
+layer 44: centroid norm 252.8; share of centroid variance on PCs 1-4 [0.42, 0.169, 0.156, 0.059]; adjacent centroid distances [32.9, 161.1, 132.3, 43.1, 112.9, 99.5, 46.7, 31.3, 51.2, 50.5, 32.2, 129.1, 127.2, 38.5, 52.0, 64.9, 71.5, 46.8, 65.4, 65.1, 54.9, 126.8, 121.1, 39.3]
+
+layer 40: far share on report-half high-return prompts (n=62) after the edit, by target
+target     -0.2  +0.0  +0.2  +0.4  +0.6  +0.8  +1.0  +1.2  +1.4  +1.6  +1.8  +2.0  +2.2   | follows target, |effective l| >= 0.2: report (selection)   recovered | pooled fit
+text         10     6    21    34    40    50    61    61    58    65    65    56    60   |  72.0% ( 71.6%)           | switch -0.265, plateaus 0.05 / 0.63
+own          23    18    26    40    44    58    63    63    65    66    68    66    65   |  69.3% ( 71.6%)    1.00   | switch -0.380, plateaus 0.08 / 0.68
+replace      21    15    19    35    40    56    63    61    66    66    65    65    65   |  69.7% ( 72.7%)    1.02   | switch -0.425, plateaus 0.00 / 0.67
+moveto       27    21    27    42    45    53    61    58    61    63    66    65    63   |  66.2% ( 71.4%)    0.85   | switch -0.440, plateaus 0.10 / 0.64
+sub4         24    29    24    42    47    55    60    63    63    65    66    66    66   |  66.5% ( 70.2%)    0.87   | switch -0.550, plateaus 0.03 / 0.66
+unedited prompts follow the targets on  48.9% (the no-effect level); text rewrite  72.0%
+  split of the pairs with |effective l| >= 0.2 and |own l| >= 0.05 (post hoc): crossing pairs that follow / same-side pairs that keep their side
+    text       69.8% (n=556) /  73.2% (n=586)
+    own        63.1% (n=556) /  75.8% (n=586)
+    replace    63.8% (n=556) /  75.9% (n=586)
+    moveto     59.2% (n=556) /  75.1% (n=586)
+
+layer 44: far share on report-half high-return prompts (n=62) after the edit, by target
+target     -0.2  +0.0  +0.2  +0.4  +0.6  +0.8  +1.0  +1.2  +1.4  +1.6  +1.8  +2.0  +2.2   | follows target, |effective l| >= 0.2: report (selection)   recovered | pooled fit
+text         10     6    21    34    40    50    61    61    58    65    65    56    60   |  72.0% ( 71.6%)           | switch -0.265, plateaus 0.05 / 0.63
+own          44    32    44    50    52    56    61    60    63    55    61    61    60   |  59.1% ( 63.8%)    1.00   | switch -0.145, plateaus 0.40 / 0.60
+replace      42    35    35    42    45    52    60    56    60    56    61    65    60   |  58.9% ( 63.0%)    0.98   | switch +0.035, plateaus 0.40 / 0.59
+moveto       47    42    44    52    52    55    61    58    60    60    61    61    61   |  56.9% ( 59.2%)    0.79   | switch -0.125, plateaus 0.46 / 0.59
+sub4         44    40    40    47    50    58    60    60    60    63    61    63    63   |  58.7% ( 59.9%)    0.96   | switch -0.135, plateaus 0.41 / 0.62
+unedited prompts follow the targets on  48.9% (the no-effect level); text rewrite  72.0%
+  split of the pairs with |effective l| >= 0.2 and |own l| >= 0.05 (post hoc): crossing pairs that follow / same-side pairs that keep their side
+    text       69.8% (n=556) /  73.2% (n=586)
+    own        48.7% (n=556) /  71.2% (n=586)
+    replace    48.6% (n=556) /  71.2% (n=586)
+    moveto     46.4% (n=556) /  69.1% (n=586)
+
+as rule 1 at layer 40: replace recovers 1.02 and moveto 0.85 of the per-prompt patch's effect  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (EXPLORATORY (SUPPORTS BY RULE 1'S THRESHOLDS) BY THE THRESHOLDS)
+
+shifts: D = switch(+d) - switch(-d) on report-half high-return prompts; text rewrite by +-0.2: D -0.065, deep-side change  25.0%
+layer  d     curve: D   deep   edit norm |  line: D   deep   edit norm | D(curve) - D(line), 95% interval
+   40 0.1   -0.095    8.3%    46.09   | -0.085    0.0%     7.83   | -0.010 [-0.175, +0.333]
+   40 0.2   -0.210    8.3%    62.23   | -0.230    0.0%    15.46   | +0.020 [-0.243, +0.313]
+   40 0.3   -0.215   25.0%    69.34   | -0.235    8.3%    22.91   | +0.020 [-0.248, +0.583]
+   44 0.1   -0.020    0.0%    51.09   | -0.030    0.0%     8.28   | +0.010 [-0.110, +0.150]
+   44 0.2   -0.030    8.3%    67.28   | -0.070    0.0%    16.36   | +0.040 [-0.073, +0.406]
+   44 0.3   -0.020    8.3%    73.26   | -0.065    0.0%    24.24   | +0.045 [-0.213, +0.303]
+shuffled curves at layer 40, d 0.2: |D| largest 0.260, median 0.070 (K=19)
+as rule 2 at layer 40: curve shift +-0.2: D -0.210 against the text's -0.065; deep-side change   8.3%; |D| above 15 of 19 shuffled curves  -> NOT SCORED: THIS MODEL'S PRECONDITION IS NOT MET (EXPLORATORY (UNDECIDED BY RULE 2'S THRESHOLDS) BY THE THRESHOLDS)

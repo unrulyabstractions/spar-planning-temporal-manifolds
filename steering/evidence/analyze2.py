@@ -8,6 +8,8 @@ Sections are skipped when their rows are absent. Writes results/gpu2_summary.jso
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import sys
 from pathlib import Path
@@ -142,7 +144,7 @@ def exp8(run: Run, out: dict) -> None:
                    "null": {f"{a}|{b}": v for (a, b), v in null.items()}, "text_shift_report": t}
 
 
-def exp9(run: Run, out: dict, E: str = "9") -> None:
+def exp9(run: Run, out: dict, E: str = "9", scored: bool = True) -> None:
     """E: the experiment label ("9"; "9z" without the target l_t = 0; "9a" with absolute targets). The rules of
     PLAN2.md are scored for "9" only; the others are exploratory (amendment 1)."""
     m = run.meta_with(f"exp{E}")[f"exp{E}"]
@@ -259,6 +261,7 @@ def exp9(run: Run, out: dict, E: str = "9") -> None:
     best = max(res[(L, "replace")]["recovered_of_own"], res[(L, "moveto")]["recovered_of_own"])
     v1 = "supports" if best >= 0.8 else "against" if best < 0.25 else "undecided"
     v1 = v1 if E == "9" else f"exploratory ({v1} by rule 1's thresholds)"
+    v1 = v1 if scored else f"not scored: this model's precondition is not met ({v1} by the thresholds)"
     print(f"\n{'RULE 1' if E == '9' else 'as rule 1'} at layer {L}: replace recovers {res[(L, 'replace')]['recovered_of_own']:.2f} and moveto "
           f"{res[(L, 'moveto')]['recovered_of_own']:.2f} of the per-prompt patch's effect  -> {v1.upper()}")
 
@@ -293,6 +296,7 @@ def exp9(run: Run, out: dict, E: str = "9") -> None:
         v2 = "undecided"
     print(f"shuffled curves at layer {L}, d 0.2: |D| largest {max(map(abs, nullD)):.3f}, median {np.median(np.abs(nullD)):.3f} (K={len(shuf)})")
     v2 = v2 if E == "9" else f"exploratory ({v2} by rule 2's thresholds)"
+    v2 = v2 if scored else f"not scored: this model's precondition is not met ({v2} by the thresholds)"
     print(f"{'RULE 2' if E == '9' else 'as rule 2'} at layer {L}: curve shift +-0.2: D {Dc:+.3f} against the text's {t[0]:+.3f}; deep-side change {pct(dc)}; "
           f"|D| above {above} of {len(shuf)} shuffled curves  -> {v2.upper()}")
     for (arm, layer), replies in run.G.items():
@@ -501,7 +505,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--gemma", type=Path, default=C.RESULTS / "gpu_nothink")
     p.add_argument("--templates", type=Path, nargs="*", default=[C.RESULTS / "gpu_prose", C.RESULTS / "gpu_prose_first"])
-    p.add_argument("--models", type=Path, nargs="*", default=[C.RESULTS / "gpu_qwen8b", C.RESULTS / "gpu_qwen32b"])
+    p.add_argument("--models", type=Path, nargs="*", default=[C.RESULTS / "gpu_qwen8b", C.RESULTS / "gpu_qwen32b", C.RESULTS / "gpu_qwen32b_L40"])
     args = p.parse_args()
     out: dict = {}
     g = Run(args.gemma)
@@ -532,10 +536,13 @@ def main() -> None:
     for d in args.models:
         if (d / "readout.jsonl").exists():
             r = Run(d)
-            exp3(r, out, "the bank template, second model")
-            for E in ("9", "9z", "9a"):
+            later = d.name.endswith("_L40")   # a copy of a model's directory with 9a rerun at later layers (round 6)
+            with contextlib.redirect_stdout(io.StringIO() if later else sys.stdout):
+                exp3(r, out, "the bank template, second model")
+            met = out["exp3"][d.name]["precondition_gap"] >= 0.5
+            for E in (("9a",) if later else ("9", "9z", "9a")):
                 if r.has(E):
-                    exp9(r, out, E)
+                    exp9(r, out, E, scored=met)
     (C.RESULTS / "gpu2_summary.json").write_text(json.dumps(out, indent=1, default=lambda o: None) + "\n")
 
 

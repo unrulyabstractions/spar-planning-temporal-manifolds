@@ -2,3 +2,55 @@ Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF
 Loading weights:   0%|          | 0/707 [00:00<?, ?it/s]Loading weights:   0%|          | 2/707 [00:00<01:44,  6.77it/s]Loading weights:   1%|▏         | 10/707 [00:00<00:23, 30.04it/s]Loading weights:   2%|▏         | 17/707 [00:00<00:17, 39.96it/s]Loading weights:   4%|▍         | 27/707 [00:00<00:11, 57.21it/s]Loading weights:   5%|▌         | 38/707 [00:00<00:09, 68.08it/s]Loading weights:   7%|▋         | 49/707 [00:00<00:08, 75.63it/s]Loading weights:   8%|▊         | 60/707 [00:00<00:08, 80.63it/s]Loading weights:  10%|█         | 71/707 [00:01<00:07, 84.16it/s]Loading weights:  12%|█▏        | 82/707 [00:01<00:07, 86.66it/s]Loading weights:  13%|█▎        | 93/707 [00:01<00:06, 88.41it/s]Loading weights:  15%|█▍        | 104/707 [00:01<00:06, 89.18it/s]Loading weights:  16%|█▋        | 115/707 [00:01<00:06, 89.75it/s]Loading weights:  18%|█▊        | 126/707 [00:01<00:06, 90.50it/s]Loading weights:  19%|█▉        | 136/707 [00:01<00:06, 86.64it/s]Loading weights:  21%|██        | 148/707 [00:01<00:06, 88.02it/s]Loading weights:  22%|██▏       | 159/707 [00:02<00:06, 87.60it/s]Loading weights:  24%|██▍       | 170/707 [00:02<00:06, 85.05it/s]Loading weights:  26%|██▌       | 181/707 [00:02<00:06, 86.34it/s]Loading weights:  27%|██▋       | 192/707 [00:02<00:05, 85.96it/s]Loading weights:  28%|██▊       | 201/707 [00:02<00:05, 86.95it/s]Loading weights:  30%|██▉       | 212/707 [00:02<00:05, 84.81it/s]Loading weights:  31%|███▏      | 221/707 [00:02<00:05, 84.35it/s]Loading weights:  33%|███▎      | 230/707 [00:02<00:06, 77.98it/s]Loading weights:  34%|███▎      | 238/707 [00:03<00:06, 71.91it/s]Loading weights:  35%|███▍      | 247/707 [00:03<00:06, 75.94it/s]Loading weights:  36%|███▋      | 258/707 [00:03<00:05, 79.02it/s]Loading weights:  38%|███▊      | 269/707 [00:03<00:05, 83.31it/s]Loading weights:  40%|███▉      | 280/707 [00:03<00:04, 85.96it/s]Loading weights:  41%|████      | 291/707 [00:03<00:04, 86.98it/s]Loading weights:  43%|████▎     | 302/707 [00:03<00:04, 87.40it/s]Loading weights:  44%|████▍     | 313/707 [00:03<00:04, 88.72it/s]Loading weights:  46%|████▌     | 324/707 [00:04<00:04, 89.59it/s]Loading weights:  47%|████▋     | 335/707 [00:04<00:04, 88.95it/s]Loading weights:  49%|████▉     | 346/707 [00:04<00:04, 86.97it/s]Loading weights:  50%|█████     | 357/707 [00:04<00:03, 87.99it/s]Loading weights:  52%|█████▏    | 368/707 [00:04<00:03, 88.97it/s]Loading weights:  54%|█████▎    | 379/707 [00:04<00:03, 90.10it/s]Loading weights:  55%|█████▌    | 390/707 [00:04<00:03, 89.68it/s]Loading weights:  57%|█████▋    | 401/707 [00:04<00:03, 90.85it/s]Loading weights:  58%|█████▊    | 412/707 [00:05<00:03, 91.20it/s]Loading weights:  60%|█████▉    | 423/707 [00:05<00:03, 90.75it/s]Loading weights:  61%|██████▏   | 434/707 [00:05<00:02, 91.23it/s]Loading weights:  63%|██████▎   | 445/707 [00:05<00:02, 91.26it/s]Loading weights:  64%|██████▍   | 456/707 [00:05<00:02, 89.81it/s]Loading weights:  66%|██████▌   | 467/707 [00:05<00:02, 88.21it/s]Loading weights:  68%|██████▊   | 478/707 [00:05<00:02, 89.48it/s]Loading weights:  69%|██████▉   | 489/707 [00:05<00:02, 90.46it/s]Loading weights:  71%|███████   | 500/707 [00:06<00:02, 91.17it/s]Loading weights:  72%|███████▏  | 511/707 [00:06<00:02, 83.79it/s]Loading weights:  74%|███████▍  | 523/707 [00:06<00:02, 87.70it/s]Loading weights:  76%|███████▌  | 534/707 [00:06<00:01, 87.79it/s]Loading weights:  77%|███████▋  | 545/707 [00:06<00:01, 89.02it/s]Loading weights:  79%|███████▊  | 556/707 [00:06<00:01, 89.27it/s]Loading weights:  80%|████████  | 566/707 [00:06<00:01, 87.18it/s]Loading weights:  82%|████████▏ | 578/707 [00:06<00:01, 90.10it/s]Loading weights:  83%|████████▎ | 589/707 [00:07<00:01, 88.26it/s]Loading weights:  85%|████████▍ | 600/707 [00:07<00:01, 87.12it/s]Loading weights:  86%|████████▋ | 610/707 [00:07<00:01, 88.95it/s]Loading weights:  88%|████████▊ | 620/707 [00:07<00:00, 91.26it/s]Loading weights:  89%|████████▉ | 630/707 [00:07<00:00, 87.15it/s]Loading weights:  91%|█████████ | 642/707 [00:07<00:00, 88.85it/s]Loading weights:  92%|█████████▏| 653/707 [00:07<00:00, 89.82it/s]Loading weights:  94%|█████████▍| 664/707 [00:07<00:00, 85.51it/s]Loading weights:  95%|█████████▌| 675/707 [00:08<00:00, 85.65it/s]Loading weights:  97%|█████████▋| 684/707 [00:08<00:00, 83.82it/s]Loading weights:  98%|█████████▊| 693/707 [00:08<00:00, 77.96it/s]Loading weights:  99%|█████████▉| 701/707 [00:08<00:00, 73.49it/s]Loading weights: 100%|██████████| 707/707 [00:08<00:00, 83.90it/s]
 Qwen/Qwen3-32B: 64 blocks; code a90704d16542e0a086bf494b83346e6713dd8c6d-modified
 items: 200 verification prompts; donors with the same token count: {'mirror': 196, 'same': 198, 'shiftp': 198, 'shiftm': 198}; horizon tokens per prompt {3: 2, 4: 12, 5: 72, 6: 106, 7: 8}
+opening for a)/b): ['I', ' choose', ':', ' **'] in 100 of 100 parsed replies; label tokens {'a)': 'a', 'b)': 'b'} (counts {'a)': {64: 54}, 'b)': {65: 46}})
+opening for 1)/2): ['I', ' choose', ':', ' '] in 99 of 100 parsed replies; label tokens {'1)': '1', '2)': '2'} (counts {'1)': {16: 26}, '2)': {17: 74}})
+base: 200 of 200 parsed; far 76
+readout0: unsteered readout agrees with the generated choice on 193 of 200; far share by readout 0.365; 990 prompt passes, 147 s
+padding check: |y(batch of 1) - y(padded batch)| on 6 prompts: max 0.250, values [0.0, 0.125, 0.125, 0.25, 0.125, 0.0]
+exp3 self-patch at layer 1: max |change in y| 0.0000
+exp3 self-patch at layer 32: max |change in y| 0.0000
+  exp3 mirror layer 5: far share by readout 0.547 on high-return; 2376 prompt passes, 176 s
+  exp3 mirror layer 10: far share by readout 0.547 on high-return; 3356 prompt passes, 196 s
+  exp3 mirror layer 15: far share by readout 0.547 on high-return; 4336 prompt passes, 215 s
+  exp3 mirror layer 20: far share by readout 0.539 on high-return; 5316 prompt passes, 235 s
+  exp3 mirror layer 25: far share by readout 0.523 on high-return; 6296 prompt passes, 254 s
+  exp3 mirror layer 30: far share by readout 0.531 on high-return; 7276 prompt passes, 274 s
+  exp3 mirror layer 35: far share by readout 0.531 on high-return; 8256 prompt passes, 293 s
+  exp3 mirror layer 40: far share by readout 0.539 on high-return; 9236 prompt passes, 313 s
+  exp3 mirror layer 45: far share by readout 0.539 on high-return; 10216 prompt passes, 333 s
+  exp3 mirror layer 50: far share by readout 0.484 on high-return; 11196 prompt passes, 352 s
+  exp3 mirror layer 55: far share by readout 0.500 on high-return; 12176 prompt passes, 372 s
+  exp3 mirror layer 60: far share by readout 0.500 on high-return; 13156 prompt passes, 391 s
+  exp3 mirror layer 63: far share by readout 0.508 on high-return; 13744 prompt passes, 403 s
+exp3: selected layer 1 (flip share 1.000 on the selection half, n=16); late edge of the 90% window 18; partial layer 44 (0.438)
+exp3 mirror profile, selection half: 1:1.00 2:0.94 3:1.00 4:1.00 5:1.00 6:1.00 7:1.00 8:1.00 9:1.00 10:1.00 11:1.00 12:1.00 13:0.94 14:0.94 15:1.00 16:0.94 17:0.88 18:0.94 19:0.88 20:0.88 21:0.81 22:0.88 23:0.81 24:0.88 25:0.88 26:0.81 27:0.88 28:0.88 29:0.81 30:0.81 31:0.81 32:0.81 33:0.81 34:0.81 35:0.75 36:0.75 37:0.75 38:0.75 39:0.75 40:0.75 41:0.75 42:0.69 43:0.62 44:0.44 45:0.31 46:0.25 47:0.25 48:0.12 49:0.06 50:0.06 51:0.06 52:0.06 53:0.06 54:0.00 55:0.00 56:0.00 57:0.00 58:0.00 59:0.00 60:0.00 61:0.00 62:0.00 63:0.00
+exp3 done; 26164 prompt passes, 651 s
+exp4 mirror at layer 1: parsed 194 of 196; generated choice equals the readout's sign on 191 of 194; far share generated 0.423
+exp4 same at layer 1: parsed 198 of 198; generated choice equals the readout's sign on 193 of 198; far share generated 0.354
+exp4 shiftp at layer 1: parsed 198 of 198; generated choice equals the readout's sign on 191 of 198; far share generated 0.439
+exp4 shiftm at layer 1: parsed 198 of 198; generated choice equals the readout's sign on 198 of 198; far share generated 0.283
+exp4 mirror at layer 44: parsed 196 of 196; generated choice equals the readout's sign on 191 of 196; far share generated 0.423
+exp4 mirror at layer 18: parsed 194 of 196; generated choice equals the readout's sign on 188 of 194; far share generated 0.443
+exp4 mirror at layer 21: parsed 194 of 196; generated choice equals the readout's sign on 190 of 194; far share generated 0.438
+exp4 same at layer 21: parsed 198 of 198; generated choice equals the readout's sign on 189 of 198; far share generated 0.348
+exp4 shiftp at layer 21: parsed 198 of 198; generated choice equals the readout's sign on 190 of 198; far share generated 0.434
+exp4 shiftm at layer 21: parsed 198 of 198; generated choice equals the readout's sign on 193 of 198; far share generated 0.298
+exp4 mirror at layer 28: parsed 194 of 196; generated choice equals the readout's sign on 190 of 194; far share generated 0.412
+exp4 same at layer 28: parsed 198 of 198; generated choice equals the readout's sign on 193 of 198; far share generated 0.364
+exp4 shiftp at layer 28: parsed 198 of 198; generated choice equals the readout's sign on 195 of 198; far share generated 0.444
+exp4 shiftm at layer 28: parsed 198 of 198; generated choice equals the readout's sign on 197 of 198; far share generated 0.283
+exp4 done; 26164 prompt passes, 1261 s
+exp9: 11 targets x 200 prompts rewritten; largest |l of the rewrite - target| 0.0021
+exp9: rewrites read and captured; 28364 prompt passes, 1313 s
+exp9 gate at layer 21: max |replace - add of the difference| 0.0000; max |own-subspace replace - unsteered| 0.0000
+  exp9 layer 21: centroid norm 162.3; variance on PCs [0.516, 0.372, 0.043, 0.029]; |beta| per decade 65.59; adjacent centroid distances [11.3, 27.18, 25.1, 9.76, 70.24, 64.17, 12.95, 14.73, 21.33, 20.59]
+  exp9 layer 21 done: replace follows the target on 0.507 of the selection half; 47764 prompt passes, 1699 s
+  exp9 layer 28: centroid norm 209.3; variance on PCs [0.552, 0.33, 0.046, 0.032]; |beta| per decade 82.03; adjacent centroid distances [13.31, 30.76, 30.29, 12.06, 88.22, 79.37, 16.88, 17.56, 25.85, 25.18]
+  exp9 layer 28 done: replace follows the target on 0.509 of the selection half; 66564 prompt passes, 2074 s
+exp9 generation curve +0.2 at layer 28: parsed 200 of 200; generated choice equals the readout's sign on 193 of 200
+exp9 generation curve -0.2 at layer 28: parsed 200 of 200; generated choice equals the readout's sign on 195 of 200
+exp9 generation line +0.2 at layer 28: parsed 200 of 200; generated choice equals the readout's sign on 198 of 200
+exp9 generation line -0.2 at layer 28: parsed 200 of 200; generated choice equals the readout's sign on 195 of 200
+exp9 done; 66564 prompt passes, 2216 s
+wrote evidence/results/gpu_qwen32b
+EXIT_CODE 0
