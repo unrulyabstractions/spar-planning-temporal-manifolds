@@ -474,6 +474,10 @@ def main() -> None:
     y0, acts0 = captured(lambda it: it["text"], all_n)
     if ("0", "unsteered", None, 0.0, "") not in done:
         write_row(readout_path, {"exp": "0", "arm": "unsteered", "layer": None, "x": 0.0, "where": "", "y": as_list(y0, N)})
+    if args.meta_out != "meta.json":          # a later process on another machine: keep its own unsteered readout
+        tag = "unsteered:" + Path(args.meta_out).stem
+        if ("0", tag, None, 0.0, "") not in done:
+            write_row(readout_path, {"exp": "0", "arm": tag, "layer": None, "x": 0.0, "where": "", "y": as_list(y0, N)})
     donor_acts, donor_y = {}, {}
     for name in DONORS:
         which = [n for n in all_n if name in items[n]["donors"]]

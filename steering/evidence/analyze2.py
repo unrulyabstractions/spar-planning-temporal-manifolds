@@ -26,7 +26,7 @@ def pct(v: float) -> str:
 
 
 class Run:
-    def __init__(self, d: Path):
+    def __init__(self, d: Path, y0_arm: str = "unsteered"):
         self.dir = d
         self.items = C.read_jsonl(d / "items.jsonl")
         self.R = C.read_jsonl(d / "readout.jsonl")
@@ -39,7 +39,10 @@ class Run:
         self.sel = np.array([q["selection_half"] for q in it])
         self.rep = ~self.sel
         self.pair = [q["pair_id"] for q in it]
-        self.y0 = self.get("0", "unsteered")
+        # y0_arm: the unsteered readout of the process that ran the arms being scored (gpu_run.py --meta-out writes
+        # "unsteered:<stem>"); a different machine can flip a near-tie
+        self.y0_arm = y0_arm if any(r["exp"] == "0" and r["arm"] == y0_arm for r in self.R) else "unsteered"
+        self.y0 = self.get("0", self.y0_arm)
         self.model = next(iter(self.metas.values()))["model"]["model_id"]
 
     def meta_with(self, key: str) -> dict:
@@ -300,10 +303,14 @@ def main() -> None:
     args = p.parse_args()
     out: dict = {}
     g = Run(args.gemma)
-    if g.has("8"):
-        exp8(g, out)
-    if g.has("9"):
-        exp9(g, out)
+    g2 = Run(args.gemma, "unsteered:meta_exp89")
+    if g2.y0_arm != "unsteered":
+        print(f"experiments 8 and 9 are scored against their own process's unsteered readout; it differs in sign from the "
+              f"first run's on {int(((g2.y0 > 0) != (g.y0 > 0)).sum())} of {g.N} prompts (largest |difference| {np.abs(g2.y0 - g.y0).max():.3f} logits)")
+    if g2.has("8"):
+        exp8(g2, out)
+    if g2.has("9"):
+        exp9(g2, out)
     exp3(g, out, "the bank template", by_phrasing=True)
     for d in args.templates:
         if (d / "readout.jsonl").exists():
