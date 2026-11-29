@@ -399,6 +399,8 @@ def main() -> None:
     p.add_argument("--layers12", type=int, nargs="+", default=[1, 8, 13, 16, 20, 24, 26, 28], help="layers of experiment 12")
     p.add_argument("--exp9-tag", default="9", help="experiment label of the exp9 rows and files (PLAN2.md, amendment 1)")
     p.add_argument("--exp9-drop-zero", action="store_true", help="exp9: leave out the target l_t = 0 (horizon = far delay)")
+    p.add_argument("--exp9-extra", action="store_true",
+                   help="exp9: the arms of PLAN2.md round 4 (interpolated and straight-line replacements, subspace sizes)")
     p.add_argument("--exp9-absolute", action="store_true",
                    help="exp9: targets are absolute horizons, log10(years) from -0.2 to 2.2, not multiples of the far delay")
     args = p.parse_args()
@@ -797,6 +799,26 @@ def main() -> None:
                 run_arm(E9, "replace", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: Cn[k]))
                 run_arm(E9, "moveto", layer, t, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, k=k: Cn[k] - own_c[n]))
                 run_arm(E9, "sub4", layer, t, "last", all_n, row_arm(RowEdit("subspace", B), layer, lambda n, k=k: Cn[k]))
+            if args.exp9_extra:                      # PLAN2.md round 4
+                K_ = len(targets)
+                fit_line = Cn.mean(0)[None] + (tt - tt.mean())[:, None] * beta[None]          # least-squares line through the centroids
+                chord = Cn[0][None] + ((tt - lo_t) / (hi_t - lo_t))[:, None] * (Cn[-1] - Cn[0])[None]
+                for k, t in enumerate(targets):
+                    if 1 <= k <= K_ - 2:             # the centroid at t left out: the midpoint of its neighbours
+                        run_arm(E9, "loo", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: 0.5 * (Cn[k - 1] + Cn[k + 1])))
+                    if 2 <= k <= K_ - 3:
+                        run_arm(E9, "loo2", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: 0.5 * (Cn[k - 2] + Cn[k + 2])))
+                    run_arm(E9, "fitline", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: fit_line[k]))
+                    run_arm(E9, "chord", layer, t, "last", all_n, row_arm(PatchEdit(), layer, lambda n, k=k: chord[k]))
+                    run_arm(E9, "lineto", layer, t, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, t=t: (t - own_l[n]) * beta))
+                    for kk in (1, 2, 8):
+                        Bk = torch.from_numpy(Vt[:kk].astype(np.float32))
+                        run_arm(E9, f"sub{kk}", layer, t, "last", all_n, row_arm(RowEdit("subspace", Bk), layer, lambda n, k=k: Cn[k]))
+                meta[EK][f"L{layer}"]["line_residual_share"] = float(((Cn - fit_line) ** 2).sum() / ((Cn - Cn.mean(0)) ** 2).sum())
+                meta[EK][f"L{layer}"]["loo_error_over_step"] = [float(np.linalg.norm(0.5 * (Cn[k - 1] + Cn[k + 1]) - Cn[k]) /
+                                                                     (0.5 * np.linalg.norm(Cn[k + 1] - Cn[k - 1]))) for k in range(1, K_ - 1)]
+                log(f"  exp9 extra arms at layer {layer} done; share of centroid variance off the fitted line "
+                    f"{meta[EK][f'L{layer}']['line_residual_share']:.3f}; {run.rate()}")
             for dl in shifts:
                 moved = curve_at(Cn, own_l + dl)
                 run_arm(E9, "curve", layer, dl, "last", all_n, row_arm(RowEdit("add"), layer, lambda n, moved=moved: moved[n] - own_c[n]))
@@ -822,6 +844,19 @@ def main() -> None:
         Cn = acts9[:, sel_idx, li].mean(1).double().numpy()
         own_c = curve_at(Cn, own_l)
         beta = ((tt - tt.mean())[:, None] * (Cn - Cn.mean(0))).sum(0) / ((tt - tt.mean()) ** 2).sum()
+        if args.exp9_extra:                          # generation check of the centroid replacement at the rule layer
+            for t in [q for q in (0.4, 0.8, 1.2, 1.6, 2.0) if q in targets] or targets[1::3]:
+                gk = (f"{E9}:replace:{t:+.1f}", l9)
+                if gk in gens:
+                    continue
+                k = targets.index(t)
+                g = run.generate(items, all_n, args.max_new, args.gen_batch, make_edit=row_arm(PatchEdit(), l9, lambda n, k=k: Cn[k]))
+                gens[gk] = {"arm": gk[0], "layer": l9, "replies": as_list(g, N)}
+                write_row(base_path, gens[gk])
+                row = next(r for r in rows_of(E9) if r["arm"] == "replace" and r["layer"] == l9 and r["x"] == t)
+                both = [n for n in all_n if g[n]["choice"]]
+                log(f"exp9 generation replace {t:+.1f} at layer {l9}: parsed {len(both)} of {N}; generated choice equals the readout's "
+                    f"sign on {sum((row['y'][n] > 0) == (g[n]['choice'] == 'far') for n in both)} of {len(both)}")
         for kind in ("curve", "line") if E9 == "9" else ():
             for dl in (0.2, -0.2):
                 if (f"9:{kind}:{dl:+.1f}", l9) in gens:

@@ -159,22 +159,38 @@ def exp9(run: Run, out: dict, E: str = "9") -> None:
         print(f"layer {layer}: centroid norm {q['centroid_norm']:.1f}; share of centroid variance on PCs 1-4 "
               f"{[round(v, 3) for v in q['pc_variance_share'][:4]]}; adjacent centroid distances {[round(v, 1) for v in q['adjacent_centroid_distance']]}")
 
-    def pairs(arm, layer, keep):
-        """(effective l, far chosen) over all (prompt in keep, target) pairs; arm None = the unedited prompt."""
-        le, far = [], []
-        for t in targets:
+    have = {(r["arm"], r["layer"], round(r["x"], 4)) for r in run.R if r["exp"] == E}
+
+    def ts_of(arm, layer):
+        return [t for t in targets if arm is None or (arm, layer, round(t, 4)) in have]
+
+    def pairs(arm, layer, keep, ts=None, w=None):
+        """(effective l, far chosen, weight) over all (prompt in keep, target) pairs; arm None = the unedited prompt."""
+        le, far, ww = [], [], []
+        for t in (ts_of(arm, layer) if ts is None else ts):
             y = run.y0 if arm is None else run.get(E, arm, layer, "last" if layer is not None else "", t)
             le += list((t - d_log)[keep])
             far += list((y > 0)[keep])
-        return np.array(le), np.array(far, float)
+            ww += list((np.ones(run.N) if w is None else w)[keep])
+        return np.array(le), np.array(far, float), np.array(ww)
 
-    def follow(arm, layer, keep):
-        le, far = pairs(arm, layer, keep)
+    def follow(arm, layer, keep, ts=None, w=None):
+        le, far, ww = pairs(arm, layer, keep, ts, w)
         k = np.abs(le) >= 0.2 - 1e-9
-        return float(((far == 1) == (le > 0))[k].mean())
+        return float((((far == 1) == (le > 0))[k] * ww[k]).sum() / ww[k].sum())
+
+    def compare(a, b, layer):
+        """follow(a) - follow(b) on the targets both have, report half, with a pair-bootstrap interval."""
+        ts = [t for t in ts_of(a, layer) if t in ts_of(b, layer)]
+        d = follow(a, layer, hr, ts) - follow(b, layer, hr, ts)
+        boots = []
+        for idx in C.pair_bootstrap(run.pair, 200, seed=14):
+            w = np.bincount(idx, minlength=run.N).astype(float)
+            boots.append(follow(a, layer, hr, ts, w) - follow(b, layer, hr, ts, w))
+        return d, C.interval(boots), follow(a, layer, hr, ts), follow(b, layer, hr, ts), len(ts)
 
     def pooled(arm, layer):
-        le, far = pairs(arm, layer, hr)
+        le, far, _ = pairs(arm, layer, hr)
         f = C.fit4(le, far)
         return f"switch {f['loc']:+.3f}, plateaus {f['lo']:.2f} / {f['hi']:.2f}"
 
@@ -188,12 +204,25 @@ def exp9(run: Run, out: dict, E: str = "9") -> None:
         print("text      " + " ".join(f"{100 * (run.get(E, 'text', None, '', t)[hr] > 0).mean():5.0f}" for t in shown) +
               f"   | {pct(text[0])} ({pct(text[1])})           | {pooled('text', None)}")
         own = follow("own", layer, hr)
-        for arm in ("own", "replace", "moveto", "sub4"):
+        extra = [a for a in ("loo", "loo2", "fitline", "chord", "lineto", "sub1", "sub2", "sub8") if ts_of(a, layer)]
+        for arm in ["own", "replace", "moveto", "sub4"] + extra:
             f, fs = follow(arm, layer, hr), follow(arm, layer, hs)
-            rec = (f - none["rep"]) / (own - none["rep"]) if own > none["rep"] else np.nan
+            own_same = follow("own", layer, hr, ts_of(arm, layer))
+            none_same = follow(None, None, hr, ts_of(arm, layer))
+            rec = (f - none_same) / (own_same - none_same) if own_same > none_same else np.nan
             res[(layer, arm)] = {"follow_report": f, "follow_selection": fs, "recovered_of_own": rec}
-            print(f"{arm:9s} " + " ".join(f"{100 * (run.get(E, arm, layer, 'last', t)[hr] > 0).mean():5.0f}" for t in shown) +
-                  f"   | {pct(f)} ({pct(fs)})   {rec:5.2f}   | {pooled(arm, layer)}")
+            print(f"{arm:9s} " + " ".join(f"{100 * (run.get(E, arm, layer, 'last', t)[hr] > 0).mean():5.0f}" if t in ts_of(arm, layer) else "    -"
+                                           for t in shown) + f"   | {pct(f)} ({pct(fs)})   {rec:5.2f}   | {pooled(arm, layer)}")
+        if extra:
+            q = m[f"L{layer}"]
+            print(f"  share of centroid variance off the fitted straight line: {q.get('line_residual_share', float('nan')):.3f}; a left-out centroid's "
+                  f"distance from its neighbours' midpoint, in units of half the neighbours' distance: median {np.median(q.get('loo_error_over_step', [np.nan])):.2f}")
+            for a, b, what in (("replace", "loo", "rule 1, interpolation"), ("replace", "loo2", "interpolation over 0.4 decades"),
+                               ("replace", "fitline", "rule 2, curve against the fitted line"), ("replace", "chord", "curve against the end-to-end chord"),
+                               ("moveto", "lineto", "rule 3, curve displacement against line displacement")):
+                d, (lo, hi), fa, fb, nt = compare(a, b, layer)
+                res[(layer, f"{a}-{b}")] = {"diff": d, "ci": (lo, hi), "a": fa, "b": fb}
+                print(f"  {what}: {a} {pct(fa)} against {b} {pct(fb)} on {nt} targets: difference {100 * d:+.1f} points [{100 * lo:+.1f}, {100 * hi:+.1f}]")
         print(f"unedited prompts follow the targets on {pct(none['rep'])} (the no-effect level); text rewrite {pct(text[0])}")
     best = max(res[(L, "replace")]["recovered_of_own"], res[(L, "moveto")]["recovered_of_own"])
     v1 = "supports" if best >= 0.8 else "against" if best < 0.25 else "undecided"
@@ -453,7 +482,7 @@ def main() -> None:
     for E in ("9", "9z", "9a"):
         if g2.has(E):
             exp9(g2, out, E)
-    if g2.has("12"):
+    if g2.has("12") and any("exp12" in m for m in g2.metas.values()):
         exp12(g2, out)
     think = sorted(C.RESULTS.glob("think60_*"))
     if think:

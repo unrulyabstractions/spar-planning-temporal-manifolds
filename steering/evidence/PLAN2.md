@@ -235,3 +235,46 @@ layer 26; mirror patch at layer 26, last token only; at layer 26, number tokens 
 follows the donor on at least 75% of prompts and the reply states the donor's number on at least 75%; **against**
 at 25% or less following. Exploratory, no rule: the last-token and number-token arms (choice following the donor;
 which number the reasoning states).
+
+## Round 4 (2026-11-29, about 14:45 UTC; written after seeing 9z and 9a, before the runs below)
+
+What was seen. 9z: leaving out the l_t = 0 target changes nothing (replace recovers 0.63 at layer 26; curve shift
+−0.03). 9a: with centroids by *absolute* horizon, `replace` recovers 1.03 of the per-prompt patch at layer 20 and
+1.00 at layer 26, and `moveto` (adding the difference of two centroids) 1.03 at layer 20; the pooled fit after
+replacement is close to the text rewrite's. The guess written in amendment 2 was wrong: from layer 20 the last
+horizon token holds the horizon's size in years, in a form shared across prompts. The relative-l centroids of
+experiment 9 each averaged horizons from about 1 to 150 years, which explains their 0.63.
+
+In 9a every prompt's rewrite at a target states the same number, so a centroid is the average activation after one
+exact number string. That it replaces a prompt's own activation does not yet show a curve: it could be a lookup
+of that string.
+
+### Experiment 14: is it a curve, and does a curve beat a straight line? (Gemma, bank template, absolute targets)
+
+Same setup as 9a (`--exp9-tag 9a --exp9-absolute --exp9-extra`; the 9a rows already written are kept), layers 20
+and 26, last horizon token, report-half high-return prompts, 25 targets. New arms, per target t:
+
+| arm | the last token's activation is replaced by / has added to it |
+|---|---|
+| `loo` | the midpoint of the centroids at t − 0.1 and t + 0.1: the centroid at t is not used |
+| `loo2` | the midpoint of those at t − 0.2 and t + 0.2 |
+| `fitline` | the point at t on the least-squares straight line through the 25 centroids |
+| `chord` | the point at t on the straight segment from the first centroid to the last |
+| `lineto` | adds (t − own) × the line's slope (the straight-line counterpart of `moveto`) |
+| `sub1`, `sub2`, `sub8` | as `sub4` with 1, 2, 8 principal components |
+
+Measure: the share following the target (|effective l| ≥ 0.2), each arm on its own targets and compared with the
+other arm on the same targets; paired-bootstrap 95% interval of each difference; and each arm's pooled switch fit.
+
+Rules, at layer 20 (9a's rule layer), with layer 26 reported:
+1. **It interpolates** (a curve, not a lookup) if `loo` follows the target within 5 points of `replace` and its
+   pooled switch is within 0.1 of `replace`'s. **Lookup** if `loo` is more than 15 points below `replace`.
+2. **H2, replacement:** the curve is more precise than a straight line if `replace` exceeds `fitline` by at least
+   10 points with the interval excluding 0; no difference if the gap is under 5 points.
+3. **H2, displacement:** the same for `moveto` against `lineto`.
+A generation check of `replace` at five targets (layer 20) goes with it.
+
+### Replications of 9a (exploratory; the rule-1 threshold of experiment 9, 0.8, is the yardstick)
+
+`prose` template on Gemma (layers 20, 26), and the second models that are run (Qwen3-32B at layers 21 and 28;
+Qwen3-8B at 12 and 16 if time allows). Why: one model and one template is the weakness of 9a as it stands.
