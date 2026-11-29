@@ -169,3 +169,13 @@ Additions, all exploratory (no pass or fail; reported as found):
   pairs are pooled, each with its effective l (the target as a multiple of that prompt's far delay), and the
   free-plateau switch is fitted to them. An edit that carries the horizon gives a switch near 0 and plateaus like
   the text rewrite's; one that carries nothing gives a flat line.
+
+## Amendment 2 (2026-11-29, about 13:25 UTC; after seeing experiment 10)
+
+Experiment 9a is not run on `prose_first`. Its experiment 3 profile shows that the last horizon token alone carries
+almost nothing there at any layer tried (0 to 8.5% following the donor at layers 1, 8, 16, 23, 24, 29), so a
+centroid at that token has no per-prompt patch to be measured against. Up to layer 16 the number tokens alone
+carry everything; at layers 23 and 24 neither subset alone does (number tokens 30%, last token 2 to 6%, all tokens
+87 to 96%). A centroid over digit tokens of different numbers is not defined. 9a is run on the bank template only
+(layers 20 and 26), where it asks one thing: do centroids by absolute horizon carry less than centroids by l? If
+so, what the last token holds from layer 20 is the comparison with the far delay, not the horizon's size.
