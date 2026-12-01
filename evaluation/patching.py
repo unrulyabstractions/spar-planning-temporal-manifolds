@@ -47,6 +47,58 @@ def scaled_horizon(horizon: str, decades: int) -> str:
     return f"{value.normalize():f} {unit}"
 
 
+UNITS = ["second", "minute", "hour", "day", "week", "month", "year", "decade", "century"]
+PLURAL = {**{u: u + "s" for u in UNITS}, "century": "centuries"}
+
+
+def unit_stepped_horizon(horizon: str, steps: int) -> str:
+    """The horizon with the same number in the unit `steps` rungs along UNITS, singular or plural as it was:
+    ("7 years", 1) -> "7 decades", ("7 years", -1) -> "7 months", ("1 week", -1) -> "1 day". Each unit is one token
+    for Qwen3, so unlike scaled_horizon the source has the target's token count and every token of the phrase lines
+    up; only the unit token differs. The factor depends on the rung (years -> decades x10, -> months /12)."""
+    number, unit = horizon.split(" ", 1)
+    singular = {**{p: u for u, p in PLURAL.items()}, **{u: u for u in UNITS}}
+    if unit not in singular:
+        raise ValueError(f"{horizon!r}: the unit is not one of {UNITS}")
+    i = UNITS.index(singular[unit]) + steps
+    if not 0 <= i < len(UNITS):
+        raise ValueError(f"{horizon!r}: no unit {steps:+d} rungs away")
+    return f"{number} {UNITS[i] if unit in UNITS else PLURAL[UNITS[i]]}"
+
+
+NEWBORN = "until your newborn child "
+# Horizons stated without a number, each ladder ordered short to long (SPEC_think_steer4.md): implied by a life
+# event (rough durations in jared/autoresearch/scratch/implied.py), and vague.
+PHRASE_LADDERS = [
+    [NEWBORN + event for event in ("starts crawling", "learns to walk", "starts preschool", "starts kindergarten",
+                                   "starts high school", "graduates from college", "has children of their own",
+                                   "retires", "has grown-up grandchildren")],
+    ["the very short term", "the short term", "the long term", "the very long term"],
+]
+
+
+def ladder_stepped_horizon(horizon: str, steps: int) -> str:
+    """The phrase `steps` rungs along the PHRASE_LADDERS ladder that holds `horizon`:
+    ("the short term", 1) -> "the long term". Unlike unit_stepped_horizon the phrases differ in length, so only a
+    span of the last token (horizon_last) lines up between source and target."""
+    for ladder in PHRASE_LADDERS:
+        if horizon in ladder:
+            i = ladder.index(horizon) + steps
+            if not 0 <= i < len(ladder):
+                raise ValueError(f"{horizon!r}: no phrase {steps:+d} rungs away")
+            return ladder[i]
+    raise ValueError(f"{horizon!r} is on no phrase ladder")
+
+
+SOURCES = {"scale": scaled_horizon, "unit": unit_stepped_horizon, "ladder": ladder_stepped_horizon}
+
+
+def source_horizon(horizon: str, steps: int, source: str = "scale") -> str:
+    """The source prompt's horizon `steps` steps from the target's: decades of the number ("scale") or rungs of the
+    unit ("unit"). steps = 0 is the target's own horizon."""
+    return SOURCES[source](horizon, steps)
+
+
 def with_horizon(text: str, horizon: str, new: str) -> str:
     """The prompt with the CONSTRAINT line's horizon replaced (an option can state the same duration; it is kept)."""
     start, end = horizon_char_span(text, horizon)
@@ -70,6 +122,24 @@ def find_horizon(tok, chat: str, text: str, horizon: str):
     if site.decoded.strip() != horizon:
         raise ValueError(f"the horizon's tokens decode to {site.decoded!r}, not {horizon!r}")
     return site
+
+
+def options_end(tok, chat: str, text: str, labels) -> int:
+    """Index (into the model input `chat`) of the first token after the option lines: the start of the line after the
+    last line of `text` that begins with an option label ("a)", "1)"). The steering spans after_options[_on] start
+    here, so the options' delays are never edited."""
+    if chat.count(text) != 1:
+        raise ValueError(f"the prompt text appears {chat.count(text)} times in the model input, not once")
+    starts, offset = [], 0
+    for line in text.split("\n"):
+        starts.append((offset, line))
+        offset += len(line) + 1
+    option_lines = [k for k, (_, line) in enumerate(starts) if any(line.startswith(lab) for lab in labels)]
+    if len(option_lines) != len(labels) or option_lines[-1] + 1 >= len(starts):
+        raise ValueError(f"expected {len(labels)} option lines followed by more text, found lines {option_lines}")
+    boundary = chat.index(text) + starts[option_lines[-1] + 1][0]
+    enc = tok(chat, add_special_tokens=False, return_offsets_mapping=True)
+    return next(k for k, (a, _) in enumerate(enc["offset_mapping"]) if a >= boundary)
 
 
 def token_mask(indices: list[list[int]]):
@@ -103,6 +173,21 @@ def method_basis(method) -> np.ndarray:
     return orthonormal_rows(U if U.shape[0] < U.shape[1] else U.T)
 
 
+def top_pc_basis(X: np.ndarray, k: int) -> np.ndarray:
+    """[k, d] orthonormal rows: the top k principal components of the activations X [m, d] (the control for a curve's
+    k PCs: the directions of largest variance, not of the horizon)."""
+    Vt = np.linalg.svd(np.asarray(X, dtype=np.float64) - np.mean(X, axis=0), full_matrices=False)[2]
+    return orthonormal_rows(Vt[:k])
+
+
+def delta_svd(deltas: np.ndarray, keep: int) -> tuple[np.ndarray, np.ndarray]:
+    """The top `keep` right singular vectors [keep, d] (orthonormal rows, strongest first) and all singular values of
+    a patch's own changes, deltas [n, d] = source - target states. Not centred: the mean change is part of what the
+    patch writes, so it belongs in the basis (a centred PCA would drop it)."""
+    _, S, Vt = np.linalg.svd(np.asarray(deltas, dtype=np.float64), full_matrices=False)
+    return Vt[:keep], S
+
+
 def draw_basis(draws: np.ndarray, k: int, i: int) -> np.ndarray:
     """Null basis i of dimension k from a family of shared random unit vectors [n, d]: rows i*k .. i*k+k-1,
     orthonormalized (k = 1: draw i itself)."""
@@ -114,29 +199,37 @@ def draw_basis(draws: np.ndarray, k: int, i: int) -> np.ndarray:
 # ------------------------------------------------------------------ the edits
 
 class TextEdit:
-    """Not a hook: the replay rewrites each prompt's horizon to 10^(±|x|) times itself (x in decades, a whole number)
-    and keeps the target's reasoning."""
+    """Not a hook: the replay rewrites each prompt's horizon x whole steps away (source_horizon: decades of the number,
+    or rungs of the unit) and keeps the target's reasoning."""
 
     kind = "text"
 
+    def __init__(self, source: str = "scale"):
+        self.source = source
+
     def prompt_text(self, text: str, horizon: str, x: float) -> str:
-        decades = int(round(x))
-        if decades != x:
-            raise ValueError(f"the text arm scales by whole decades, not {x}")
-        return with_horizon(text, horizon, scaled_horizon(horizon, decades))
+        steps = int(round(x))
+        if steps != x:
+            raise ValueError(f"the text arm moves the horizon by whole steps, not {x}")
+        return with_horizon(text, horizon, source_horizon(horizon, steps, self.source))
 
 
 class PatchEdit:
-    """h <- h + |x| * P (h_src - h) at each row's patched positions, h_src from the source prompt 10^sign(x) times
-    longer (decades = 1 for |x| = 1). basis None: P = identity (the full patch). x = 0 is an exact no-op.
+    """h <- h + |x| * P (h_src - h) at each row's patched positions, h_src from the source prompt `decades` * sign(x)
+    steps from the target's horizon (source_horizon: decades of the number, or rungs of the unit with source "unit";
+    decades = 0 is the target itself). basis None: P = identity (the full patch); complement: P = I - U^T U, the full
+    patch minus the basis's subspace (with the subspace patch it sums to the full patch). x = 0 is an exact no-op.
 
     The replay calls prepare(rep, items) before its batched passes, outside any hook, to run the source prompts;
     then delta() looks each row up by uid in ctx.rows, and its positions are ctx.mask's (the patch span)."""
 
     kind = "patch"
 
-    def __init__(self, basis: np.ndarray | None = None, decades: int = 1):
-        self.basis, self.decades = basis, decades
+    def __init__(self, basis: np.ndarray | None = None, decades: int = 1, source: str = "scale",
+                 complement: bool = False):
+        if complement and basis is None:
+            raise ValueError("a complement patch needs a basis")
+        self.basis, self.decades, self.source, self.complement = basis, decades, source, complement
         self.sources: dict = {}            # (uid, sign) -> float32 [positions, d] on the model's device
         self.where = None                  # (span, layer) the sources were read at
         self._U = None
@@ -149,7 +242,7 @@ class PatchEdit:
         if not todo:
             return
         for sign in (1, -1):
-            states = rep.source_states(todo, self.decades * sign, span, layer)
+            states = rep.source_states(todo, self.decades * sign, span, layer, self.source)
             for it, s in zip(todo, states):
                 self.sources[(it["uid"], sign)] = s
 
@@ -158,7 +251,7 @@ class PatchEdit:
         if float(x) == 0:
             return out
         if abs(float(x)) != 1:
-            raise ValueError(f"a patch runs at x = ±1 (source 10^±{self.decades} times the horizon), not {x}")
+            raise ValueError(f"a patch runs at x = ±1 (source ±{self.decades} {self.source} steps away), not {x}")
         sign = 1 if float(x) > 0 else -1
         if self.basis is not None and self._U is None:
             self._U = torch.as_tensor(self.basis, dtype=torch.float32, device=h.device)
@@ -168,5 +261,47 @@ class PatchEdit:
             if len(pos) != len(src):
                 raise ValueError(f"{row['uid']}: {len(pos)} patched positions but {len(src)} source states")
             diff = src - h[i, pos].float()
-            out[i, pos] = diff if self._U is None else (diff @ self._U.T) @ self._U
+            if self._U is None:
+                out[i, pos] = diff
+            else:
+                inside = (diff @ self._U.T) @ self._U
+                out[i, pos] = diff - inside if self.complement else inside
+        return out
+
+    @property
+    def k(self) -> int | None:
+        """The patched subspace's dimension, which its null bases match; None for the full and complement patches."""
+        return None if self.basis is None or self.complement else len(self.basis)
+
+    def fresh(self) -> "PatchEdit":
+        """The same patch with no source states read yet (the scoring pass re-reads them under its own weights)."""
+        return PatchEdit(self.basis, self.decades, self.source, self.complement)
+
+
+class MeanDeltaEdit(PatchEdit):
+    """h <- h + |x| * the patch's mean change at the patch span: +x adds mean_up, the average of source - target over
+    prompts whose source is one unit rung up, -x mean_down, one rung down ([positions, d] each; replay_eval's
+    delta_basis). The patch with its item-specific part removed: a fixed vector, no source prompt, so prepare reads
+    nothing. A PatchEdit so that it takes the patch spans (the unit token for @horizon) in generation and scoring."""
+
+    def __init__(self, mean_up: np.ndarray, mean_down: np.ndarray):
+        super().__init__()
+        self.means = {1: np.atleast_2d(mean_up).astype(np.float32), -1: np.atleast_2d(mean_down).astype(np.float32)}
+
+    def prepare(self, rep, items, span: str, layer: int) -> None:
+        pass
+
+    def fresh(self) -> "MeanDeltaEdit":
+        return self
+
+    def delta(self, h: torch.Tensor, x, ctx) -> torch.Tensor:
+        out = torch.zeros(h.shape, dtype=torch.float32, device=h.device)
+        if float(x) == 0:
+            return out
+        mean = torch.as_tensor(self.means[1 if float(x) > 0 else -1], device=h.device)
+        for i in range(len(ctx.rows)):
+            pos = ctx.mask[i].nonzero().squeeze(1)
+            if len(pos) != len(mean):
+                raise ValueError(f"{ctx.rows[i]['uid']}: {len(pos)} positions but a mean change over {len(mean)}")
+            out[i, pos] = abs(float(x)) * mean
         return out
