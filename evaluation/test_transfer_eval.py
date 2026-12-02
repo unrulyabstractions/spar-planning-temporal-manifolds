@@ -224,8 +224,10 @@ def grid_items(n_pairs, prefix, no_far_truth=False):
         if no_far_truth and correct == "far":
             correct = None
         for nf in (True, False):
+            # regime and label_style as replay_eval's items stage writes them (analyze's cells read both)
             out.append({"uid": f"{prefix}{i}-{nf}", "pair_id": f"{prefix}{i}", "near_first": nf,
-                        "h_over_far_delay": float(r[i]), "correct_option": correct})
+                        "h_over_far_delay": float(r[i]), "correct_option": correct, "regime": "both",
+                        "label_style": "letters"})
     return out
 
 

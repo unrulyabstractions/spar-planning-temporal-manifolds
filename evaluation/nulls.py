@@ -109,6 +109,18 @@ def rank_p(stat: float, null: np.ndarray) -> float:
     return float((1 + np.sum(null >= stat)) / (len(null) + 1))
 
 
+def holm(p) -> np.ndarray:
+    """Holm step-down adjusted p-values (family-wise error control over the tests given): the i-th smallest p is
+    multiplied by (m - i + 1), then made non-decreasing in rank and capped at 1."""
+    p = np.asarray(p, dtype=float)
+    m = len(p)
+    order = np.argsort(p, kind="stable")
+    stepped = np.maximum.accumulate((m - np.arange(m)) * p[order])
+    adjusted = np.empty(m)
+    adjusted[order] = np.minimum(stepped, 1.0)
+    return adjusted
+
+
 def span_share(V: np.ndarray, U: np.ndarray) -> np.ndarray:
     """Fraction of each row's squared norm that lies in span(U): how much of a direction can touch the horizon
     subspace at all (isotropic ~ k/d)."""

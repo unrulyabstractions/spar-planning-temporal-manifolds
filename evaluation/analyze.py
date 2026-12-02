@@ -17,6 +17,13 @@ Each method's meaning statistic is ranked against every null family: p = (1 + #{
   of a pair are resampled together), --boot resamples, the same resamples for every arm; percentile 95% intervals.
   Readout agreement (generation check arms): per arm, how often the generated choice equals the replay prediction
   (y > 0 means far) on the same items, and the ± effect on P(far) in generation vs replay.
+Inference (jared/EvalsInferenceSpec.md):
+  primary test (D1, D2): one per method, its meaning against the eligible null family with the largest 95th
+         percentile of |null|; Holm across the methods of the report. Every other p is exploratory.
+  cells (D5): per method and control, the pair-level meaning per regime × H/D bin × label style, beside the null
+         family's 5th-95th percentile in the same cell. Descriptive, no tests.
+  strength stability (D4): how often the calibration rule picks each x when its held-out items are resampled
+         (calibration_items.npz, written by replay_eval's calibrate stage).
 
 Usage: python analyze.py --out <replay_eval out dir>   -> report.json, report.md
 """
@@ -26,6 +33,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -58,30 +66,55 @@ def fit_switch(logr, p):
         return float("nan"), float("nan")
 
 
-def arm_stats(items, y0, rec, x):
-    logr = np.log10([it["h_over_far_delay"] for it in items])
-    out = {}
-    yp = rec["y_plus"]
+def load_arm(out: Path, name: str) -> dict | None:
+    """An arm's saved replay results (arrays per item), or None if it has none."""
+    path = out / "arms" / (hashlib.sha1(name.encode()).hexdigest()[:12] + ".npz")
+    return dict(np.load(path)) if path.exists() else None
+
+
+def odd_part(y0, rec) -> np.ndarray:
+    """Per-item odd (steering) part of an arm; a single-request arm (snap at 0) has its effect vs unsteered instead."""
     if "y_minus" in rec:
-        ym = rec["y_minus"]
-        odd, even = nulls.odd_even(yp, ym)
-        even = even - y0
-    else:                                    # single-request arm (snap at 0): effect vs unsteered
-        odd, even = yp - y0, np.zeros_like(yp)
-        ym = None
-    out["odd_mean"] = float(odd.mean())
-    out["even_mean"] = float(even.mean())
-    out["abs_change_mean"] = float(np.abs(yp - y0).mean())
-    # C1 split by verification pair
+        return nulls.odd_even(rec["y_plus"], rec["y_minus"])[0]
+    return rec["y_plus"] - y0
+
+
+def pair_index(items) -> tuple[np.ndarray, np.ndarray]:
+    """Item indices of the complete verification pairs: (far-first item, near-first item) per pair."""
     by = {}
     for n, it in enumerate(items):
         by.setdefault(it["pair_id"], {})["far" if not it["near_first"] else "near"] = n
     pairs = [(d["far"], d["near"]) for d in by.values() if len(d) == 2]
-    if pairs:
-        f, nn = np.array(pairs).T
+    if not pairs:
+        return np.array([], int), np.array([], int)
+    f, nn = np.array(pairs).T
+    return f, nn
+
+
+def arm_stats(items, y0, rec, x, switch: bool = True):
+    """Per-arm statistics (module docstring). switch=False skips the switch-point and plateau fits, which dominate the
+    cost of a bootstrap resample."""
+    logr = np.log10([it["h_over_far_delay"] for it in items])
+    out = {}
+    yp = rec["y_plus"]
+    odd = odd_part(y0, rec)
+    if "y_minus" in rec:
+        ym = rec["y_minus"]
+        even = nulls.odd_even(yp, ym)[1] - y0
+    else:
+        ym = None
+        even = np.zeros_like(yp)
+    out["odd_mean"] = float(odd.mean())
+    out["even_mean"] = float(even.mean())
+    out["abs_change_mean"] = float(np.abs(yp - y0).mean())
+    # C1 split by verification pair
+    f, nn = pair_index(items)
+    if len(f):
         out["meaning"] = float(((odd[f] + odd[nn]) / 2).mean())
         out["letter"] = float(((odd[f] - odd[nn]) / 2).mean())
-        out["n_pairs"] = len(pairs)
+        out["n_pairs"] = len(f)
+    if not switch:
+        return out
     # switch point
     loc0, s0 = fit_switch(logr, sigmoid(y0))
     locp, sp = fit_switch(logr, sigmoid(yp))
@@ -103,6 +136,11 @@ def arm_stats(items, y0, rec, x):
     return out
 
 
+# arm_stats outputs that need the switch-point fits
+SWITCH_STATS = ("delta_log10_H", "switch_loc_plus", "switch_loc_minus", "slope_plus", "slope_minus",
+                "plateau_low_plus", "plateau_high_plus", "plateau_low_minus", "plateau_high_minus")
+
+
 def pair_clusters(items) -> list[list[int]]:
     """Item indices grouped by verification pair (the bootstrap's resampling unit)."""
     by = {}
@@ -111,16 +149,20 @@ def pair_clusters(items) -> list[list[int]]:
     return list(by.values())
 
 
-def bootstrap_ci(items, y0, rec, x, B: int, seed: int = 0, stats=("meaning", "letter", "even_mean", "delta_log10_H")):
+BOOT_STATS = ("meaning", "letter", "even_mean", "delta_log10_H")
+
+
+def bootstrap_ci(items, y0, rec, x, B: int, seed: int = 0, stats=BOOT_STATS):
     """Percentile 95% intervals of arm_stats over pair-cluster resamples. Same seed = same resamples for every arm."""
     clusters = pair_clusters(items)
     rng = np.random.default_rng(seed)
     draws = {k: [] for k in stats}
+    switch = any(k in SWITCH_STATS for k in stats)
     for _ in range(B):
         pick = rng.integers(0, len(clusters), len(clusters))
         idx = np.concatenate([clusters[c] for c in pick])
         sub_items = [dict(items[i], pair_id=f"{items[i]['pair_id']}#{j}") for j, c in enumerate(pick) for i in clusters[c]]
-        r = arm_stats(sub_items, y0[idx], {k: v[idx] for k, v in rec.items()}, x)
+        r = arm_stats(sub_items, y0[idx], {k: v[idx] for k, v in rec.items()}, x, switch=switch)
         for k in stats:
             draws[k].append(r.get(k, np.nan))
     out = {}
@@ -188,22 +230,21 @@ def readout_agreement(out: Path, items, y0, arm_file, B: int = 1000, seed: int =
     return {"arms": per_arm, "effects": effects}
 
 
-def arm_results(out: Path, items, y0, keep=None, boot: int = 0) -> dict:
+def arm_results(out: Path, items, y0, keep=None, boot: int = 0, boot_stats=BOOT_STATS) -> dict:
     """arm_stats of every arm in arms.jsonl with saved results, on the items where the boolean mask `keep` is True
-    (all items when None). boot > 0 adds 95% bootstrap intervals (`ci`) to the reported arms."""
+    (all items when None). boot > 0 adds 95% bootstrap intervals of `boot_stats` (`ci`) to the reported arms."""
     if keep is not None:
         items = [it for it, k in zip(items, keep) if k]
         y0 = y0[keep]
     res = {}
     for arm in read_jsonl(out / "arms.jsonl"):
-        path = out / "arms" / (hashlib.sha1(arm["arm"].encode()).hexdigest()[:12] + ".npz")
-        if path.exists():
-            rec = dict(np.load(path))
+        rec = load_arm(out, arm["arm"])
+        if rec is not None:
             if keep is not None:
                 rec = {k: v[keep] for k, v in rec.items()}
             res[arm["arm"]] = {**arm, **arm_stats(items, y0, rec, arm["x"])}
             if boot and arm["family"] in REPORTED:
-                res[arm["arm"]]["ci"] = bootstrap_ci(items, y0, rec, arm["x"], boot)
+                res[arm["arm"]]["ci"] = bootstrap_ci(items, y0, rec, arm["x"], boot, stats=boot_stats)
     return res
 
 
@@ -244,6 +285,196 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
     return comps
 
 
+# ------------------------------------------------------------------ primary tests (jared/EvalsInferenceSpec.md D1, D2)
+
+ALPHA = 0.05            # family-wise error rate of the primary tests
+PRIMARY_STAT = "meaning"
+
+
+def strictest_test(arm_comps: dict, stat: str = PRIMARY_STAT) -> dict | None:
+    """One arm's primary test: `stat` against the eligible null family with the largest 95th percentile of |null|.
+    The family is chosen from the null draws alone, never from the arm's own result. None if no family is eligible."""
+    eligible = {fam: st[stat] for fam, st in arm_comps.items() if stat in st}
+    if not eligible:
+        return None
+    fam = max(eligible, key=lambda f: eligible[f]["null_p95_abs"])
+    return {"family": fam, "statistic": stat, **eligible[fam]}
+
+
+def holm_records(records: list[dict], alpha: float = ALPHA) -> list[dict]:
+    """Holm-adjusted p (`p_holm`) and the decision at `alpha` for a list of primary tests (each with p and K), plus
+    whether K allows any rejection: with m tests, the smallest p must reach alpha / m, and a rank p is never below
+    1 / (K + 1), so K >= ceil(m / alpha) - 1 (`k_needed`)."""
+    m = len(records)
+    if not m:
+        return []
+    adjusted = nulls.holm([r["p"] for r in records])
+    k_needed = int(np.ceil(m / alpha)) - 1
+    return [{**r, "p_holm": float(a), "passes": bool(a <= alpha), "m": m, "k_needed": k_needed,
+             "k_enough": r["K"] >= k_needed} for r, a in zip(records, adjusted)]
+
+
+def primary_tests(res: dict, comps: dict, alpha: float = ALPHA) -> dict:
+    """The primary test of every method (family "method") in a report, Holm-corrected across them. A method with no
+    eligible null family is listed with family None and not counted in m. Everything else is exploratory."""
+    tested, untested = [], {}
+    for name, r in res.items():
+        if r["family"] != "method" or name not in comps:
+            continue
+        t = strictest_test(comps[name])
+        if t is None:
+            untested[name] = {"family": None, "reason": "no eligible null family"}
+        else:
+            tested.append({"arm": name, **t})
+    return {**{r["arm"]: r for r in holm_records(tested, alpha)}, **untested}
+
+
+# ------------------------------------------------------------------ where the effect sits (D5, descriptive)
+
+CELL_MIN_PAIRS = 5      # a cell's sign is flagged only with at least this many pairs (10 items)
+
+
+def hd_bin(h_over_d: float) -> str:
+    """The H/D bins of the plateaus: near clearly correct, near the boundary, far clearly correct."""
+    return "H/D < 1/2" if h_over_d < 0.5 else ("H/D > 2" if h_over_d > 2 else "1/2 <= H/D <= 2")
+
+
+def effect_cells(out: Path, items, y0, res: dict, comps: dict) -> dict:
+    """Per method and control: the order-balanced effect (meaning) of each pair, averaged per cell of regime × H/D bin
+    × label style, beside the 5th-95th percentile of the same cell over the draws of the arm's strictest eligible null
+    family. Report only: no test per cell. A cell is flagged when it has CELL_MIN_PAIRS pairs or more and its sign is
+    opposite to the arm's overall meaning."""
+    f, nn = pair_index(items)
+    if not len(f):
+        return {}
+    keys = [(items[i]["regime"], hd_bin(items[i]["h_over_far_delay"]), items[i]["label_style"]) for i in f]
+    cells = sorted(set(keys))
+    members = {c: np.array([k == c for k in keys]) for c in cells}
+
+    def cell_means(rec):
+        odd = odd_part(y0, rec)
+        meaning = (odd[f] + odd[nn]) / 2
+        return {c: float(meaning[m].mean()) for c, m in members.items()}
+
+    out_cells = {}
+    for name, r in res.items():
+        if r["family"] not in ("method", "control") or name == "curve-snap@0":
+            continue
+        rec = load_arm(out, name)
+        if rec is None or "y_minus" not in rec:
+            continue
+        own = cell_means(rec)
+        t = strictest_test(comps.get(name, {}))
+        draws = [cell_means(load_arm(out, n)) for n, q in res.items() if t and q["family"] == t["family"]]
+        rows = []
+        for c in cells:
+            n_pairs = int(members[c].sum())
+            band = [float(np.percentile([d[c] for d in draws], q)) for q in (5, 95)] if draws else None
+            rows.append({"regime": c[0], "hd_bin": c[1], "label_style": c[2], "n_pairs": n_pairs, "meaning": own[c],
+                         "null_band": band, "null_family": t["family"] if t else None,
+                         "outside_band": None if band is None else bool(own[c] < band[0] or own[c] > band[1]),
+                         "opposite_sign": bool(n_pairs >= CELL_MIN_PAIRS and own[c] * r.get("meaning", 0.0) < 0)})
+        out_cells[name] = rows
+    return out_cells
+
+
+# ------------------------------------------------------------------ strength stability (D4, option B)
+
+def strength_stability(out: Path, B: int = 1000, seed: int = 0) -> dict | None:
+    """How often the calibration rule picks each strength when the held-out items are resampled. Reads
+    calibration_items.npz (replay_eval's calibrate stage): the per-item odd effect at every x of the sweep. Items are
+    resampled within each option order, so the order-balanced mean stays defined. The health of each x is kept at
+    its full-sample value (the sweep saves label mass as means only). None if the file is missing."""
+    path = out / "calibration_items.npz"
+    if not path.exists():
+        return None
+    import replay_eval as rv                  # torch import: only when there is something to bootstrap
+    z = np.load(path)
+    xs, odd, healthy = z["x"].tolist(), z["odd"], z["healthy"]
+    rule_name, target = str(z["rule_name"]), float(z["target_logit"])
+    items = [{"near_first": bool(v)} for v in z["near_first"]]
+    strata = [np.flatnonzero(z["near_first"]), np.flatnonzero(~z["near_first"])]
+    strata = [s for s in strata if len(s)]
+
+    def chosen(idx):
+        sub = [items[i] for i in idx]
+        rows = [{"x": x, "mean_odd_logit": rv.order_balanced_mean(odd[k, idx], sub), "healthy": bool(healthy[k])}
+                for k, x in enumerate(xs)]
+        return rv.choose_strength(rows, rule_name, target)[0]
+
+    full = chosen(np.arange(odd.shape[1]))
+    rng = np.random.default_rng(seed)
+    picks = [chosen(np.concatenate([rng.choice(s, len(s)) for s in strata])) for _ in range(B)]
+    share = {float(x): float(np.mean([p == x for p in picks])) for x in xs}
+    full_mean = {float(x): rv.order_balanced_mean(odd[k], items) for k, x in enumerate(xs)}
+    # grid values, not interpolations between them
+    lo, hi = float(np.percentile(picks, 5, method="lower")), float(np.percentile(picks, 95, method="higher"))
+    return {"rule": rule_name, "B": B, "n_items": int(odd.shape[1]), "chosen_x": float(full),
+            "share_same_x": share[float(full)], "share_by_x": share, "x_p5": lo, "x_p95": hi,
+            "mean_odd_at_x_p5": full_mean.get(lo), "mean_odd_at_x_p95": full_mean.get(hi)}
+
+
+# ------------------------------------------------------------------ report sections
+
+PRIMARY_NOTE = (f"Primary test: {PRIMARY_STAT} against the eligible null family with the largest 95th percentile of "
+                f"|null| (chosen from the null draws alone), Holm-corrected across the tests listed, at α = {ALPHA}. "
+                f"Every other p in this report is exploratory and uncorrected. A rank p is never below 1/(K+1), so "
+                f"Holm can reject only when K ≥ ceil(m/α) − 1.")
+
+
+def fmt(v, spec="+.3f"):
+    return "–" if v is None or not np.isfinite(v) else format(v, spec)
+
+
+def primary_md(primary: dict) -> list[str]:
+    L = ["", "## Primary tests", "", PRIMARY_NOTE, "",
+         "| method | null family | K | meaning | null p95 | p | Holm p (m) | passes | K enough (needs) |",
+         "|---|---|---|---|---|---|---|---|---|"]
+    if not primary:
+        return L[:-2] + ["No method arms in this run."]
+    for name, t in primary.items():
+        if t["family"] is None:
+            L.append(f"| {name} | – ({t['reason']}) | | | | | | not tested | |")
+        else:
+            L.append(f"| {name} | {t['family']} | {t['K']} | {fmt(t['stat'])} | {fmt(t['null_p95_abs'], '.3f')} | "
+                     f"{fmt(t['p'], '.3f')} | {fmt(t['p_holm'], '.3f')} ({t['m']}) | {'yes' if t['passes'] else 'no'} | "
+                     f"{'yes' if t['k_enough'] else 'no'} ({t['k_needed']}) |")
+    return L
+
+
+def cells_md(cells: dict) -> list[str]:
+    if not cells:
+        return []
+    L = ["", "## Where the effect sits: descriptive, no tests", "",
+         "Per pair, the order-balanced effect (meaning, logits); per cell, its mean beside the 5th–95th percentile of the "
+         "same cell over the arm's primary null family. `look`: the cell has ≥ "
+         f"{CELL_MIN_PAIRS} pairs and the opposite sign to the arm's overall meaning."]
+    for name, rows in cells.items():
+        fam = rows[0]["null_family"] if rows else None
+        L += ["", f"**{name}** (null: {fam or 'none eligible'})", "",
+              "| regime | H/D | labels | pairs | meaning | null 5–95% | outside band | look |", "|---|---|---|---|---|---|---|---|"]
+        for c in rows:
+            band = "–" if c["null_band"] is None else f"[{c['null_band'][0]:+.2f}, {c['null_band'][1]:+.2f}]"
+            outside = "–" if c["outside_band"] is None else ("yes" if c["outside_band"] else "no")
+            L.append(f"| {c['regime']} | {c['hd_bin']} | {c['label_style']} | {c['n_pairs']} | {fmt(c['meaning'])} | "
+                     f"{band} | {outside} | {'look' if c['opposite_sign'] else ''} |")
+    return L
+
+
+def stability_md(st: dict | None, cal: dict) -> list[str]:
+    L = ["", "## Strength stability: bootstrap of the calibration choice", ""]
+    if st is None:
+        why = ("screen.py select chose the strength; its per-item sweep is not saved" if cal.get("fold") is None
+               else "calibration_items.npz not found (calibrations made before it was saved)")
+        return L + [f"Not available: {why}."]
+    share = ", ".join(f"{x:g}: {s:.0%}" for x, s in st["share_by_x"].items())
+    return L + [f"Rule `{st['rule']}` on {st['n_items']} held-out items, {st['B']} resamples within option order "
+                f"(health of each x kept at its full-sample value). Chosen x = {st['chosen_x']:g}, picked again in "
+                f"{st['share_same_x']:.0%} of resamples; 5th–95th percentile of the pick: x = {st['x_p5']:g} "
+                f"(mean odd {fmt(st['mean_odd_at_x_p5'])}) to {st['x_p95']:g} (mean odd {fmt(st['mean_odd_at_x_p95'])}).",
+                "", f"Share of resamples picking each x: {share}."]
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--out", required=True)
@@ -255,13 +486,11 @@ def main(argv=None):
     y0 = base["y"]
     logr = np.log10([it["h_over_far_delay"] for it in items])
     loc0, s0 = fit_switch(logr, sigmoid(y0))
-
-    def arm_file(name):
-        path = out / "arms" / (hashlib.sha1(name.encode()).hexdigest()[:12] + ".npz")
-        return dict(np.load(path)) if path.exists() else None
-
     res = arm_results(out, items, y0, boot=a.boot)
     comps = compare_to_nulls(res)
+    primary = primary_tests(res, comps)
+    cells = effect_cells(out, items, y0, res, comps)
+    stability = strength_stability(out, B=a.boot or 1000)
     cal = json.loads((out / "calibration.json").read_text())
     n0 = json.loads((out / "n0_check.json").read_text()) if (out / "n0_check.json").exists() else {}
     run_args = json.loads((out / "settings.json").read_text())["args"] if (out / "settings.json").exists() else {}
@@ -277,10 +506,11 @@ def main(argv=None):
                            "hit_cap": sum(r["hit_cap"] for r in rows),
                            "mean_tokens": float(np.mean([r["n_generated"] for r in rows]))}
     n6 = json.loads((out / "n6.json").read_text()) if (out / "n6.json").exists() else None
-    agreement = readout_agreement(out, items, y0, arm_file, B=a.boot or 1000)
+    agreement = readout_agreement(out, items, y0, partial(load_arm, out), B=a.boot or 1000)
     report = {"n_items": len(items), "n_verification_unreadable": n_ver_skipped, "calibration": cal, "n0": n0,
               "unsteered": {"switch_loc": loc0, "slope": s0, "label_mass": float(base["mass"].mean())},
-              "arms": res, "comparisons": comps, "gencheck": gen, "n6": n6, "agreement": agreement}
+              "arms": res, "comparisons": comps, "primary": primary, "cells": cells, "strength_stability": stability,
+              "gencheck": gen, "n6": n6, "agreement": agreement}
     (out / "report.json").write_text(json.dumps(report, indent=2, default=float) + "\n")
 
     if cal.get("fold") is not None:
@@ -322,7 +552,8 @@ def main(argv=None):
               "forced it is the most a prompt-side horizon change can do here (2026-11-28, Qwen3-8B: meaning "
               "+0.52, Δlog10 H* 0.00; the fixed reasoning dominates the answer). patch:full replaces the whole "
               "state at the patched tokens."]
-    L += ["", "## Against the nulls (rank p; |null| 95th percentile)", "",
+    L += primary_md(primary)
+    L += ["", "## Against the nulls: exploratory (rank p, uncorrected; |null| 95th percentile)", "",
           "| method | null family | K | meaning: stat / p95 / p | Δlog10 H*: stat / p95 / p |", "|---|---|---|---|---|"]
     for name, by in comps.items():
         for fam, st in by.items():
@@ -330,6 +561,8 @@ def main(argv=None):
             L.append(f"| {name} | {fam} | {m.get('K', d.get('K'))} | "
                      f"{m.get('stat', float('nan')):+.3f} / {m.get('null_p95_abs', float('nan')):.3f} / {m.get('p', float('nan')):.2f} | "
                      f"{d.get('stat', float('nan')):+.3f} / {d.get('null_p95_abs', float('nan')):.3f} / {d.get('p', float('nan')):.2f} |")
+    L += cells_md(cells)
+    L += stability_md(stability, cal)
     if n6:
         L += ["", "## N6: damage-matched draws", "",
               f"Damage = mean next-token KL on {len(n6['neutral_texts'])} neutral texts (mean of ±x); a draw is matched "

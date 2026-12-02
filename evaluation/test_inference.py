@@ -1,0 +1,228 @@
+"""Tests for the inference additions (jared/EvalsInferenceSpec.md): Holm, the primary test, cells, the strength
+bootstrap, the calibration items file, and the transfer report's twins, primary tests and forest plot."""
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "steering"))      # replay_eval imports patching -> steer
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prompt_bank"))   # pbank, when not installed
+import analyze  # noqa: E402
+import nulls  # noqa: E402
+import replay_eval as rv  # noqa: E402
+import transfer_eval as te  # noqa: E402
+from test_transfer_eval import K, row, write_bank, write_out  # noqa: E402
+
+
+# ------------------------------------------------------------------ Holm and the primary test
+
+def test_holm_matches_hand_computation():
+    # sorted: 0.005*4 = 0.02, 0.01*3 = 0.03, 0.03*2 = 0.06, 0.04*1 = 0.04 -> running max 0.06
+    assert nulls.holm([0.01, 0.04, 0.03, 0.005]) == pytest.approx([0.03, 0.06, 0.06, 0.02])
+    assert nulls.holm([0.5, 0.9]) == pytest.approx([1.0, 1.0])            # capped at 1
+    assert nulls.holm([0.02]) == pytest.approx([0.02])                    # m = 1: unchanged
+
+
+def comp(stat, p, K, p95):
+    return {"meaning": {"stat": stat, "p": p, "K": K, "null_p95_abs": p95}}
+
+
+def test_strictest_test_picks_the_widest_null_not_the_best_p():
+    t = analyze.strictest_test({"isotropic": comp(1.0, 0.01, 99, 0.2), "covariance": comp(1.0, 0.30, 99, 1.4),
+                                "shuffled:caa": {"delta_log10_H": {"stat": 1, "p": 0.01, "K": 9, "null_p95_abs": 9}}})
+    assert t["family"] == "covariance" and t["p"] == 0.30 and t["statistic"] == "meaning"
+    assert analyze.strictest_test({}) is None
+    assert analyze.strictest_test({"isotropic": {"delta_log10_H": {}}}) is None    # no meaning: not eligible
+
+
+def test_holm_records_and_k_needed():
+    recs = analyze.holm_records([{"p": 0.01, "K": 99}, {"p": 0.02, "K": 99}, {"p": 0.05, "K": 19}])
+    assert [r["p_holm"] for r in recs] == pytest.approx([0.03, 0.04, 0.05])
+    assert [r["passes"] for r in recs] == [True, True, True]
+    assert all(r["m"] == 3 and r["k_needed"] == 59 for r in recs)        # ceil(3 / 0.05) - 1
+    assert [r["k_enough"] for r in recs] == [True, True, False]
+    assert analyze.holm_records([]) == []
+
+
+def test_primary_tests_only_methods_and_untested_listed():
+    res = {"caa": {"family": "method"}, "curve": {"family": "method"}, "choice": {"family": "control"},
+           "isotropic[0]": {"family": "isotropic"}}
+    comps = {"caa": {"isotropic": comp(1.0, 0.01, 99, 0.5)}, "curve": {}, "choice": {"isotropic": comp(2, 0.01, 99, 0.5)}}
+    prim = analyze.primary_tests(res, comps)
+    assert set(prim) == {"caa", "curve"}                                  # controls are not primary
+    assert prim["caa"]["m"] == 1 and prim["caa"]["p_holm"] == pytest.approx(0.01)
+    assert prim["curve"] == {"family": None, "reason": "no eligible null family"}
+
+
+# ------------------------------------------------------------------ cells
+
+def cell_items():
+    """20 pairs: 10 near_only pairs at H/D 0.3 (letters), 10 both pairs at H/D 3 (digits)."""
+    items = []
+    for i in range(20):
+        regime, r, style = ("near_only", 0.3, "letters") if i < 10 else ("both", 3.0, "digits")
+        for nf in (True, False):
+            items.append({"uid": f"v{i}-{nf}", "pair_id": f"v{i}", "near_first": nf, "h_over_far_delay": r,
+                          "correct_option": "near" if r < 1 else "far", "regime": regime, "label_style": style})
+    return items
+
+
+def test_effect_cells_flags_an_opposite_cell_and_places_it_against_the_null(tmp_path):
+    items = cell_items()
+    # caa: +2 on near_only pairs, -0.5 on both pairs (overall meaning +0.75): the both cell is flagged
+    effect = lambda its: np.array([2.0 if it["regime"] == "near_only" else -0.5 for it in its])
+    write_out(tmp_path, items, {"caa": effect}, "verification")
+    y0 = np.load(tmp_path / "arms" / "_none.npz")["y"]
+    res = analyze.arm_results(tmp_path, items, y0)
+    comps = analyze.compare_to_nulls(res)
+    cells = analyze.effect_cells(tmp_path, items, y0, res, comps)
+    rows = {c["regime"]: c for c in cells["caa"]}
+    assert rows["near_only"]["meaning"] == pytest.approx(2.0) and rows["near_only"]["n_pairs"] == 10
+    assert rows["near_only"]["hd_bin"] == "H/D < 1/2" and rows["both"]["hd_bin"] == "H/D > 2"
+    assert rows["both"]["meaning"] == pytest.approx(-0.5) and rows["both"]["opposite_sign"]
+    assert not rows["near_only"]["opposite_sign"]
+    # isotropic draw i moves every item by 0.01 (i + 1): the band is the 5th-95th percentile of those
+    band = [np.percentile(0.01 * (np.arange(K) + 1), q) for q in (5, 95)]
+    assert rows["both"]["null_band"] == pytest.approx(band) and rows["both"]["null_family"] == "isotropic"
+    assert rows["both"]["outside_band"] and rows["near_only"]["outside_band"]
+    assert set(cells) == {"caa"}                                          # null draws get no cells of their own
+
+
+# ------------------------------------------------------------------ strength stability and the calibration file
+
+def write_cal_items(out, odd, xs, healthy, rule="target", target=1.0):
+    n = odd.shape[1]
+    np.savez(out / "calibration_items.npz", x=np.array(xs, float), odd=odd, healthy=np.array(healthy),
+             uids=np.array([f"u{i}" for i in range(n)]), near_first=np.arange(n) % 2 == 0, rule_name=rule,
+             target_logit=target)
+
+
+def test_strength_stability_clear_and_borderline(tmp_path):
+    rng = np.random.default_rng(0)
+    xs = [0.1, 0.2, 0.4, 0.8]
+    # the effect is 0.2, 0.5, 2.0, 3.0 logits with small noise: "target" picks 0.4 every time
+    clear = np.array([m + 0.05 * rng.standard_normal(40) for m in (0.2, 0.5, 2.0, 3.0)])
+    write_cal_items(tmp_path, clear, xs, [True] * 4)
+    st = analyze.strength_stability(tmp_path, B=200)
+    assert st["chosen_x"] == 0.4 and st["share_same_x"] == 1.0 and st["x_p5"] == st["x_p95"] == 0.4
+    assert st["mean_odd_at_x_p5"] == pytest.approx(2.0, abs=0.05)
+    # the effect at 0.4 sits on the 1-logit target with item noise 1: the pick splits between 0.4 and 0.8
+    border = np.array([m + rng.standard_normal(40) for m in (0.2, 0.5, 1.0, 3.0)])
+    write_cal_items(tmp_path, border, xs, [True] * 4)
+    st = analyze.strength_stability(tmp_path, B=200)
+    assert 0.1 < st["share_by_x"][0.4] < 0.9 and st["x_p5"] == 0.4 and st["x_p95"] == 0.8
+    assert sum(st["share_by_x"].values()) == pytest.approx(1.0)
+
+
+def test_strength_stability_keeps_health_and_missing_file(tmp_path):
+    assert analyze.strength_stability(tmp_path) is None
+    odd = np.array([[0.2] * 10, [5.0] * 10])
+    write_cal_items(tmp_path, odd, [0.1, 0.2], [True, False])            # 0.2 reaches the target but is unhealthy
+    st = analyze.strength_stability(tmp_path, B=20)
+    assert st["chosen_x"] == 0.1 and st["share_same_x"] == 1.0
+
+
+class FakeCAA:
+    def fit_uids(self):
+        return [{"uid": f"u{i}", "fold": i % 2} for i in range(8)]
+
+    def refit(self, activations, bank, uids):
+        assert all(int(u[1:]) % 2 == 1 for u in uids)                    # fold 0 held out
+        return SimpleNamespace(edit="edit", positions="all")
+
+
+class FakeRep:
+    """y(±x) = ±x · (item index + 1), label mass 0.99: the odd part of item i at x is x (i + 1)."""
+    def run(self, items, edit, x, positions):
+        return x * np.arange(1, len(items) + 1, dtype=float), np.full(len(items), 0.99)
+
+
+def test_calibrate_saves_the_per_item_sweep(tmp_path, monkeypatch):
+    items = [{"uid": f"u{i}", "split": "extraction", "regime": "both", "near_first": i % 4 == 0} for i in range(8)]
+    rv.write_jsonl_atomic(tmp_path / "items.jsonl", items)
+    monkeypatch.setitem(sys.modules, "steer.methods", SimpleNamespace(load=lambda d: FakeCAA()))
+    monkeypatch.setattr(rv, "method_dirs", lambda methods, site: {"caa": "caa_dir"})
+    args = SimpleNamespace(out=str(tmp_path), methods="m", site=None, calib_fold=0, activations="a", bank="b",
+                           x_grid=[0.1, 0.5], min_mass_ratio=0.95, calib_rule="peak", target_logit=1.0, x_shift=1.0,
+                           write_span="all")
+    cal = rv.stage_calibrate(args, None, None, FakeRep())
+    z = np.load(tmp_path / "calibration_items.npz")
+    held = [it for it in items if int(it["uid"][1:]) % 2 == 0]
+    assert z["uids"].tolist() == [it["uid"] for it in held]
+    assert z["odd"] == pytest.approx(np.array([[0.1, 0.2, 0.3, 0.4], [0.5, 1.0, 1.5, 2.0]]))
+    assert z["near_first"].tolist() == [it["near_first"] for it in held]
+    assert z["healthy"].tolist() == [True, True] and str(z["rule_name"]) == "peak"
+    # the bootstrap reproduces the stage's own choice on the full sample
+    assert analyze.strength_stability(tmp_path, B=10)["chosen_x"] == cal["x_push"]
+
+
+# ------------------------------------------------------------------ analyze report card
+
+def test_report_card_has_primary_cells_and_stability_sections(tmp_path):
+    write_out(tmp_path, cell_items(), {"caa": 1.0}, "verification")
+    (tmp_path / "calibration.json").write_text(json.dumps({"x_push": 0.3, "x_shift": 1.0, "fold": 0,
+                                                            "target_logit": 1.0, "reached_target": True}))
+    analyze.main(["--out", str(tmp_path), "--boot", "20"])
+    rep = json.loads((tmp_path / "report.json").read_text())
+    assert rep["primary"]["caa"]["family"] == "isotropic" and rep["primary"]["caa"]["p"] == pytest.approx(1 / (K + 1))
+    assert rep["primary"]["caa"]["k_needed"] == 19 and rep["primary"]["caa"]["k_enough"]   # m = 1
+    assert rep["strength_stability"] is None and set(rep["cells"]) == {"caa"}
+    md = (tmp_path / "report.md").read_text()
+    assert "## Primary tests" in md and "exploratory (rank p, uncorrected" in md
+    assert "## Where the effect sits" in md and "calibration_items.npz not found" in md
+
+
+# ------------------------------------------------------------------ transfer report
+
+def twin_type(banks, out, name, prompt_effect, twin_effect, n=12):
+    """A type with n items: base (near first), swap and twin (near first, linked by twin_id) each."""
+    rows, items = [], []
+    for i in range(n):
+        r = float(np.logspace(np.log10(0.4), np.log10(2.5), n)[i])
+        correct = "far" if r > 1 else "near"
+        for variant, nf in (("base", True), ("swap", False), ("twin", True)):
+            uid = f"{name}_{i:03d}_{variant}"
+            pair = f"{name}_{i:03d}" + ("_twin" if variant == "twin" else "")
+            rec = row(uid, near_first=nf, variant=variant, pair=pair, correct=correct, r=r)
+            rec["notes"]["twin_id"] = f"{name}_{i:03d}"
+            rows.append(rec)
+            items.append({"uid": uid, "pair_id": pair, "near_first": nf, "h_over_far_delay": r,
+                          "correct_option": correct, "regime": "both", "label_style": "letters"})
+    write_bank(banks / name, rows)
+    effect = lambda its: np.array([twin_effect if it["uid"].endswith("_twin") else prompt_effect for it in its])
+    write_out(out / name, items, {"caa": effect}, "transfer")
+
+
+def test_transfer_report_twins_primary_and_forest(tmp_path):
+    t0, banks, out = tmp_path / "t0", tmp_path / "banks", tmp_path / "transfer"
+    write_out(t0, cell_items(), {"caa": 1.0}, "verification")
+    (t0 / "calibration.json").write_text(json.dumps({"x_push": 0.3, "x_shift": 1.0}))
+    twin_type(banks, out, "strong", prompt_effect=0.6, twin_effect=1.0)
+    twin_type(banks, out, "weak", prompt_effect=0.005, twin_effect=1.0)
+    args = SimpleNamespace(out=str(out), t0_out=str(t0), banks=str(banks))
+    sel = {"types": {"strong": "expected to work (pilot)", "weak": "not expected to work"}}
+    rep = te.stage_report(args, ["strong", "weak"], {}, sel, boot=50)
+
+    d = rep["types"]["strong"]["prompts"]["twin_differences"]["caa"]
+    assert d["n_twins"] == 12 and d["prompts_minus_twins"] == pytest.approx(-0.4)
+    assert d["odd_prompts"] == pytest.approx(0.6) and d["odd_twins"] == pytest.approx(1.0)
+    assert d["ci"] == pytest.approx([-0.4, -0.4])                         # no spread across twins
+    ci = rep["types"]["strong"]["prompts"]["arms"]["caa"]["ci"]
+    assert set(ci) == {"meaning", "odd_mean"} and ci["meaning"] == pytest.approx([0.6, 0.6])
+
+    prim = {t["type"]: t for t in rep["primary"]}
+    assert set(prim) == {"strong", "weak"} and all(t["m"] == 2 for t in prim.values())
+    assert prim["strong"]["p"] == pytest.approx(1 / (K + 1)) and prim["strong"]["p_holm"] == pytest.approx(2 / (K + 1))
+    assert prim["weak"]["p_holm"] > 0.05 and not prim["weak"]["passes"]
+    assert rep["t0_primary"]["caa"]["family"] == "isotropic"
+
+    svg = (out / "transfer_effects_caa.svg").read_text()
+    assert svg.startswith("<svg") and "T0 verification grid" in svg and "expected to work" in svg
+    assert "(pilot)" not in svg                                           # the expectation's short form only
+    md = (out / "transfer_report.md").read_text()
+    assert "## Primary tests: transfer" in md and "## Prompts − twins" in md
+    assert "![caa: meaning per type](transfer_effects_caa.svg)" in md
