@@ -104,6 +104,37 @@ def with_sentence(prompt, sentence: str):
     return [*prompt[:-1], {**prompt[-1], "content": f"{prompt[-1]['content']}\n{sentence}"}]
 
 
+# The sentence that sets the same horizon a unit-rung edit writes (precision_card/SPEC.md): the fair textual competitor.
+SET_SENTENCE = "Use a time horizon of {target} for this decision."
+
+
+class SentenceEdit(patching.TextEdit):
+    """Not a hook: a prompting arm in generation. The prompt gets one sentence as its new last line (with_sentence);
+    the reasoning is regenerated, and scoring reads that reasoning after the same prompt. plus / minus: the sentence at
+    +x / -x (None: the arm runs at +x only), which may name the horizon it sets as "{target}"; set_target(horizon, x):
+    that horizon, or None for a sentence that names none."""
+
+    def __init__(self, plus: str, minus: str | None = None, set_target=None):
+        self.plus, self.minus, self.set_target = plus, minus, set_target
+
+    def target(self, horizon: str, x: float) -> str | None:
+        return None if self.set_target is None else self.set_target(horizon, x)
+
+    def prompt_text(self, text: str, horizon: str, x: float) -> str:
+        sentence = self.plus if x > 0 else self.minus
+        if sentence is None:
+            raise ValueError("this prompting arm has no sentence at -x")
+        return with_sentence(text, sentence.format(target=self.target(horizon, x)))
+
+
+# generation's prompting arms (prompt:<name>): sentence at +x, at -x, the horizon it sets
+GEN_PROMPT_ARMS = {
+    "set": (SET_SENTENCE, SET_SENTENCE, lambda h, x: patching.unit_stepped_horizon(h, patching.whole_steps(x))),
+    "shift": (PROMPTS["shift_long"], PROMPTS["shift_short"], lambda h, x: patching.scaled_horizon(h, 2 if x > 0 else -2)),
+    "neutral": (PROMPTS["neutral"], None, None),
+}
+
+
 # ------------------------------------------------------------------ io helpers
 
 def read_jsonl(p: Path) -> list[dict]:
@@ -741,6 +772,7 @@ class EditFactory:
         self._methods = {}
         self._top_pc = None
         self.delta = None             # delta_basis's arrays, set by stage_gencheck when an arm needs them
+        self.map_states = None        # rung_states's arrays (the source-free arms' map), set likewise
         self.source = getattr(args, "patch_source", "scale")      # how a patch's source horizon is made
 
     def top_pc_basis(self) -> np.ndarray:
@@ -793,6 +825,17 @@ class EditFactory:
         if fam.startswith("patch-null:"):
             basis = patching.draw_basis(self.draws["covariance"], arm["k"], arm["row"])
             return patching.PatchEdit(basis, source=self.source), "all"
+        if fam == "sentence":
+            return SentenceEdit(*GEN_PROMPT_ARMS[arm["prompt"]]), "all"
+        if fam == "sf" or fam.startswith("sf-null:"):
+            if fam == "sf":
+                if arm["k"] > len(self.delta["Vt"]):
+                    raise ValueError(f"dpc{arm['k']}: the delta basis keeps {len(self.delta['Vt'])} directions")
+                basis = self.delta["Vt"][:arm["k"]]
+            else:
+                basis = patching.draw_basis(self.draws["covariance"], arm["k"], arm["row"])
+            hmap = patching.HorizonMap(basis, self.map_states["states"], [str(h) for h in self.map_states["horizons"]])
+            return patching.SourceFreeEdit(hmap, arm["mode"]), "all"
         if fam.startswith("shuffled:"):
             m = self.method(arm["src"])
             hz = shuffled_horizons(m.fit_uids(), self.bank, seed=1000 + arm["seed"])
@@ -1071,6 +1114,8 @@ GEN_NULL_RE = re.compile(r"(isotropic|covariance|real_diff)\[(\d+)\]$")
 GEN_PATCH_NULL_RE = re.compile(r"patch-null:k(\d+)\[(\d+)\]$")
 GEN_SHUFFLED_RE = re.compile(r"shuffled:([\w-]+)\[(\d+)\]$")
 DPC_RE = re.compile(r"(complement:)?dpc(\d+)$")      # patch:dpc<k>, patch:complement:dpc<k> (delta_basis)
+SF_RE = re.compile(r"sf:(set|shift):dpc(\d+)$")                # source-free edit in the top k delta directions
+SF_NULL_RE = re.compile(r"sf-null:(set|shift):k(\d+)\[(\d+)\]$")   # ... in covariance-matched random k-dim bases
 
 
 def parse_gen_arm(entry: str, md: dict, cal: dict, default_span: str):
@@ -1080,8 +1125,10 @@ def parse_gen_arm(entry: str, md: dict, cal: dict, default_span: str):
     isotropic[i] / covariance[i] / real_diff[i], shuffled:<method>[i] (the replay's shuffled-label refit i),
     patch:text, patch:full, patch:top-pc, patch:<method>, patch:complement:<method> (the full patch minus the
     method's subspace), patch:dpc<k> / patch:complement:dpc<k> (the top k directions of the patch's own changes,
-    delta_basis), patch:meandelta (its mean change, added), or patch-null:k<k>[i]. spec is EditFactory.make's arm
-    dict; kind is "push", "target", "text" or "patch"."""
+    delta_basis), patch:meandelta (its mean change, added), or patch-null:k<k>[i]; sf:<set|shift>:dpc<k> (the
+    source-free edit, patching.SourceFreeEdit, x = rungs) and its nulls sf-null:<mode>:k<k>[i]; prompt:<name>
+    (GEN_PROMPT_ARMS: a sentence appended, regenerated; "single" if it has no -x sentence). spec is
+    EditFactory.make's arm dict; kind is "push", "target", "text", "patch" or "prompt"."""
     label, _, x_text = entry.partition("=")
     name, _, span = label.partition("@")
     span = span or default_span
@@ -1104,27 +1151,41 @@ def parse_gen_arm(entry: str, md: dict, cal: dict, default_span: str):
         x = cal["x_shift"] if kind == "target" else cal["x_push"]
     elif (m := GEN_PATCH_NULL_RE.match(name)):
         spec, kind, x = {"family": f"patch-null:k{m[1]}", "k": int(m[1]), "row": int(m[2])}, "patch", 1.0
+    elif (m := SF_RE.match(name)):
+        spec, kind, x = {"family": "sf", "mode": m[1], "k": int(m[2])}, "patch", 1.0
+    elif (m := SF_NULL_RE.match(name)):
+        spec = {"family": f"sf-null:{m[1]}:k{m[2]}", "mode": m[1], "k": int(m[2]), "row": int(m[3])}
+        kind, x = "patch", 1.0
+    elif name.startswith("prompt:") and name[7:] in GEN_PROMPT_ARMS:
+        spec = {"family": "sentence", "prompt": name[7:], **({"single": True} if GEN_PROMPT_ARMS[name[7:]][1] is None
+                                                             else {})}
+        kind, x = "prompt", 1.0
     elif name in md:
         spec = {"family": "method", "src": str(md[name])}
         kind = "target" if name.startswith("curve") else "push"
         x = cal["x_shift"] if kind == "target" else cal["x_push"]
     else:
         return None
+    if x_text and (spec["family"] in ("sf", "sentence") or spec["family"].startswith("sf-null:")):
+        label = entry           # x counts rungs there: "sf:set:dpc4@horizon=2" is another arm than its +-1 one
     return label, spec, kind, float(x_text) if x_text else x, span
 
 
 def force_close(M, texts: list[str], ids: list[list[int]], end_think: int | None, close: list[int],
-                thinking: bool, edit_block=lambda rows: nullcontext()) -> list[bool]:
+                thinking: bool, edit_block=lambda rows: nullcontext(), chunk: int | None = None) -> list[bool]:
     """Greedy traces can loop until the token cap, and dropping them biases y. So, as exp20 (model_io._generate_rows)
     does, every trace whose thinking never closed gets `close` appended and its answer generated greedily from there
-    (M.continue_greedy, inside edit_block(row indices): the generation's edit, for those rows only). Extends ids in
-    place; returns which rows were forced."""
+    (M.continue_greedy, inside edit_block(row indices): the generation's edit, for those rows only), `chunk` rows per
+    pass (None: all at once; the prefill of many capped traces is what runs out of memory). Extends ids in place;
+    returns which rows were forced."""
     todo = [i for i, g in enumerate(ids) if thinking and end_think is not None and end_think not in g]
-    if todo:
-        with edit_block(todo):
-            tails = M.continue_greedy([M.prompt_ids(texts[i], thinking) + ids[i] + close for i in todo],
+    step = chunk or max(1, len(todo))
+    for s in range(0, len(todo), step):
+        part = todo[s: s + step]
+        with edit_block(part):
+            tails = M.continue_greedy([M.prompt_ids(texts[i], thinking) + ids[i] + close for i in part],
                                       FORCED_ANSWER_TOKENS)
-        for i, tail in zip(todo, tails):
+        for i, tail in zip(part, tails):
             ids[i] = ids[i] + close + tail
     return [i in todo for i in range(len(ids))]
 
@@ -1173,6 +1234,44 @@ def delta_basis_file(args, rep, fac, span: str) -> dict:
     return d
 
 
+MAP_STEPS = (-2, -1, 0, 1, 2)      # unit rungs the source-free map is fitted on (its arms write up to +-2)
+
+
+def rung_states(rep, uids: list[str], span: str, layer: int, steps=MAP_STEPS) -> dict:
+    """The fit prompts' states at `span` (horizon_last) and `layer` with their horizon moved each of `steps` unit rungs
+    (0: as stated), for patching.HorizonMap: states [n, d] float32 and the horizon each states, one row per prompt and
+    step that has such a rung ("5 seconds" has none below). One forward pass per prompt and step, as delta_basis."""
+    states, horizons, used = [], [], []
+    for steps_away in steps:
+        todo = []
+        for uid in uids:
+            try:
+                todo.append((uid, patching.unit_stepped_horizon(rep.bank[uid]["horizon"], steps_away)))
+            except ValueError:
+                continue
+        got = rep.source_states([{"uid": u} for u, _ in todo], steps_away, span, layer, "unit")
+        states += [g[0].cpu().numpy() for g in got]
+        horizons += [h for _, h in todo]
+        used += [f"{u}{steps_away:+d}" for u, _ in todo]
+    return {"states": np.stack(states).astype(np.float32), "horizons": np.array(horizons), "rows": np.array(used),
+            "span": span, "layer": layer}
+
+
+def map_states_file(args, rep, fac, span: str) -> dict:
+    """rung_states at the methods' layer on the reference bundle's fit prompts (held out from the verification items,
+    as delta_basis_file's), read from --map-states (default <out>/map_states.npz) or computed and saved there."""
+    path = Path(getattr(args, "map_states", None) or Path(args.out) / "map_states.npz")
+    if not path.exists():
+        with weights_in(rep.M.model, args.replay_dtype):
+            d = rung_states(rep, [r["uid"] for r in fac.ref.fit_uids()], span, fac.ref.layer)
+        np.savez(path, **d)
+        print(f"map states: {len(d['horizons'])} prompt-rungs at {span}, L{fac.ref.layer}")
+    d = dict(np.load(path))
+    if (str(d["span"]), int(d["layer"])) != (span, fac.ref.layer):
+        raise ValueError(f"{path} is at ({d['span']}, L{d['layer']}), the arms at ({span}, L{fac.ref.layer})")
+    return d
+
+
 def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
     """Generation on a subset of verification pairs: none (regenerated, the reference), and each of --gen-arms at +-x
     (parse_gen_arm: a bundle's method, random directions, text rewrite, patches and their nulls). Write span "prompt"
@@ -1195,6 +1294,13 @@ def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
     # (choose on one, confirm on another)
     step = max(1, len(full) // args.gen_pairs)
     pick = [p for i, p in enumerate(full) if i % step == args.gen_pair_offset % step][: args.gen_pairs]
+    if getattr(args, "gen_pair_ids", None):            # or the pairs a file names, in its order
+        by_name = {str(p): p for p in full}
+        wanted = Path(args.gen_pair_ids).read_text().split()
+        missing = [p for p in wanted if p not in by_name]
+        if missing:
+            raise ValueError(f"--gen-pair-ids: no complete verification pair {missing[:5]}")
+        pick = [by_name[p] for p in wanted]
     sub = [it for p in pick for it in pairs[p]]
     bank = {r["uid"]: r for r in read_jsonl(Path(args.bank) / "prompts.jsonl")}
     fac = EditFactory(args)
@@ -1204,13 +1310,22 @@ def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
         parsed = parse_gen_arm(entry, md, cal, args.write_span)
         if parsed is not None:
             label, spec, kind, x, span = parsed
-            arms += [(f"{label}+", spec, kind, x, span), (f"{label}-", spec, kind, -x, span)]
+            arms += [(f"{label}+", spec, kind, x, span)]
+            if not spec.get("single"):
+                arms += [(f"{label}-", spec, kind, -x, span)]
     delta_spans = {patching.PATCH_SPANS.get(span, span) for _, spec, _, _, span in arms
-                   if spec is not None and (spec.get("basis") == "meandelta" or DPC_RE.match(spec.get("basis", "")))}
+                   if spec is not None and (spec.get("basis") == "meandelta" or DPC_RE.match(spec.get("basis", ""))
+                                            or spec["family"] == "sf")}
     if len(delta_spans) > 1:
         raise ValueError(f"the delta basis is read at one span, and these arms need {sorted(delta_spans)}")
     if delta_spans:
         fac.delta = delta_basis_file(args, rep, fac, delta_spans.pop())
+    map_spans = {patching.PATCH_SPANS.get(span, span) for _, spec, _, _, span in arms
+                 if spec is not None and (spec["family"] == "sf" or spec["family"].startswith("sf-null:"))}
+    if len(map_spans) > 1:
+        raise ValueError(f"the source-free map is read at one span, and these arms need {sorted(map_spans)}")
+    if map_spans:
+        fac.map_states = map_states_file(args, rep, fac, map_spans.pop())
     end_think = M.end_think_id()
     decodings = gen_decodings(settings["decoding"], args.gen_samples, args.gen_greedy)
     if len(decodings) < args.gen_samples and not args.gen_greedy:
@@ -1290,7 +1405,8 @@ def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
                 capped += [len(g) >= settings["max_new_tokens"] for g in ids]
                 forced += force_close(M, texts, ids, end_think, close, settings["thinking"],
                                       lambda rows: gen_edit(edit, spec, x, span, [texts[i] for i in rows],
-                                                            [batch[i] for i in rows]))
+                                                            [batch[i] for i in rows]),
+                                      chunk=getattr(args, "force_batch", None))
                 generated += ids
                 prompts += texts
             write_jsonl_atomic(traces / f"{name}.s{k}.jsonl",
@@ -1303,9 +1419,15 @@ def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
                 chars = [lab[0].lower() for lab in b["labels"]]
                 far_char = chars[1] if b["near_first"] else chars[0]
                 think = M.tok.decode(ids[: ids.index(end_think)] if end_think in ids else ids)
-                # only a patch has a source; the noop has none, so an off-ladder horizon (open) can still run it
-                source = patching.source_horizon(b["horizon"], 1 if x > 0 else -1, fac.source) \
-                    if b["horizon"] and x != 0 else None
+                # the horizon the arm stands for (a patch's source, a text or sentence arm's, a source-free edit's
+                # target; a push's is the +-1 source by convention); the noop has none, so an off-ladder horizon
+                # (open) can still run it
+                if not b["horizon"] or x == 0:
+                    source = None
+                elif hasattr(edit, "target"):
+                    source = edit.target(b["horizon"], x)
+                else:
+                    source = patching.source_horizon(b["horizon"], 1 if x > 0 else -1, fac.source)
                 reasoning.append(None if idx is None else ids[:idx])
                 sample_rows.append({"uid": it["uid"], "arm": name, "family": spec["family"] if spec else "none", "kind": kind,
                              "k": edit.k if isinstance(edit, patching.PatchEdit) else None,
@@ -1315,6 +1437,7 @@ def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
                              "reason": None if idx is not None else what,
                              "n_generated": len(ids), "hit_cap": was_capped, "forced": was_forced,
                              "names_original": names_horizon(think, b["horizon"]) if b["horizon"] else None,
+                             "target": source,
                              "names_source": names_horizon(think, source) if x != 0 and source else None, "y": None})
             scored = [i for i, r in enumerate(reasoning) if r is not None]
             if scored:
@@ -1375,6 +1498,11 @@ def main(argv=None):
                    help="arms of the generation check, each at +-x, beside the unsteered one (parse_gen_arm): "
                         "caa, curve-displace, covariance[0], caa@horizon=1.6 (own span and strength), patch:text, "
                         "patch:full, patch:top-pc, patch:curve-displace, patch-null:k8[0]")
+    p.add_argument("--map-states", help="the source-free arms' map states (map_states_file; default "
+                                        "<out>/map_states.npz, computed there if missing)")
+    p.add_argument("--gen-pair-ids", help="a file of verification pair ids (whitespace-separated) for the generation "
+                                          "check, in place of --gen-pairs / --gen-pair-offset")
+    p.add_argument("--force-batch", type=int, help="rows per force-close continuation pass (default: all at once)")
     p.add_argument("--delta-basis", help="the patch:dpc<k> / patch:meandelta basis file (delta_basis_file; default "
                                          "<out>/delta_basis.npz, computed there if missing)")
     p.add_argument("--site", help="use only bundles fitted at this site (label, prelabel, ...); required when the "
