@@ -1,0 +1,63 @@
+{
+  "fold": 0,
+  "n_train": 120,
+  "n_heldout_scored": 31,
+  "target_logit": 1.0,
+  "min_mass_ratio": 0.95,
+  "unsteered_label_mass": 0.9999912977218628,
+  "sweep": [
+    {
+      "x": 0.02,
+      "mean_odd_logit": 0.14627385139465332,
+      "even_label_mass": 0.9999909996986389,
+      "healthy": true,
+      "label_mass_plus": 0.9999921917915344,
+      "label_mass_minus": 0.9999898076057434
+    },
+    {
+      "x": 0.05,
+      "mean_odd_logit": 0.35863277316093445,
+      "even_label_mass": 0.9999895691871643,
+      "healthy": true,
+      "label_mass_plus": 0.9999932050704956,
+      "label_mass_minus": 0.999985933303833
+    },
+    {
+      "x": 0.1,
+      "mean_odd_logit": 0.6809984445571899,
+      "even_label_mass": 0.9999867677688599,
+      "healthy": true,
+      "label_mass_plus": 0.9999939799308777,
+      "label_mass_minus": 0.999979555606842
+    },
+    {
+      "x": 0.2,
+      "mean_odd_logit": 1.2585313320159912,
+      "even_label_mass": 0.999961644411087,
+      "healthy": true,
+      "label_mass_plus": 0.9999866485595703,
+      "label_mass_minus": 0.9999366402626038
+    },
+    {
+      "x": 0.4,
+      "mean_odd_logit": 1.9062652587890625,
+      "even_label_mass": 0.9933522045612335,
+      "healthy": true,
+      "label_mass_plus": 0.9976086616516113,
+      "label_mass_minus": 0.9890957474708557
+    },
+    {
+      "x": 0.8,
+      "mean_odd_logit": -0.14877727627754211,
+      "even_label_mass": 0.5935021936893463,
+      "healthy": false,
+      "label_mass_plus": 0.5992777943611145,
+      "label_mass_minus": 0.5877265930175781
+    }
+  ],
+  "x_push": 0.2,
+  "rule": "smallest healthy x with |mean odd| >= target",
+  "reached_target": true,
+  "x_shift": 1.0,
+  "write_span": "from_horizon"
+}

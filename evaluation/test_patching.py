@@ -146,7 +146,7 @@ def rows_of_passes(rep, items):
     return [order[s: s + rep.batch_size] for s in range(0, len(order), rep.batch_size)]
 
 
-@pytest.mark.parametrize("span", ["horizon", "from_horizon"])
+@pytest.mark.parametrize("span", ["horizon", "horizon_last", "from_horizon"])
 def test_horizon_spans_edit_only_their_tokens(tok, model, span):
     from steer.edits import LinearEdit
     rep, items = make_replayer(tok, model, ["7 years", "110 seconds"], span)
@@ -551,6 +551,7 @@ def test_parse_gen_arm_reads_complement_patches_and_shuffled_refits():
     assert re_.parse_gen_arm("shuffled:reward[0]", md, cal, "from_horizon") is None
     assert re_.parse_gen_arm("patch:complement:reward", md, cal, "from_horizon") is None
     assert re_.parse_gen_arm("caa@from_horizon_on:64=0.1", md, cal, "from_horizon")[3:] == (0.1, "from_horizon_on:64")
+    assert re_.parse_gen_arm("caa@horizon_last=0.3", md, cal, "from_horizon")[3:] == (0.3, "horizon_last")   # a push at the patch's token
     with pytest.raises(ValueError):
         re_.parse_gen_arm("caa@from_horizon_onn", md, cal, "from_horizon")         # a typo is not a silent default
 

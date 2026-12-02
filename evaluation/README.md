@@ -179,7 +179,8 @@ python screen.py select --out S --confirm-out <confirm run's replay_eval --out>
 - **screen:** items are the readable extraction prompts whose uid has the role (`test`: 9 horizon values the fit never
   saw), scored regimes only. Unsteered y once. Per config, the strength grid (`--push-grid` 0.1 0.2 0.4 0.8 × typical
   norm, `--shift-grid` 0.5 1 2 4 decades) at ±s, each step computed as calibrate does (`sweep_point`); the sweep stops
-  at the first unhealthy strength or sign change. S = `choose_strength` "peak". One line per config in `screen.jsonl`
+  at the first unhealthy strength or the first sign change clear of noise (2 standard errors from 0; the method's
+  sign is that of the first such strength). S = `choose_strength` "peak". One line per config in `screen.jsonl`
   (sweep, chosen strength, S, mass ratio, odd by regime and option order, letter part, seconds); a restart skips the
   configs there, and no config starts past `--deadline`. With `--tf32`, unsteered y is computed with and without TF32
   first; over 0.05 logits on any item, the whole screen runs without. `screen_settings.json` keeps each invocation's

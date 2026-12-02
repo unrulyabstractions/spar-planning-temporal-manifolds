@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "model": "Qwen/Qwen3-8B",
+    "bank_inputs_sha256": "0081840257a6c916fa6a7885846dcaa6cae8c5c267af0f0c9e15e86f6b9e1e2a",
+    "thinking": true,
+    "max_new_tokens": 4096,
+    "batch_size": 16,
+    "decoding": {
+      "mode": "sample",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "seed": 0,
+      "source": {
+        "temperature": "model generation_config",
+        "top_p": "model generation_config",
+        "top_k": "model generation_config"
+      }
+    },
+    "prompt": "notes.messages when present, else text",
+    "n_rows": 48,
+    "selection": {}
+  },
+  "bank": "/workspace/SPAR/spar-planning-temporal-manifolds/jared/autoresearch/implied_banks/vague"
+}
