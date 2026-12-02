@@ -12,7 +12,7 @@ Stages (each resumable; outputs in --out):
   replay     every arm (methods, controls, nulls) at +x and -x, plus the unsteered pass: y = logit(far) - logit(near)
              at the answer slot, and the label mass p(far) + p(near)
   gencheck   steered generation on a subset (thinking as in the baseline): choices and health, for the replay-vs-
-             generation agreement check
+             generation agreement check; each trace is also scored (y at its answer slot, under the same edit)
 
 Usage: see run_local.sh. analyze.py turns the outputs into the report card.
 """
@@ -42,7 +42,17 @@ PUSH_METHODS = ("caa", "trend", "probe")      # the linear horizon methods, rank
 CONTROLS = ("reward", "choice")               # concept controls fitted by the same recipe, never candidates
 # which tokens a batched replay edits: every real one, the prompt's, the horizon phrase's, or the horizon phrase
 # through the end of the prompt (patching.span_indices)
-WRITE_SPANS = ("all", "prompt", "horizon", "from_horizon")
+WRITE_SPANS = ("all", "prompt", "horizon", "horizon_last", "from_horizon", "from_horizon_on", "after_options",
+               "after_options_on")
+ON_SPANS = ("from_horizon_on", "after_options_on")      # spans that go on through the reasoning (generated tokens)
+# "from_horizon_on:<N>": from the horizon through the prompt and the first N generated tokens only (an arm's @span)
+STOP_SPAN_RE = re.compile(r"from_horizon_on:(\d+)$")
+
+
+def reasoning_stop(span: str) -> int | None:
+    """N of a "from_horizon_on:<N>" span (how many generated tokens it edits), None for any other span."""
+    m = STOP_SPAN_RE.match(span)
+    return int(m[1]) if m else None
 MIN_MASS_RATIO = 0.95                         # calibration's health bound (label_mass_health)
 COMPARISON_PUSH = ("caa-none", "caa-near_only", "caa-both", "caa-within")   # within-regime CAA (PR 18)
 
@@ -148,15 +158,16 @@ def run_settings(run_dir: Path) -> dict:
     return s
 
 
-def gen_decodings(decoding, n_samples: int) -> list:
+def gen_decodings(decoding, n_samples: int, greedy: bool = False) -> list:
     """The pbank Decoding of each generation-check sample, from the baseline run's recorded setting.
 
-    Greedy (or a run that records none): one deterministic pass, whatever n_samples says. Sampling: n_samples
+    Greedy (or a run that records none, or greedy=True: --gen-greedy): one deterministic pass, whatever n_samples
+    says. Sampling: n_samples
     passes with the run's temperature / top-p / top-k and seeds seed, seed+1, ... pbank re-seeds every batch from
     the seed and the batch's prompts, so every arm sees the same random numbers for the same sample and batch
     (paired comparisons across arms)."""
     from pbank.local_model import GREEDY, Decoding
-    if decoding in (None, "greedy") or (isinstance(decoding, dict) and decoding.get("mode") == "greedy"):
+    if greedy or decoding in (None, "greedy") or (isinstance(decoding, dict) and decoding.get("mode") == "greedy"):
         return [GREEDY]
     if not isinstance(decoding, dict) or decoding.get("mode") != "sample":
         raise ValueError(f"run.json: unknown decoding setting {decoding!r}")
@@ -176,6 +187,9 @@ def last_per_uid(rows: list[dict]) -> dict:
 
 # ------------------------------------------------------------------ model
 
+# Answer tokens after a force-closed think block: the window locate_label searches for "I choose:".
+FORCED_ANSWER_TOKENS = 400
+
 class Model:
     def __init__(self, model_id: str):
         from pbank.local_model import LocalChatModel
@@ -189,6 +203,22 @@ class Model:
 
     def prompt_ids(self, text: str, thinking: bool) -> list[int]:
         return self.tok(self.lcm.chat_text(text, thinking), add_special_tokens=False)["input_ids"]
+
+    @torch.no_grad()
+    def continue_greedy(self, prefixes: list[list[int]], max_new_tokens: int) -> list[list[int]]:
+        """Greedy continuation of full model inputs (prompt ids + reply so far), left-padded as one batch, as
+        LocalChatModel.generate does: the new ids per row, cut at the first end-of-turn token."""
+        width = max(map(len, prefixes))
+        pad = self.tok.pad_token_id
+        ids = torch.tensor([[pad] * (width - len(p)) + p for p in prefixes], device=self.lcm.input_device)
+        mask = torch.tensor([[0] * (width - len(p)) + [1] * len(p) for p in prefixes], device=self.lcm.input_device)
+        out = self.model.generate(input_ids=ids, attention_mask=mask, max_new_tokens=max_new_tokens, do_sample=False,
+                                  eos_token_id=self.lcm.end_ids, pad_token_id=pad)
+        rows = []
+        for row in out[:, width:].tolist():
+            end = next((k for k, t in enumerate(row) if t in self.lcm.end_ids), None)
+            rows.append(row if end is None else row[:end])
+        return rows
 
     def end_think_id(self) -> int | None:
         for t in ("</think>", "<channel|>"):
@@ -265,7 +295,7 @@ def build_items(args, M: Model, settings: dict) -> None:
     items, skipped = [], []
     for uid, r in sorted(resp.items()):
         b = bank[uid]
-        if b["regime"] == "no_horizon":
+        if b["regime"] == "no_horizon" and not getattr(args, "keep_no_horizon", False):
             continue
         gen = r.get("generated_ids") or []
         if r.get("parse_status") != "ok":
@@ -347,8 +377,10 @@ class Replayer:
     """y = logit(far) - logit(near) and label mass at the answer slot, per item, under one edit and request.
 
     write_span: "all" edits every real token of prompt + reasoning; "prompt" only each row's prompt tokens; "horizon"
-    the tokens of the stated horizon; "from_horizon" those through the prompt's last token. A patch (patching.py) edits
-    its own aligned tokens of the span (patching.PATCH_SPANS)."""
+    the tokens of the stated horizon; "horizon_last" its last token only (where a patch writes); "from_horizon" the
+    horizon's tokens through the prompt's last token; "from_horizon_on" those and the whole reasoning; "after_options" the prompt after its option lines (patching.options_end: no option's delay is
+    edited); "after_options_on" that and the whole reasoning. A patch (patching.py) edits its own aligned tokens of the
+    span (patching.PATCH_SPANS)."""
 
     write_span = "all"
 
@@ -362,7 +394,7 @@ class Replayer:
         bank = {r["uid"]: r for r in read_jsonl(bank_dir / "prompts.jsonl")}
         self.resp = last_per_uid(read_jsonl(run_dir / "responses.jsonl"))
         self.bank, self.thinking = bank, thinking
-        self._cache, self._horizon = {}, {}
+        self._cache, self._horizon, self._options_end = {}, {}, {}
 
     def prompt_of(self, it):
         """What the model was given for this item (a subclass may return a conversation)."""
@@ -378,29 +410,53 @@ class Replayer:
                                                              text, self.bank[it["uid"]]["horizon"])
         return self._horizon[it["uid"]]
 
-    def span_positions(self, span: str, rows: list[dict], prompt_lens: list[int]):
+    def options_end(self, it) -> int:
+        """Index of the item's first token after its option lines (patching.options_end)."""
+        if it["uid"] not in self._options_end:
+            text = self.prompt_of(it)
+            if not isinstance(text, str):
+                raise ValueError("option-relative write spans need a plain prompt text, not a conversation")
+            self._options_end[it["uid"]] = patching.options_end(
+                self.M.tok, self.M.lcm.chat_text(text, self.thinking), text, self.bank[it["uid"]]["labels"])
+        return self._options_end[it["uid"]]
+
+    def span_tokens(self, span: str, it, prompt_len: int, seq_len: int) -> list[int]:
+        """Token indices of a horizon or option write span in one row of prompt_len prompt + reasoning tokens."""
+        n = reasoning_stop(span)
+        if span == "from_horizon_on" or n is not None:
+            end = seq_len if n is None else min(seq_len, prompt_len + n)
+            return list(range(self.horizon_site(it).token_indices[0], end))
+        if span == "after_options":
+            return list(range(self.options_end(it), prompt_len))
+        if span == "after_options_on":
+            return list(range(self.options_end(it), seq_len))
+        return patching.span_indices(span, self.horizon_site(it), prompt_len)
+
+    def span_positions(self, span: str, rows: list[dict], prompt_lens: list[int], seq_lens: list[int]):
         """The steering `positions` of one pass over `rows` (in batch order) for a write span."""
         if span == "all":
             return "all"
         if span == "prompt":
             return prompt_tokens(prompt_lens)
-        return patching.token_mask([patching.span_indices(span, self.horizon_site(it), n)
-                                    for it, n in zip(rows, prompt_lens)])
+        return patching.token_mask([self.span_tokens(span, it, n, m) for it, n, m in zip(rows, prompt_lens, seq_lens)])
 
     @torch.no_grad()
-    def source_states(self, items, decades: int, span: str, layer: int) -> list[torch.Tensor]:
+    def source_states(self, items, steps: int, span: str, layer: int, source: str = "scale") -> list[torch.Tensor]:
         """Per item, float32 [positions, d]: layer `layer`'s states (the steering hook's point) at the patch span's
-        tokens of the item's prompt with its horizon times 10^decades. Checked: as many positions as the target's."""
+        tokens of the item's prompt with its horizon `steps` steps away (patching.source_horizon: decades of the
+        number, or rungs of the unit). Checked: as many positions as the target's."""
         from steer.layers import capture
         seqs, where = [], []
         for it in items:
             text, horizon = self.prompt_of(it), self.bank[it["uid"]]["horizon"]
-            new = patching.scaled_horizon(horizon, decades)
+            new = patching.source_horizon(horizon, steps, source)
             src_text = patching.with_horizon(text, horizon, new)
             chat = self.M.lcm.chat_text(src_text, self.thinking)
             ids = self.M.tok(chat, add_special_tokens=False)["input_ids"]
             pos = patching.span_indices(span, patching.find_horizon(self.M.tok, chat, src_text, new), len(ids))
-            n_target = len(patching.span_indices(span, self.horizon_site(it), len(self.seqs(it)[0])))
+            # the prompt alone: a prompt that is not an item (delta_basis's fit prompts) has no label_index for seqs
+            n_target = len(patching.span_indices(span, self.horizon_site(it),
+                                                 len(self.M.prompt_ids(self.prompt_of(it), self.thinking))))
             if len(pos) != n_target:
                 raise ValueError(f"{it['uid']}: the source has {len(pos)} {span} tokens, the target {n_target}")
             seqs.append(ids), where.append(pos)
@@ -491,14 +547,28 @@ class Replayer:
             span = patching.PATCH_SPANS[span]
             edit.prepare(self, items, span, self.layer)        # source passes, before (outside) any hook
         pairs = [self.seqs(it) for it in items]
-        prompt_lens = [len(p) for p, _ in pairs]
+        prompt_lens, seq_lens = [len(p) for p, _ in pairs], [len(p) + len(a) for p, a in pairs]
 
         def steer(rows):
             batch = [items[i] for i in rows]
             return self.steering(self.M.model, edit, x, self.layer,
-                                 self.span_positions(span, batch, [prompt_lens[i] for i in rows]), rows=batch)
+                                 self.span_positions(span, batch, [prompt_lens[i] for i in rows],
+                                                     [seq_lens[i] for i in rows]), rows=batch)
 
         return self._readout(items, self._last_logits([p + a for p, a in pairs], steer))
+
+    @torch.no_grad()
+    def score_generated(self, items, reasoning: list[list[int]], edit, x, write_span: str):
+        """y and label mass as `run` (`unsteered` when edit is None), reading reasoning[i] (token ids up to the label)
+        in place of item i's baseline reasoning: a generated trace scored under the edit it was generated with."""
+        saved = self._cache, self.write_span
+        self._cache = {it["uid"]: (self.M.prompt_ids(self.prompt_of(it), self.thinking), ids)
+                       for it, ids in zip(items, reasoning)}
+        self.write_span = write_span
+        try:
+            return self.unsteered(items) if edit is None else self.run(items, edit, x)
+        finally:
+            self._cache, self.write_span = saved
 
     @torch.no_grad()
     def unsteered(self, items):
@@ -648,7 +718,10 @@ class EditFactory:
         from steer.methods import load
         self.LinearEdit, self.load = LinearEdit, load
         self.args = args
-        self.bank = {r["uid"]: r for r in read_jsonl(Path(args.bank) / "prompts.jsonl")}
+        # the bank the methods were fitted on: refits and the top-pc basis read its prompts (--fit-bank; by default the
+        # bank under test, which differs for a bank of no-horizon twins)
+        self.fit_bank = Path(getattr(args, "fit_bank", None) or args.bank)
+        self.bank = {r["uid"]: r for r in read_jsonl(self.fit_bank / "prompts.jsonl")}
         md = method_dirs(Path(args.methods), getattr(args, "site", None))
         # the bundle the nulls take their layer, site and strength unit from: CAA, or any bundle when the directory has
         # no CAA (the confirm stage runs the screen's winner alone; its strength comes from screen.py's calibration)
@@ -666,6 +739,19 @@ class EditFactory:
             U = U if U.shape[0] < U.shape[1] else U.T
             self.span = np.linalg.qr(U.T)[0].T             # orthonormal rows spanning the curve's subspace
         self._methods = {}
+        self._top_pc = None
+        self.delta = None             # delta_basis's arrays, set by stage_gencheck when an arm needs them
+        self.source = getattr(args, "patch_source", "scale")      # how a patch's source horizon is made
+
+    def top_pc_basis(self) -> np.ndarray:
+        """The top PCs of the site's activations at the reference layer, as many as the curve has."""
+        if self._top_pc is None:
+            if self.span is None:
+                raise ValueError("patch:top-pc takes its dimension from a curve-displace bundle, and there is none")
+            X = sd.load_activations(Path(self.args.activations), self.ref.layer, self.ref.site,
+                                    self.fit_bank / "prompts.jsonl")[0]
+            self._top_pc = patching.top_pc_basis(X, self.span.shape[0])
+        return self._top_pc
 
     def method(self, src):
         if src not in self._methods:
@@ -688,15 +774,29 @@ class EditFactory:
             return self.LinearEdit(v, self.typical_norm), self.positions
         if fam == "patch":
             if arm["basis"] == "text":
-                return patching.TextEdit(), "all"
-            basis = None if arm["basis"] == "full" else patching.method_basis(self.method(arm["src"]))
-            return patching.PatchEdit(basis), "all"
+                return patching.TextEdit(self.source), "all"
+            if arm["basis"] == "meandelta":
+                return patching.MeanDeltaEdit(self.delta["mean_up"], self.delta["mean_down"]), "all"
+            complement = arm["basis"].startswith("complement:")
+            if arm["basis"] == "full":
+                basis = None
+            elif arm["basis"] == "top-pc":
+                basis = self.top_pc_basis()
+            elif (m := DPC_RE.match(arm["basis"])):
+                k = int(m[2])
+                if k > len(self.delta["Vt"]):
+                    raise ValueError(f"dpc{k}: the delta basis keeps {len(self.delta['Vt'])} directions")
+                basis = self.delta["Vt"][:k]
+            else:
+                basis = patching.method_basis(self.method(arm["src"]))
+            return patching.PatchEdit(basis, source=self.source, complement=complement), "all"
         if fam.startswith("patch-null:"):
-            return patching.PatchEdit(patching.draw_basis(self.draws["covariance"], arm["k"], arm["row"])), "all"
+            basis = patching.draw_basis(self.draws["covariance"], arm["k"], arm["row"])
+            return patching.PatchEdit(basis, source=self.source), "all"
         if fam.startswith("shuffled:"):
             m = self.method(arm["src"])
             hz = shuffled_horizons(m.fit_uids(), self.bank, seed=1000 + arm["seed"])
-            r = m.refit(Path(self.args.activations), Path(self.args.bank), horizons=hz)
+            r = m.refit(Path(self.args.activations), self.fit_bank, horizons=hz)
             return r.edit, r.positions
         raise ValueError(fam)
 
@@ -928,17 +1028,155 @@ def stage_replay(args, M, settings, rep: Replayer, cal: dict, split: str = "veri
 
 
 def gen_span(M: Model, thinking: bool, text: str, horizon: str, span: str) -> list[int]:
-    """A horizon write span's token indices in a prompt's model input, for steer.hooks.at_prompt in generation."""
+    """A horizon span's token indices (patching.span_indices: a steering or a patch span) in a prompt's model input,
+    for steer.hooks.at_prompt in generation."""
     chat = M.lcm.chat_text(text, thinking)
     n = len(M.tok(chat, add_special_tokens=False)["input_ids"])
     return patching.span_indices(span, patching.find_horizon(M.tok, chat, text, horizon), n)
 
 
-def stage_gencheck(args, M, settings, cal: dict) -> None:
-    """Steered generation on a subset of verification pairs: none, and each of --gen-arms (a bundle's method at +-x or
-    +-shift, e.g. caa or curve-displace; isotropic[0] at +-x; patch:text, the prompt with its horizon 10x longer /
-    shorter and no hook). Write span "prompt" edits the prefill pass only; "horizon" / "from_horizon" the horizon's
-    prompt tokens (through the prompt's end)."""
+def gen_positions(M: Model, thinking: bool, texts: list[str], rows: list[dict], span: str):
+    """Generation's steering positions for the spans that start at the horizon's first token (from_horizon_on,
+    from_horizon_on:<N>) or after the option lines (after_options, after_options_on). The _on spans edit everything
+    from there on, the reasoning included (steer.hooks.from_prompt_index; a force-close continuation, whose prefill
+    holds the reasoning, is edited from there on too); from_horizon_on:<N> stops after the first N generated tokens
+    (a continuation too); after_options edits the prompt only."""
+    from steer.hooks import at_prompt, from_prompt_index
+    chats = [M.lcm.chat_text(t, thinking) for t in texts]
+    n = reasoning_stop(span)
+    if span == "from_horizon_on" or n is not None:
+        starts = [patching.find_horizon(M.tok, c, t, r["horizon"]).token_indices[0] for c, t, r in zip(chats, texts, rows)]
+    else:
+        starts = [patching.options_end(M.tok, c, t, r["labels"]) for c, t, r in zip(chats, texts, rows)]
+    if span in ON_SPANS:
+        return from_prompt_index(starts)
+    lens = [len(M.tok(c, add_special_tokens=False)["input_ids"]) for c in chats]
+    if n is not None:
+        return from_prompt_index(starts, stops=[length + n for length in lens])
+    return at_prompt([range(s, length) for s, length in zip(starts, lens)])
+
+
+def names_horizon(reasoning: str, horizon: str) -> bool:
+    """Whether the reasoning writes this horizon ("1 year" does not match "11 years" or "0.1 year")."""
+    return re.search(rf"(?<![\d.,]){re.escape(horizon)}", reasoning) is not None
+
+
+GEN_NULL_RE = re.compile(r"(isotropic|covariance|real_diff)\[(\d+)\]$")
+GEN_PATCH_NULL_RE = re.compile(r"patch-null:k(\d+)\[(\d+)\]$")
+GEN_SHUFFLED_RE = re.compile(r"shuffled:([\w-]+)\[(\d+)\]$")
+DPC_RE = re.compile(r"(complement:)?dpc(\d+)$")      # patch:dpc<k>, patch:complement:dpc<k> (delta_basis)
+
+
+def parse_gen_arm(entry: str, md: dict, cal: dict, default_span: str):
+    """(label, spec, kind, x, span) of one --gen-arms entry, or None if it names nothing known. An entry is
+    name[@span][=x]: @span overrides --write-span for this arm (a horizon steering arm and a from_horizon one in one
+    run), =x its strength (else the calibrated one; patches run at 1). name: a bundle's method (caa, curve-displace),
+    isotropic[i] / covariance[i] / real_diff[i], shuffled:<method>[i] (the replay's shuffled-label refit i),
+    patch:text, patch:full, patch:top-pc, patch:<method>, patch:complement:<method> (the full patch minus the
+    method's subspace), patch:dpc<k> / patch:complement:dpc<k> (the top k directions of the patch's own changes,
+    delta_basis), patch:meandelta (its mean change, added), or patch-null:k<k>[i]. spec is EditFactory.make's arm
+    dict; kind is "push", "target", "text" or "patch"."""
+    label, _, x_text = entry.partition("=")
+    name, _, span = label.partition("@")
+    span = span or default_span
+    if span not in WRITE_SPANS and reasoning_stop(span) is None:
+        raise ValueError(f"{entry}: unknown write span {span!r}")    # gen_edit would steer its default positions
+    if (m := GEN_NULL_RE.match(name)):
+        spec, kind, x = {"family": m[1], "row": int(m[2])}, "push", cal["x_push"]
+    elif name == "patch:text":
+        spec, kind, x = {"family": "patch", "basis": "text"}, "text", 1.0
+    elif name.startswith("patch:") and (name[6:] == "meandelta" or DPC_RE.match(name[6:])):
+        spec, kind, x = {"family": "patch", "basis": name[6:]}, "patch", 1.0
+    elif name.startswith("patch:") and (name[6:] in ("full", "top-pc") or name[6:] in md):
+        spec = {"family": "patch", "basis": name[6:], **({"src": str(md[name[6:]])} if name[6:] in md else {})}
+        kind, x = "patch", 1.0
+    elif name.startswith("patch:complement:") and name[17:] in md:
+        spec, kind, x = {"family": "patch", "basis": name[6:], "src": str(md[name[17:]])}, "patch", 1.0
+    elif (m := GEN_SHUFFLED_RE.match(name)) and m[1] in md:
+        spec = {"family": f"shuffled:{m[1]}", "src": str(md[m[1]]), "seed": int(m[2])}
+        kind = "target" if m[1].startswith("curve") else "push"
+        x = cal["x_shift"] if kind == "target" else cal["x_push"]
+    elif (m := GEN_PATCH_NULL_RE.match(name)):
+        spec, kind, x = {"family": f"patch-null:k{m[1]}", "k": int(m[1]), "row": int(m[2])}, "patch", 1.0
+    elif name in md:
+        spec = {"family": "method", "src": str(md[name])}
+        kind = "target" if name.startswith("curve") else "push"
+        x = cal["x_shift"] if kind == "target" else cal["x_push"]
+    else:
+        return None
+    return label, spec, kind, float(x_text) if x_text else x, span
+
+
+def force_close(M, texts: list[str], ids: list[list[int]], end_think: int | None, close: list[int],
+                thinking: bool, edit_block=lambda rows: nullcontext()) -> list[bool]:
+    """Greedy traces can loop until the token cap, and dropping them biases y. So, as exp20 (model_io._generate_rows)
+    does, every trace whose thinking never closed gets `close` appended and its answer generated greedily from there
+    (M.continue_greedy, inside edit_block(row indices): the generation's edit, for those rows only). Extends ids in
+    place; returns which rows were forced."""
+    todo = [i for i, g in enumerate(ids) if thinking and end_think is not None and end_think not in g]
+    if todo:
+        with edit_block(todo):
+            tails = M.continue_greedy([M.prompt_ids(texts[i], thinking) + ids[i] + close for i in todo],
+                                      FORCED_ANSWER_TOKENS)
+        for i, tail in zip(todo, tails):
+            ids[i] = ids[i] + close + tail
+    return [i in todo for i in range(len(ids))]
+
+
+DPC_KEEP = 64                     # directions delta_basis keeps (the rank sweep uses up to 16)
+
+
+def delta_basis(rep, uids: list[str], span: str, layer: int) -> dict:
+    """The patch's own changes on the given prompts: per prompt, at `span` (horizon_last: the unit token) and `layer`,
+    d+ = state with the unit one rung up - state as stated, and d- the same one rung down. Returns the top DPC_KEEP
+    right singular vectors of every d+ and d- row with all singular values (patching.delta_svd), the mean d+ and d-
+    per position (patching.MeanDeltaEdit), the span and layer, and the prompts used and skipped (a horizon with no
+    unit rung above or below it, "5 seconds" down or "2 centuries" up, has no source)."""
+    ups, downs, used, skipped = [], [], [], []
+    for uid in uids:
+        try:
+            target, up, down = [rep.source_states([{"uid": uid}], steps, span, layer, "unit")[0] for steps in (0, 1, -1)]
+        except ValueError as e:
+            skipped.append(f"{uid}: {e}")
+            continue
+        ups.append((up - target).cpu().numpy())
+        downs.append((down - target).cpu().numpy())
+        used.append(uid)
+    if not used:
+        raise ValueError(f"delta_basis: none of {len(uids)} prompts has a unit rung above and below it")
+    Vt, S = patching.delta_svd(np.concatenate(ups + downs), DPC_KEEP)
+    return {"Vt": Vt, "S": S, "mean_up": np.mean(ups, axis=0), "mean_down": np.mean(downs, axis=0), "span": span,
+            "layer": layer, "uids": used, "skipped": skipped}
+
+
+def delta_basis_file(args, rep, fac, span: str) -> dict:
+    """delta_basis at the methods' layer, read from --delta-basis (default <out>/delta_basis.npz), or else computed
+    on the reference bundle's fit prompts and saved there. Those prompts are held out from the verification items
+    (on T0 no prompt and no horizon in common), and a transfer bank reads T0's file through --delta-basis."""
+    path = Path(getattr(args, "delta_basis", None) or Path(args.out) / "delta_basis.npz")
+    if not path.exists():
+        with weights_in(rep.M.model, args.replay_dtype):
+            d = delta_basis(rep, [r["uid"] for r in fac.ref.fit_uids()], span, fac.ref.layer)
+        np.savez(path, **{name: np.asarray(v) for name, v in d.items()})
+        share = np.cumsum(d["S"] ** 2) / np.sum(d["S"] ** 2)
+        print(f"delta basis: {len(d['uids'])} prompts ({len(d['skipped'])} skipped); share of the change in the top "
+              + ", ".join(f"{k}: {share[k - 1]:.2f}" for k in (1, 2, 4, 8, 16) if k <= len(share)))
+    d = dict(np.load(path))
+    if (str(d["span"]), int(d["layer"])) != (span, fac.ref.layer):
+        raise ValueError(f"{path} is at ({d['span']}, L{d['layer']}), the arms at ({span}, L{fac.ref.layer})")
+    return d
+
+
+def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
+    """Generation on a subset of verification pairs: none (regenerated, the reference), and each of --gen-arms at +-x
+    (parse_gen_arm: a bundle's method, random directions, text rewrite, patches and their nulls). Write span "prompt"
+    edits the prefill pass only; "horizon" / "from_horizon" the horizon's prompt tokens (through the prompt's end);
+    patches take horizon / from_horizon and write the aligned tokens (patching.PATCH_SPANS), in the prefill only.
+
+    A trace whose thinking never closed is force-closed and answered (force_close; `forced` in its row). Each arm's
+    traces go to gencheck/traces/<arm>.s<sample>.jsonl. Every trace is then teacher-forced under the edit it was
+    generated with, and y = logit(far) - logit(near) at its answer slot is read (Replayer.score_generated), in
+    --replay-dtype weights."""
     from steer.hooks import at_prompt, steering
     out = Path(args.out) / "gencheck"
     out.mkdir(exist_ok=True)
@@ -947,68 +1185,144 @@ def stage_gencheck(args, M, settings, cal: dict) -> None:
     for it in items:
         pairs.setdefault(it["pair_id"], []).append(it)
     full = [p for p in sorted(pairs) if len(pairs[p]) == 2]
-    pick = [p for i, p in enumerate(full) if i % max(1, len(full) // args.gen_pairs) == 0][: args.gen_pairs]
+    # every step-th complete pair, starting at --gen-pair-offset: distinct offsets below step give disjoint sets
+    # (choose on one, confirm on another)
+    step = max(1, len(full) // args.gen_pairs)
+    pick = [p for i, p in enumerate(full) if i % step == args.gen_pair_offset % step][: args.gen_pairs]
     sub = [it for p in pick for it in pairs[p]]
     bank = {r["uid"]: r for r in read_jsonl(Path(args.bank) / "prompts.jsonl")}
     fac = EditFactory(args)
     md = method_dirs(Path(args.methods), args.site)
-    arms = [("none", None, 0.0)]
-    for nm in args.gen_arms:
-        if nm == "isotropic[0]":
-            spec = {"family": "isotropic", "row": 0}
-        elif nm == "patch:text":
-            arms += [("patch:text+", {"family": "text"}, 1.0), ("patch:text-", {"family": "text"}, -1.0)]
-            continue
-        elif nm in md:
-            spec = {"family": "method", "src": str(md[nm])}
-        else:
-            continue
-        x = cal["x_shift"] if nm.startswith("curve") else cal["x_push"]
-        arms += [(f"{nm}+", spec, x), (f"{nm}-", spec, -x)]
+    arms = [("none", None, "none", 0.0, args.write_span)]
+    for entry in args.gen_arms:
+        parsed = parse_gen_arm(entry, md, cal, args.write_span)
+        if parsed is not None:
+            label, spec, kind, x, span = parsed
+            arms += [(f"{label}+", spec, kind, x, span), (f"{label}-", spec, kind, -x, span)]
+    delta_spans = {patching.PATCH_SPANS.get(span, span) for _, spec, _, _, span in arms
+                   if spec is not None and (spec.get("basis") == "meandelta" or DPC_RE.match(spec.get("basis", "")))}
+    if len(delta_spans) > 1:
+        raise ValueError(f"the delta basis is read at one span, and these arms need {sorted(delta_spans)}")
+    if delta_spans:
+        fac.delta = delta_basis_file(args, rep, fac, delta_spans.pop())
     end_think = M.end_think_id()
-    decodings = gen_decodings(settings["decoding"], args.gen_samples)
-    if len(decodings) < args.gen_samples:
+    decodings = gen_decodings(settings["decoding"], args.gen_samples, args.gen_greedy)
+    if len(decodings) < args.gen_samples and not args.gen_greedy:
         print(f"gencheck: the baseline run is greedy, so one pass (not {args.gen_samples}): extra samples would be identical")
-    for name, spec, x in arms:
+    built = {}                                   # the last arm's edit: a patch's source states are kept for both signs
+
+    def edit_of(spec, span):
+        # keyed by span too: a patch's sources are read over its span, so patch:full@horizon cannot reuse patch:full's
+        key = json.dumps([spec, span], sort_keys=True)
+        if key not in built:
+            built.clear()
+            edit, positions = fac.make(spec)
+            if isinstance(edit, patching.PatchEdit):
+                if span not in patching.PATCH_SPANS:
+                    raise ValueError(f"a patch needs write span horizon or from_horizon, not {span!r}")
+                edit.prepare(rep, sub, patching.PATCH_SPANS[span], fac.ref.layer)
+            built[key] = (edit, positions)
+        return built[key]
+
+    def gen_edit(edit, spec, x, span, texts, batch):
+        """The steering block one generation batch runs in (nullcontext for no edit or a text rewrite). Positions are
+        prompt token indices, so a continuation pass (prompt + reasoning as its prefill) edits the same prompt states
+        as the first pass; span "prompt" is the whole prompt, not every prefill token, for that reason."""
+        if edit is None or isinstance(edit, patching.TextEdit):
+            return nullcontext()
+        positions = edit_of(spec, span)[1]
+        is_patch = isinstance(edit, patching.PatchEdit)
+        token_span = patching.PATCH_SPANS[span] if is_patch else span
+        if span == "prompt" and not is_patch:
+            positions = at_prompt([range(len(M.prompt_ids(t, settings["thinking"]))) for t in texts])
+        elif token_span in ("horizon", "from_horizon", "horizon_last", "from_horizon_last"):
+            positions = at_prompt([gen_span(M, settings["thinking"], t, bank[it["uid"]]["horizon"], token_span)
+                                   for t, it in zip(texts, batch)])
+        elif token_span in ("from_horizon_on", "after_options", "after_options_on") or reasoning_stop(token_span) is not None:
+            positions = gen_positions(M, settings["thinking"], texts, [bank[it["uid"]] for it in batch], token_span)
+        return steering(M.model, edit, x, fac.ref.layer, positions=positions, rows=[{"uid": it["uid"]} for it in batch])
+
+    # model_io.CLOSE_TEXT "\n</think>\n\n", with this model's end-of-thinking token
+    close = (M.tok.encode("\n", add_special_tokens=False) + [end_think] + M.tok.encode("\n\n", add_special_tokens=False)
+             if end_think is not None else [])
+    traces = out / "traces"
+    traces.mkdir(exist_ok=True)
+
+    scoring_built = {}                           # the same patch, its sources read under the scoring weights
+
+    def scoring_edit(spec, span, edit):
+        """The edit a trace is scored with, called inside weights_in(--replay-dtype). A patch gets its sources re-read
+        under those weights: bf16 sources in an fp32 readout add ~0.3 logit of noise per item, the size of the
+        curve-vs-null gap. Any other edit is used as generated."""
+        if not isinstance(edit, patching.PatchEdit):
+            return edit
+        key = json.dumps([spec, span], sort_keys=True)
+        if key not in scoring_built:
+            scoring_built.clear()
+            scoring_built[key] = edit.fresh()
+            scoring_built[key].prepare(rep, sub, patching.PATCH_SPANS[span], fac.ref.layer)
+        return scoring_built[key]
+
+    for name, spec, kind, x, span in arms:
         path = out / f"{name}.jsonl"
         if path.exists():
             continue
         rows = []
         t0 = time.time()
+        edit = edit_of(spec, span)[0] if spec is not None else None
         for k, dec in enumerate(decodings):
+            generated, forced, capped, prompts, reasoning, sample_rows = [], [], [], [], [], []
             for s in range(0, len(sub), args.gen_batch):
                 batch = sub[s: s + args.gen_batch]
                 texts = [bank[it["uid"]]["text"] for it in batch]
-                if spec is not None and spec["family"] == "text":
-                    texts = [patching.TextEdit().prompt_text(t, bank[it["uid"]]["horizon"], x) for t, it in zip(texts, batch)]
-                if spec is None or spec["family"] == "text":
-                    reps = M.lcm.generate(texts, thinking=settings["thinking"], max_new_tokens=settings["max_new_tokens"],
-                                          decoding=dec)
-                else:
-                    edit, positions = fac.make(spec)
-                    if args.write_span == "prompt":
-                        positions = "prompt"
-                    elif args.write_span in ("horizon", "from_horizon"):
-                        positions = at_prompt([gen_span(M, settings["thinking"], t, bank[it["uid"]]["horizon"],
-                                                        args.write_span) for t, it in zip(texts, batch)])
-                    with steering(M.model, edit, x, fac.ref.layer, positions=positions):
-                        reps = M.lcm.generate(texts, thinking=settings["thinking"],
-                                              max_new_tokens=settings["max_new_tokens"], decoding=dec)
-                for it, r in zip(batch, reps):
-                    ids = list(getattr(r, "generated_ids", []) or [])
-                    idx, what = locate_label(M.tok, ids, end_think, settings["thinking"]) if ids else (None, "no ids")
-                    b = bank[it["uid"]]
-                    chars = [lab[0].lower() for lab in b["labels"]]
-                    far_char = chars[1] if b["near_first"] else chars[0]
-                    rows.append({"uid": it["uid"], "arm": name, "x": x, "sample": k, "seed": dec.seed,
-                                 "parsed": idx is not None,
-                                 "chose_far": (what == far_char) if idx is not None else None,
-                                 "reason": None if idx is not None else what,
-                                 "n_generated": len(ids), "hit_cap": len(ids) >= settings["max_new_tokens"]})
+                gen_args = dict(thinking=settings["thinking"], max_new_tokens=settings["max_new_tokens"], decoding=dec)
+                if isinstance(edit, patching.TextEdit):
+                    texts = [edit.prompt_text(t, bank[it["uid"]]["horizon"], x) for t, it in zip(texts, batch)]
+                with gen_edit(edit, spec, x, span, texts, batch):
+                    reps = M.lcm.generate(texts, **gen_args)
+                ids = [list(getattr(r, "generated_ids", []) or []) for r in reps]
+                capped += [len(g) >= settings["max_new_tokens"] for g in ids]
+                forced += force_close(M, texts, ids, end_think, close, settings["thinking"],
+                                      lambda rows: gen_edit(edit, spec, x, span, [texts[i] for i in rows],
+                                                            [batch[i] for i in rows]))
+                generated += ids
+                prompts += texts
+            write_jsonl_atomic(traces / f"{name}.s{k}.jsonl",
+                               [{"uid": it["uid"], "sample": k, "forced": f, "prompt": t, "ids": g,
+                                 "text": M.tok.decode(g, skip_special_tokens=False)}
+                                for it, f, t, g in zip(sub, forced, prompts, generated)])
+            for it, ids, was_forced, was_capped in zip(sub, generated, forced, capped):
+                idx, what = locate_label(M.tok, ids, end_think, settings["thinking"]) if ids else (None, "no ids")
+                b = bank[it["uid"]]
+                chars = [lab[0].lower() for lab in b["labels"]]
+                far_char = chars[1] if b["near_first"] else chars[0]
+                think = M.tok.decode(ids[: ids.index(end_think)] if end_think in ids else ids)
+                # only a patch has a source; the noop has none, so an off-ladder horizon (open) can still run it
+                source = patching.source_horizon(b["horizon"], 1 if x > 0 else -1, fac.source) \
+                    if b["horizon"] and x != 0 else None
+                reasoning.append(None if idx is None else ids[:idx])
+                sample_rows.append({"uid": it["uid"], "arm": name, "family": spec["family"] if spec else "none", "kind": kind,
+                             "k": edit.k if isinstance(edit, patching.PatchEdit) else None,
+                             "x": x, "span": span, "sample": k, "seed": dec.seed, "parsed": idx is not None,
+                             "label": what if idx is not None else None,
+                             "chose_far": (what == far_char) if idx is not None else None,
+                             "reason": None if idx is not None else what,
+                             "n_generated": len(ids), "hit_cap": was_capped, "forced": was_forced,
+                             "names_original": names_horizon(think, b["horizon"]) if b["horizon"] else None,
+                             "names_source": names_horizon(think, source) if x != 0 and source else None, "y": None})
+            scored = [i for i, r in enumerate(reasoning) if r is not None]
+            if scored:
+                with weights_in(M.model, args.replay_dtype):
+                    y, _ = rep.score_generated([sub[i] for i in scored], [reasoning[i] for i in scored],
+                                               scoring_edit(spec, span, edit), x, span)
+                for i, v in zip(scored, y):
+                    sample_rows[i]["y"] = float(v)
+            rows += sample_rows
         write_jsonl_atomic(path, rows)
         ok = [r for r in rows if r["parsed"]]
-        print(f"gencheck {name}: {len(ok)}/{len(rows)} parsed, P(far) "
-              f"{np.mean([r['chose_far'] for r in ok]) if ok else float('nan'):.2f}, {(time.time() - t0) / 60:.1f} min")
+        print(f"gencheck {name}: {len(ok)}/{len(rows)} parsed ({sum(r['forced'] for r in rows)} force-closed), P(far) "
+              f"{np.mean([r['chose_far'] for r in ok]) if ok else float('nan'):.2f}, mean y "
+              f"{np.mean([r['y'] for r in ok]) if ok else float('nan'):+.2f}, {(time.time() - t0) / 60:.1f} min")
 
 
 def main(argv=None):
@@ -1031,6 +1345,11 @@ def main(argv=None):
     p.add_argument("--calib-fold", type=int, default=0)
     p.add_argument("--n0-check", type=int, default=8)
     p.add_argument("--gen-pairs", type=int, default=16), p.add_argument("--gen-batch", type=int, default=8)
+    p.add_argument("--gen-pair-offset", type=int, default=0, help="which residue of the pair stride to take (0: as before)")
+    p.add_argument("--fit-bank", help="the bank the methods were fitted on, for shuffled-label refits (default: --bank)")
+    p.add_argument("--keep-no-horizon", action="store_true",
+                   help="items: keep no_horizon prompts (a bank of no-horizon twins, prompt_bank/tools/"
+                        "make_nohorizon_twins.py); they have no switch point and take no horizon write span")
     p.add_argument("--replay-batch", type=int, default=16, help="prompts per teacher-forced replay pass")
     p.add_argument("--replay-dtype", default="float32", choices=["float32", "bfloat16"],
                    help="weights during calibrate and replay (weights_in); float32 takes 4 bytes per parameter "
@@ -1041,15 +1360,25 @@ def main(argv=None):
                    help="also replay the patching arms (patching.py; write span horizon or from_horizon): text "
                         "rewrite, full patch, a subspace patch per bundle, and --patch-k null bases per dimension")
     p.add_argument("--patch-k", type=int, default=9, help="null bases per subspace dimension (covariance draws)")
+    p.add_argument("--patch-source", default="scale", choices=sorted(patching.SOURCES),
+                   help="the text and patch arms' source horizon: the number times 10^±1 (scale), or the unit one rung "
+                        "up or down (unit: '7 years' -> '7 decades' / '7 months', so every phrase token lines up)")
     p.add_argument("--arms", nargs="+", help="replay only these arms, families or methods (e.g. caa curve-snap "
                                              "covariance); default every arm")
     p.add_argument("--gen-arms", nargs="+", default=["caa", "isotropic[0]", "curve-displace"],
-                   help="steered arms of the generation check, each at +-x, beside the unsteered one")
+                   help="arms of the generation check, each at +-x, beside the unsteered one (parse_gen_arm): "
+                        "caa, curve-displace, covariance[0], caa@horizon=1.6 (own span and strength), patch:text, "
+                        "patch:full, patch:top-pc, patch:curve-displace, patch-null:k8[0]")
+    p.add_argument("--delta-basis", help="the patch:dpc<k> / patch:meandelta basis file (delta_basis_file; default "
+                                         "<out>/delta_basis.npz, computed there if missing)")
     p.add_argument("--site", help="use only bundles fitted at this site (label, prelabel, ...); required when the "
                                   "methods directory holds a method at several sites")
     p.add_argument("--n6-methods", nargs="+", default=["caa", "curve-displace"],
                    help="methods that get a damage-matched null family (N6)")
     p.add_argument("--n6-k", type=int, default=sd.K_GEN, help="draws per N6 family (rows [:k] of the isotropic draws)")
+    p.add_argument("--gen-greedy", action="store_true",
+                   help="generation check decodes greedily whatever the baseline run did (one pass per arm), so arms "
+                        "differ only by their edit")
     p.add_argument("--gen-samples", type=int, default=1,
                    help="generation check on a sampled baseline: passes per arm, seeds seed..seed+n-1 (greedy: 1)")
     p.add_argument("--write-span", choices=WRITE_SPANS, default="all",
@@ -1078,7 +1407,7 @@ def main(argv=None):
         if "replay" in args.stages:
             stage_replay(args, M, settings, rep, cal, keep_arm=partial(arm_selected, wanted=args.arms))
     if "gencheck" in args.stages:
-        stage_gencheck(args, M, settings, cal)
+        stage_gencheck(args, M, settings, cal, rep)
 
 
 if __name__ == "__main__":

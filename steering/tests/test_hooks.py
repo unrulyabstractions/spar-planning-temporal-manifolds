@@ -10,7 +10,7 @@ import torch
 
 from steer.directions import random_directions
 from steer.edits import ROLE_GENERATED, ROLE_PAD, ROLE_PROMPT, LinearEdit
-from steer.hooks import at_generated, at_prompt, replay_logits, steering
+from steer.hooks import at_generated, at_prompt, from_prompt_index, replay_logits, steering
 from test_layers import tiny_qwen3
 
 LAYER = 2
@@ -161,6 +161,57 @@ def test_at_prompt_edits_chosen_prompt_tokens_per_row(tiny):
     # An index beyond the row's prompt is refused, not wrapped into another token.
     with pytest.raises(ValueError), steering(model, LinearEdit(unit(32), 3.0), 2.0, LAYER, at_prompt([[5], []])):
         generate(model, ids, mask)                                              # row 0 has 5 prompt tokens: 0..4
+
+
+def test_from_prompt_index_edits_the_rest_of_the_prompt_and_every_generated_token(tiny):
+    # Row 0 is left-padded by 3: from its prompt token 2 on is positions 5..7; row 1 from token 6 on is 6..7. Every
+    # decode pass is edited in both rows.
+    model, ids, mask = tiny
+    seq, scores = generate(model, ids, mask)
+    record = []
+    with steering(model, LinearEdit(unit(32), 3.0), 2.0, LAYER, from_prompt_index([2, 6]), record=record):
+        seq_e, scores_e = generate(model, ids, mask)
+    prefill, decode = record[0]["ctx"].mask, [r["ctx"].mask for r in record[1:]]
+    print(f"from_prompt_index([2, 6]): prefill mask {prefill.int().tolist()}; decode masks all set: "
+          f"{all(bool(m.all()) for m in decode)}")
+    assert prefill.int().tolist() == [[0, 0, 0, 0, 0, 1, 1, 1], [0, 0, 0, 0, 0, 0, 1, 1]]
+    assert len(decode) == NEW - 1 and all(bool(m.all()) for m in decode)
+    assert (scores_e - scores).abs().amax() > 1e-2
+    # A start beyond the row's prompt is refused.
+    with pytest.raises(ValueError), steering(model, LinearEdit(unit(32), 3.0), 2.0, LAYER, from_prompt_index([5, 0])):
+        generate(model, ids, mask)                                              # row 0 has 5 prompt tokens: 0..4
+
+
+def test_from_prompt_index_with_stops_edits_only_the_first_generated_tokens(tiny):
+    # stops = prompt length + 1: the rest of the prompt and the first generated token (position 8 in both rows: row 0
+    # is padded by 3 and has 5 prompt tokens, row 1 has 8), and no later decode pass; a continuation run is cut there too.
+    model, ids, mask = tiny
+    record = []
+    with steering(model, LinearEdit(unit(32), 3.0), 2.0, LAYER, from_prompt_index([2, 6], stops=[6, 9]), record=record):
+        generate(model, ids, mask)
+    prefill, decode = record[0]["ctx"].mask, [r["ctx"].mask for r in record[1:]]
+    assert prefill.int().tolist() == [[0, 0, 0, 0, 0, 1, 1, 1], [0, 0, 0, 0, 0, 0, 1, 1]]
+    assert decode[0].all() and not any(bool(m.any()) for m in decode[1:])
+    record = []
+    with torch.no_grad(), steering(model, LinearEdit(unit(32), 3.0), 2.0, LAYER,
+                                   from_prompt_index([1, 3], stops=[3, 5]), record=record):
+        model.generate(input_ids=ids, attention_mask=mask, max_new_tokens=2, min_new_tokens=2, do_sample=False,
+                       pad_token_id=0)
+    assert record[0]["ctx"].mask.int().tolist() == [[0, 0, 0, 0, 1, 1, 0, 0], [0, 0, 0, 1, 1, 0, 0, 0]]
+    with pytest.raises(ValueError):
+        from_prompt_index([1, 3], stops=[3])
+
+
+def test_from_prompt_index_edits_a_continuation_prefill_from_the_start_on(tiny):
+    # A force-closed trace is answered by a new run whose prompt is prompt + reasoning: from the start index on, the
+    # whole of it is edited, so the reasoning's states are steered there as they were while generated.
+    model, ids, mask = tiny
+    record = []
+    with torch.no_grad(), steering(model, LinearEdit(unit(32), 3.0), 2.0, LAYER, from_prompt_index([1, 3]),
+                                   record=record):
+        model.generate(input_ids=ids, attention_mask=mask, max_new_tokens=2, min_new_tokens=2, do_sample=False,
+                       pad_token_id=0)
+    assert record[0]["ctx"].mask.int().tolist() == [[0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 1, 1, 1, 1]]
 
 
 def test_roles_without_padding(tiny):

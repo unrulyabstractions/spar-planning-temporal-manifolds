@@ -116,6 +116,43 @@ def at_prompt(indices) -> Callable[[EditContext], torch.Tensor]:
     return mask
 
 
+def from_prompt_index(starts, stops=None) -> Callable[[EditContext], torch.Tensor]:
+    """A `positions` callable that edits row i from its prompt token starts[i] on: the rest of the prompt in the
+    prefill and every generated token after it (e.g. from the horizon on, through the reasoning), counted without
+    padding like at_prompt. With stops, only token indices starts[i] <= k < stops[i] are edited (e.g. the prompt from
+    the horizon and the first N generated tokens: stops[i] = prompt length + N).
+
+    Unlike at_prompt, later passes are edited too. A continuation run (a new generate() whose prompt is the prompt
+    plus the reasoning so far, as in force-closing a trace) is a new pass from position 0: its prompt-role tokens from
+    starts[i] on include the reasoning, and they are edited as the generated tokens were.
+    """
+    starts = [int(s) for s in starts]
+    if stops is not None and len(stops) != len(starts):
+        raise ValueError(f"from_prompt_index: {len(stops)} stops for {len(starts)} starts")
+    state: dict = {}
+
+    def mask(ctx: EditContext) -> torch.Tensor:
+        if len(starts) != ctx.role.shape[0]:
+            raise ValueError(f"from_prompt_index: {len(starts)} starts for a batch of {ctx.role.shape[0]}")
+        if int(ctx.position[0, 0]) == 0:                           # first pass of a run: (re)read the padding
+            n_prompt = (ctx.role == ROLE_PROMPT).sum(1).tolist()
+            for i, s in enumerate(starts):
+                if not 0 <= s < n_prompt[i]:
+                    raise ValueError(f"from_prompt_index: row {i} starts at {s} but has {n_prompt[i]} prompt tokens")
+            pads = (ctx.role == ROLE_PAD).sum(1)
+            state["first"] = (pads + torch.tensor(starts, device=ctx.role.device))[:, None]
+            if stops is not None:
+                state["stop"] = (pads + torch.tensor([int(s) for s in stops], device=ctx.role.device))[:, None]
+        if "first" not in state:
+            raise RuntimeError("from_prompt_index: no pass starting at position 0 seen, so the padding is unknown")
+        edit = ctx.position >= state["first"].to(ctx.position.device)
+        if stops is not None:
+            edit &= ctx.position < state["stop"].to(ctx.position.device)
+        return edit
+
+    return mask
+
+
 class _PassState:
     """What the pre-hook learned about the current forward pass."""
 
