@@ -121,10 +121,10 @@ class Run:
                 by_pair.setdefault(self.bank[r["uid"]]["pair_id"], []).append(r["y"] - noop[r["uid"]]["y"])
         dy, ci = boot(by_pair, mean_of) if by_pair else (None, None)
         traces = [self.trace(label, r["uid"]) for r in rows]
-        with_value = [t for t in traces if t["adopted_years"]]
+        with_value = [t for t in traces if t["error_decades"] is not None]
         acc = []
         for r in rows:
-            b = r.get("target")
+            b = r.get("target") or (self.bank[r["uid"]]["horizon"] if label == "none" else None)   # noop: as stated
             want = rational(self.bank[r["uid"]], patching.horizon_years(b)) if b else None
             if want and r["chose_far"] is not None:
                 acc.append((r["chose_far"] and want == "far") or (not r["chose_far"] and want == "near"))
@@ -132,7 +132,7 @@ class Run:
                 "forced": float(np.mean([r["forced"] for r in rows])),
                 "dy_natural": dy, "dy_ci": ci, "n_natural": len(nat),
                 "names_target": float(np.mean([bool(t["names_target"]) for t in traces])),
-                "adopts_target": float(np.mean([bool(t["adopted_years"]) and t["error_decades"] <= th.TOL_DECADES
+                "adopts_target": float(np.mean([t["error_decades"] is not None and t["error_decades"] <= th.TOL_DECADES
                                                 for t in traces])),
                 "adopts_stated": float(np.mean([bool(t["adopted_years"]) and th.same_value(
                     t["adopted_years"], patching.horizon_years(self.bank[r["uid"]]["horizon"]))
