@@ -342,6 +342,8 @@ The scripts never read or print a key.
 activations/<run>/extract.json         settings, model, software, bank and run identity, counts, array SHA-256s
 activations/<run>/index.jsonl          one row per extracted prompt (steer/activations.py lists the fields)
 activations/<run>/skipped.jsonl        prompts not extracted, with the reason (no answer, format failure, ...)
+activations/<run>/horizon_failures.jsonl  prompts whose stated horizon wasn't located in their tokens (uid, horizon,
+                                      reason): extracted, with NaN horizon_last / horizon_mean rows
 activations/<run>/L38_label.npy        float32 [n, d]; also L38_prelabel.npy, L38_prompt_end.npy, L38_think_end.npy
 activations/<run>/prelabel_top_logits.npz   token_ids int32 [n, k], logits float32 [n, k], largest first
 fits/<run>/search.jsonl               append-only: one line per fit.py run on these activations (written, refused,

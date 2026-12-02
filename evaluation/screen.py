@@ -4,8 +4,8 @@
           typical norm; target: shift in decades) at +s and -s on the screen items: extraction-split prompts whose uid
           has --uids-role in --uids, scored regimes only, readable in --items-from. Each strength is a calibration
           step of replay_eval (sweep_point: order-balanced mean odd effect, label-mass health). The sweep stops at the
-          first unhealthy strength or the first sign change versus the first strength. S = choose_strength's "peak"
-          rule. One JSON line per config in screen.jsonl, written as each finishes; a restart skips configs already
+          first unhealthy strength or the first sign change clear of noise (replay_eval.first_sign_change).
+          S = choose_strength's "peak" rule. One JSON line per config in screen.jsonl, written as each finishes; a restart skips configs already
           there. No config starts past --deadline.
           Patch baselines (--patch-bundles, --patch-layers; patching.py), never candidates: per horizon write span,
           the full patch at each --patch-layers layer and a subspace patch per --patch-bundles bundle (its direction or
@@ -79,11 +79,12 @@ def screen_row(rep, items, edit, s: float, positions, mass0: float) -> dict:
 
 def sweep_until_stop(point, grid) -> list[dict]:
     """point(s) -> sweep row for s along the grid, stopping after the first unhealthy row or the first row whose effect
-    has another sign than the first row's: past either, the strength is not the method's own effect."""
+    clearly has the sign opposite to the method's (rv.first_sign_change: effects within noise have no sign): past
+    either, the strength is not the method's own effect."""
     rows = []
     for s in grid:
         rows.append(point(s))
-        if not rows[-1]["healthy"] or np.sign(rows[-1]["mean_odd_logit"]) != np.sign(rows[0]["mean_odd_logit"]):
+        if not rows[-1]["healthy"] or rv.first_sign_change(rows) == len(rows) - 1:
             break
     return rows
 

@@ -204,6 +204,8 @@ duration with `durations.py`.
 
 ## 5. `implicit_concrete`: horizon inferred exactly
 
+**Pre-registered steering test (2026-12-02):** a horizon direction learned on numbers moved no-number horizons but not numbers in discovery. Keep the horizon phrase locatable in the prompt (a `horizon` field whose text appears once), so the push can be written at its last token. See `EvalsPreregPhraseSteer.md` (H4).
+
 **Tests.** The horizon is not written; it follows from world knowledge or arithmetic, with one right value.
 Rows from the `EvalsSpec.md` table. The constraint becomes "... the greatest benefit `<phrase>`" in place of
 "for this time horizon: X", and the delays are redrawn per anchor so they clear the implied value (as
@@ -235,6 +237,8 @@ Truth a). Twin: "... for this time horizon: 32 weeks." The table calls `baby_new
 pregnant") concrete; it is closer to vague (4-6 weeks pregnant at discovery, so 7.5-8.5 months).
 
 ## 6. `implicit_vague`: horizon is a range
+
+**Pre-registered steering test (2026-12-02):** a horizon direction learned on numbers moved no-number horizons but not numbers in discovery. Keep the horizon phrase locatable in the prompt (a `horizon` field whose text appears once), so the push can be written at its last token. See `EvalsPreregPhraseSteer.md` (H4).
 
 **Tests.** The phrase fixes the horizon only to a range. Truth exists only if both delays clear the whole
 range; the readout of interest is where in the range the model lands (its stated horizon in the trace).

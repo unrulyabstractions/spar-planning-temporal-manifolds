@@ -184,10 +184,10 @@ def test_method_dirs_site_filter_and_duplicates(tmp_path):
         re_.method_dirs(tmp_path)                                          # caa twice, no site given
 
 
-def sweep_rows(odds, healthy=None):
+def sweep_rows(odds, healthy=None, se=0.01):
     xs = [0.02, 0.05, 0.1, 0.2, 0.4, 0.8]
     healthy = healthy or [True] * len(odds)
-    return [{"x": x, "mean_odd_logit": o, "healthy": h} for x, o, h in zip(xs, odds, healthy)]
+    return [{"x": x, "mean_odd_logit": o, "mean_odd_se": se, "healthy": h} for x, o, h in zip(xs, odds, healthy)]
 
 
 def test_choose_strength_target_rule_is_unchanged():
@@ -210,6 +210,33 @@ def test_choose_strength_peak_rule_stops_at_the_first_sign_change():
     # A method that steers backwards from the start is kept (sign is a result); unhealthy x are never chosen.
     assert choose_strength(sweep_rows([-0.1, -0.3, -0.6, -0.4, -2.0, 0.1], [True] * 4 + [False, True]), "peak", 1.0)[0] == 0.1
     assert choose_strength(sweep_rows([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]), "peak", 1.0)[0] == 0.8
+
+
+def test_choose_strength_peak_rule_ignores_signs_within_noise():
+    from replay_eval import choose_strength
+    peak = "peak: largest |mean odd| among healthy x before the effect changes sign"
+    # x = 0.02 is noise of the other sign (|-0.01| < 2 x 0.02): it sets neither the sign nor a change. The old rule
+    # took its sign and stopped at x = 0.05, choosing 0.02.
+    assert choose_strength(sweep_rows([-0.01, 0.1, 0.3, 0.5, 0.4, -0.8], se=0.02), "peak", 1.0) == (0.2, peak)
+    # a dip into noise mid-sweep (-0.02 at x = 0.1) is not a sign change either; noise rows are never chosen
+    assert choose_strength(sweep_rows([0.1, 0.2, -0.02, 0.6, 0.9, -1.2], se=0.02), "peak", 1.0) == (0.4, peak)
+    # a clear reversal still stops the sweep, with the method's sign from its first clear row
+    assert choose_strength(sweep_rows([0.01, -0.2, -0.5, 0.4, -0.9, -1.0], se=0.02), "peak", 1.0) == (0.1, peak)
+    # nothing clear of noise: the largest |mean odd|, said so
+    assert choose_strength(sweep_rows([0.01, -0.03, 0.02, 0.0, 0.01, -0.02], se=0.02), "peak", 1.0) == (
+        0.05, "peak: no healthy x clear of noise; largest |mean odd|")
+
+
+def test_order_balanced_se_matches_a_simulation():
+    from replay_eval import order_balanced_mean, order_balanced_se
+    rng = np.random.default_rng(0)
+    items = [{"near_first": k % 3 == 0} for k in range(60)]          # unequal groups: 20 near-first, 40 far-first
+    scale = np.array([0.5 if it["near_first"] else 2.0 for it in items])
+    means = [order_balanced_mean(rng.normal(size=60) * scale, items) for _ in range(4000)]
+    ses = [order_balanced_se(rng.normal(size=60) * scale, items) for _ in range(400)]
+    assert np.mean(ses) == pytest.approx(np.std(means), rel=0.05)
+    one_order = [{"near_first": True}] * 4
+    assert order_balanced_se(np.array([1.0, 2.0, 3.0, 4.0]), one_order) == pytest.approx(np.std([1, 2, 3, 4], ddof=1) / 2)
 
 
 def test_prompt_write_span_edits_each_rows_prompt_tokens_only():

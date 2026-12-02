@@ -717,16 +717,48 @@ def order_balanced_mean(o: np.ndarray, items) -> float:
     return float((o[nf].mean() + o[~nf].mean()) / 2) if nf.any() and (~nf).any() else float(o.mean())
 
 
+def order_balanced_se(o: np.ndarray, items) -> float:
+    """Standard error of order_balanced_mean(o, items): items differ from each other, so the means are independent."""
+    nf = np.array([it["near_first"] for it in items])
+    if nf.any() and (~nf).any():
+        return float(np.sqrt(o[nf].var(ddof=1) / nf.sum() + o[~nf].var(ddof=1) / (~nf).sum()) / 2)
+    return float(o.std(ddof=1) / np.sqrt(len(o)))
+
+
 def sweep_point(rep: Replayer, items, edit, x: float, positions, mass0: float, min_mass_ratio: float):
     """One strength of a calibration sweep: (row, per-item odd parts). The row holds the order-balanced mean odd effect
-    of ±x and the label-mass health (label_mass_health)."""
+    of ±x with its standard error, and the label-mass health (label_mass_health)."""
     yp, mp = rep.run(items, edit, x, positions)
     ym, mm = rep.run(items, edit, -x, positions)
     o = (yp - ym) / 2
     mass, ok = label_mass_health(float(mp.mean()), float(mm.mean()), mass0, min_mass_ratio)
-    row = {"x": x, "mean_odd_logit": order_balanced_mean(o, items), "even_label_mass": mass, "healthy": ok,
+    row = {"x": x, "mean_odd_logit": order_balanced_mean(o, items), "mean_odd_se": order_balanced_se(o, items),
+           "even_label_mass": mass, "healthy": ok,
            "label_mass_plus": float(mp.mean()), "label_mass_minus": float(mm.mean())}
     return row, o
+
+
+SIGN_Z = 2.0    # a sweep row's effect has a sign only when |mean odd| >= SIGN_Z standard errors
+
+
+def effect_sign(row: dict) -> int:
+    """+1 or -1, the sign of the row's mean odd effect, or 0 when the effect is within SIGN_Z standard errors of 0.
+    At the grid's smallest x the effect is mostly noise (bf16 rounding alone is ~0.3 logit per item), and its sign
+    must not decide which way the method steers."""
+    if abs(row["mean_odd_logit"]) < SIGN_Z * row["mean_odd_se"]:
+        return 0
+    return int(np.sign(row["mean_odd_logit"]))
+
+
+def reference_sign(rows: list[dict]) -> int:
+    """The method's direction along a sweep: the sign of the first row whose effect is clear of noise (0 if none)."""
+    return next((s for s in map(effect_sign, rows) if s != 0), 0)
+
+
+def first_sign_change(rows: list[dict]) -> int | None:
+    """Index of the first row whose effect clearly has the sign opposite to reference_sign, or None."""
+    reference = reference_sign(rows)
+    return next((k for k, row in enumerate(rows) if reference != 0 and effect_sign(row) == -reference), None)
 
 
 def choose_strength(sweep: list[dict], rule_name: str, target_logit: float) -> tuple[float, str]:
@@ -735,21 +767,24 @@ def choose_strength(sweep: list[dict], rule_name: str, target_logit: float) -> t
     Size, not sign, picks the strength: the sign is a result (a method may steer backwards), reported by analyze.py.
     Never beyond the health bound.
     - "target": the smallest healthy x whose |mean odd| reaches the target; if none does, the largest healthy x.
-    - "peak": the largest |mean odd| among the healthy x up to the first sign change of the effect. The effect need not
-      grow with x: on Qwen3-8B (2026-11-25) CAA rose to +0.65 at x = 0.2 and reversed to -1.16 at 0.8, and "target"
-      took 0.8 because |-1.16| reaches 1 logit. A sign change along the sweep means the edit has gone past what it
-      does at small x, so strengths beyond it are not the method's effect."""
+    - "peak": the largest |mean odd| with the method's sign (reference_sign: the first healthy x whose effect is clear
+      of noise) among the healthy x before the first sign change (first_sign_change: a later x clearly of the other
+      sign). The effect need not grow with x: on Qwen3-8B (2026-11-25) CAA rose to +0.65 at x = 0.2 and reversed to
+      -1.16 at 0.8, and "target" took 0.8 because |-1.16| reaches 1 logit. A sign change along the sweep means the
+      edit has gone past what it does at small x, so strengths beyond it are not the method's effect. Effects within
+      noise have no sign: they neither set the method's sign nor count as a change. If no healthy x is clear of
+      noise, the largest |mean odd| among them."""
     healthy = [row for row in sweep if row["healthy"]]
     if not healthy:
         return sweep[0]["x"], "no healthy x: smallest x"
     if rule_name == "peak":
-        first_sign = np.sign(healthy[0]["mean_odd_logit"])
-        before_flip = []
-        for row in healthy:
-            if np.sign(row["mean_odd_logit"]) != first_sign:
-                break
-            before_flip.append(row)
-        best = max(before_flip, key=lambda row: abs(row["mean_odd_logit"]))
+        reference = reference_sign(healthy)
+        if reference == 0:
+            best = max(healthy, key=lambda row: abs(row["mean_odd_logit"]))
+            return best["x"], "peak: no healthy x clear of noise; largest |mean odd|"
+        before_flip = healthy[:first_sign_change(healthy)]
+        same_sign = [row for row in before_flip if np.sign(row["mean_odd_logit"]) == reference]
+        best = max(same_sign, key=lambda row: abs(row["mean_odd_logit"]))
         return best["x"], "peak: largest |mean odd| among healthy x before the effect changes sign"
     for row in healthy:
         if abs(row["mean_odd_logit"]) >= target_logit:
@@ -1029,7 +1064,9 @@ def main(argv=None):
     p.add_argument("--target-logit", type=float, default=1.0)
     p.add_argument("--calib-rule", choices=["target", "peak"], default="target",
                    help="target: smallest healthy x reaching --target-logit (else the largest healthy x); "
-                        "peak: the healthy x with the largest |mean odd| (choose_strength)")
+                        "peak: the healthy x with the largest |mean odd|, stopping at the first sign change; the "
+                        "method's sign is that of the first x whose effect is 2 standard errors from 0, and effects "
+                        "within that noise never count as a change (choose_strength)")
     p.add_argument("--min-mass-ratio", type=float, default=MIN_MASS_RATIO,
                    help="health bound: the even part of the label mass, (mass(+x) + mass(-x)) / 2, must stay >= this "
                         "fraction of the unsteered mass")

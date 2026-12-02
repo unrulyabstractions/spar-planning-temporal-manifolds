@@ -21,9 +21,10 @@ steer/sites.py and steer/layers.py for the exact definitions):
     horizon_mean the mean over the tokens of the horizon phrase ("7", " years")
 
 The two horizon sites are prompt tokens, found by steer.sites.locate_horizon in the same pass. A no-horizon (null)
-prompt has no such phrase: its rows of both are NaN (fit.py's `select` drops those prompts). Every horizon phrase must
-decode back to the prompt's stated horizon exactly, else nothing is run. index.jsonl records `horizon_token_indices`
-and `horizon_last_token` per row.
+prompt has no such phrase: its rows of both are NaN (fit.py's `select` drops those prompts). A stated horizon that
+can't be located, or whose tokens don't decode back to it exactly, gets NaN rows too; those prompts are listed in
+horizon_failures.jsonl (uid, horizon, reason) and keep their other sites. index.jsonl records
+`horizon_token_indices` and `horizon_last_token` per row.
 
 It also keeps, at the prelabel site, the --top-logits (default 64) largest next-token logits with their token ids
 (prelabel_top_logits.npz): the unsteered scores of the answer letters, among whatever else ranks that high.
@@ -113,6 +114,30 @@ def horizon_vectors(rows: np.ndarray, d: int) -> tuple[np.ndarray, np.ndarray]:
     return rows[-1], rows.mean(axis=0, dtype=np.float32)
 
 
+def audit_horizons(model, records, thinking: bool) -> tuple[dict, list[dict]]:
+    """(uid -> HorizonSite, failures): each stated horizon's tokens in the model input, found before any forward pass.
+
+    A failure is a prompt whose horizon can't be located (locate_horizon raises, e.g. an eval-type prompt without a
+    CONSTRAINT line) or whose tokens don't decode back to exactly the stated horizon (a tokenizer can merge the unit
+    with the next character). Such a prompt keeps its other sites and gets NaN horizon rows, as a prompt without a
+    horizon does, so one odd prompt never stops a whole extraction."""
+    sites, failures = {}, []
+    for rec in records:
+        if rec.horizon is None:
+            continue
+        try:
+            site = locate_horizon(model.tok, model.chat_text(rec.text, thinking), rec.text, rec.horizon)
+        except ValueError as e:
+            failures.append({"uid": rec.uid, "horizon": rec.horizon, "reason": str(e)})
+            continue
+        if site.decoded.strip() != rec.horizon:
+            failures.append({"uid": rec.uid, "horizon": rec.horizon,
+                             "reason": f"tokens {site.tokens} do not decode back to the horizon"})
+            continue
+        sites[rec.uid] = site
+    return sites, failures
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--bank", type=Path, required=True, help="bank directory (../prompt_bank/data/<bank>)")
@@ -162,18 +187,11 @@ def main() -> None:
         check_layer(model.model, layer)
     replay_positions = [pos for pos in POSITIONS if pos not in HORIZON_POSITIONS and (thinking or pos != "think_end")]
     positions = replay_positions + list(HORIZON_POSITIONS)
-    horizons, failures = {}, []        # uid -> HorizonSite; audited before any forward pass
-    for rec in selected:
-        if rec.horizon is None:
-            continue
-        chat = model.chat_text(rec.text, thinking)
-        horizon_site = locate_horizon(model.tok, chat, rec.text, rec.horizon)
-        if horizon_site.decoded.strip() != rec.horizon:
-            failures.append(f"{rec.uid}: horizon {rec.horizon!r}, tokens {horizon_site.tokens}")
-        horizons[rec.uid] = horizon_site
-    if failures:
-        sys.exit(f"{len(failures)} of {len(horizons)} horizons do not decode back from their tokens; nothing written:\n  "
-                 + "\n  ".join(failures[:20]))
+    horizons, horizon_failures = audit_horizons(model, selected, thinking)
+    if horizon_failures:
+        log(f"WARNING: {len(horizon_failures)} of {len(horizons) + len(horizon_failures)} stated horizons not located; "
+            f"those prompts get NaN horizon rows (listed in horizon_failures.jsonl):\n  "
+            + "\n  ".join(f"{f['uid']}: {f['reason']}" for f in horizon_failures[:20]))
     started = utc_now()
     log(f"{model_id}, thinking {'on' if thinking else 'off'}: {len(selected)} prompts of {args.bank.name}, "
         f"layers {layers[0]}..{layers[-1]} ({len(layers)}), sites {list(positions)}; baseline decoding {decoding}")
@@ -231,6 +249,7 @@ def main() -> None:
     out.mkdir(parents=True)
     write_jsonl(out / "index.jsonl", kept)
     write_jsonl(out / "skipped.jsonl", skipped)
+    write_jsonl(out / "horizon_failures.jsonl", horizon_failures)
     hashes = {}
     for (layer, pos), vectors in arrays.items():
         name = array_name(layer, pos)
@@ -251,6 +270,7 @@ def main() -> None:
         "model": model.describe(),
         "counts": {"selected": len(selected), "kept": len(kept), "skipped": len(skipped),
                    "skipped_by_reason": {r: sum(s["reason"] == r for s in skipped) for r in {s["reason"] for s in skipped}},
+                   "horizon_failures": len(horizon_failures),
                    "replay_check": "greedy: label is the top prediction" if top_k is None else
                                    f"sampled: label is among the top {top_k} predictions",
                    "replay_mismatches": sum(not k["replay_consistent"] for k in kept),
