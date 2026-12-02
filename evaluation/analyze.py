@@ -10,7 +10,8 @@ Per arm (method, control or null draw), on the verification grid, from y = logit
          probabilities; delta_log10_H = (loc(-x) - loc(+x)) / 2, in decades of horizon (positive = acts as if the
          horizon were longer). Plateaus: mean P(far) where H/D < 1/2 (near is clearly correct) and > 2.
   label mass: p(far) + p(near) at the answer slot, a health proxy (drops when the edit breaks the format).
-Each method's meaning statistic is ranked against every null family: p = (1 + #{|null| >= stat}) / (K + 1).
+Each method's meaning statistic is ranked against every null family: p = (1 + #{|null| >= stat}) / (K + 1), and PI p
+  is its parametric twin, P(|null| >= stat) from a t fit to the draws (centred at 0 for random directions, SIGN_FREE).
   N6 (damage-matched) is a family per method, n6:<method>: isotropic draws rescaled to the method's damage (replay_eval
   stage n6); a method is ranked only against its own.
   Confidence intervals (methods, controls, comparisons): paired bootstrap over verification pairs (both option orders
@@ -33,10 +34,13 @@ from scipy.optimize import curve_fit
 
 import nulls
 
-# Arms with their own rows in the report, never pooled as nulls. Prompting arms (replay_eval --prompting) have no
-# matched null family; their floor is the prompt:neutral sentence, so they are reported but not ranked.
-REPORTED = ("method", "control", "comparison", "prompting", "patch")
-RANKED = ("method", "control", "comparison", "patch")
+# Arms with their own rows in the report, never pooled as nulls. Prompting arms (replay_eval --prompting; prompt:<name>
+# sentences in the generation check) have no matched null family; their floor is the prompt:neutral sentence, so they
+# are reported but not ranked. The source-free edit (sf, generation check) is ranked against its sf-null family only.
+REPORTED = ("method", "control", "comparison", "prompting", "sentence", "patch", "sf")
+RANKED = ("method", "control", "comparison", "patch", "sf")
+# Null families of random directions: a draw's sign is arbitrary, so PI p takes them as centred at 0
+SIGN_FREE = ("isotropic", "covariance", "real_diff", "in_span")
 
 
 def read_jsonl(p):
@@ -219,7 +223,8 @@ def arm_results(out: Path, items, y0, keep=None, boot: int = 0) -> dict:
 def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
     """Each ranked arm (RANKED, not curve-snap@0) against every null family of its kind, per statistic; an N6 family
     only against the method whose damage it matches. A subspace patch only against the null bases of its own dimension
-    (patch-null:k<k>), which no other arm is ranked against; the text and full patches have no null."""
+    (patch-null:k<k>), which no other arm is ranked against; the text and full patches have no null. Likewise a
+    source-free edit (sf:<mode>:dpc<k>) only against its own recipe's random bases (sf-null:<mode>:k<k>)."""
     fams = {}
     for r in res.values():
         if r["family"] not in REPORTED:
@@ -232,9 +237,15 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
         for fam, rows in fams.items():
             if (r["family"] == "patch") != fam.startswith("patch-null:"):
                 continue                           # patches vs patch nulls only, and the reverse
+            if (r["family"] == "sf") != fam.startswith("sf-null:"):
+                continue                           # source-free edits vs their nulls only, and the reverse
             if fam.startswith("patch-null:"):
                 if fam != f"patch-null:k{r.get('k')}":
                     continue
+            elif fam.startswith("sf-null:"):
+                if fam != f"sf-null:{name.split('@')[0].split(':')[1]}:k{r.get('k')}":
+                    continue                       # same mode and dimension: sf:shift:dpc4 vs sf-null:shift:k4
+                rows = [q for q in rows if q["x"] == r["x"]]   # and rungs: sf:...@horizon=2 vs nulls run at =2 only
             elif fam.startswith("n6:"):
                 if fam != f"n6:{name}":
                     continue                       # N6 is matched to one method's damage: only that method
@@ -251,7 +262,8 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
                 if len(null) and np.isfinite(r.get(stat, np.nan)):
                     comps[name].setdefault(fam, {})[stat] = {
                         "stat": r[stat], "p": nulls.rank_p(r[stat], null),
-                        "p_pi": nulls.prediction_interval_p(r[stat], null), "K": len(null),
+                        "p_pi": nulls.prediction_interval_p(r[stat], null, symmetric=fam in SIGN_FREE or
+                                                            fam.startswith("n6:")), "K": len(null),
                         "null_p95_abs": float(np.percentile(np.abs(null), 95))}
     return comps
 
@@ -396,7 +408,7 @@ def main(argv=None):
               "forced it is the most a prompt-side horizon change can do here (2026-11-28, Qwen3-8B: meaning "
               "+0.52, Δlog10 H* 0.00; the fixed reasoning dominates the answer). patch:full replaces the whole "
               "state at the patched tokens."]
-    L += ["", "## Against the nulls (rank p; |null| 95th percentile; PI p: one-sided prediction interval, t with K - 1 df)",
+    L += ["", "## Against the nulls (rank p; |null| 95th percentile; PI p: P(|null| >= stat), t fit to the null draws)",
           ""] + comparison_rows(comps)
     if n6:
         L += ["", "## N6: damage-matched draws", "",
