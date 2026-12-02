@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "model": "Qwen/Qwen3-8B",
+    "bank_inputs_sha256": "cf9fc7964adba91fdfe53e83c46ed1afb8ac12813a54a6b115b880fceb110f70",
+    "thinking": true,
+    "max_new_tokens": 4096,
+    "batch_size": 16,
+    "decoding": {
+      "mode": "sample",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "seed": 0,
+      "source": {
+        "temperature": "model generation_config",
+        "top_p": "model generation_config",
+        "top_k": "model generation_config"
+      }
+    },
+    "prompt": "notes.messages when present, else text",
+    "n_rows": 48,
+    "selection": {}
+  },
+  "bank": "/workspace/SPAR/spar-planning-temporal-manifolds/jared/autoresearch/implied_banks/implied"
+}

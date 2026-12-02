@@ -1,0 +1,29 @@
+{
+  "source": "spar_horizon.eval_types",
+  "type_id": "city_values",
+  "seed": 0,
+  "n_base": 100,
+  "tier": "evaltype",
+  "split": "transfer",
+  "code_commit": "1654a8d",
+  "conversation": false,
+  "n_prompts": 160,
+  "counts": {
+    "variant": {
+      "base": 100,
+      "swap": 40,
+      "twin": 20
+    },
+    "regime": {
+      "near_only": 70,
+      "both": 70,
+      "none": 20
+    },
+    "correct_option": {
+      "near": 70,
+      "far": 70,
+      "None": 20
+    }
+  },
+  "prompts_sha256": "ff50d55d7a2e738a0d85084132c47cdae7133c4603f1a20c92f1744b9ea136d2"
+}
