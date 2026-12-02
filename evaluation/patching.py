@@ -27,6 +27,7 @@ prompt, not a generation.
 
 from __future__ import annotations
 
+import zlib
 from decimal import Decimal
 
 import numpy as np
@@ -276,6 +277,41 @@ class PatchEdit:
     def fresh(self) -> "PatchEdit":
         """The same patch with no source states read yet (the scoring pass re-reads them under its own weights)."""
         return PatchEdit(self.basis, self.decades, self.source, self.complement)
+
+
+class RandomDeltaEdit(PatchEdit):
+    """The null of a full patch: h <- h + |h_src - h| * u at each patched position, u a random unit vector drawn per
+    (seed, uid, sign), so the kick has the patch's size but no source content. The source states are read as the full
+    patch's are (or shared from one: `share_sources`), since the patch's size per item needs them."""
+
+    def __init__(self, seed: int, decades: int = 1, source: str = "scale"):
+        super().__init__(None, decades, source)
+        self.seed = seed
+
+    def share_sources(self, patch: PatchEdit) -> "RandomDeltaEdit":
+        self.sources, self.where = patch.sources, patch.where
+        return self
+
+    def direction(self, uid: str, sign: int, d: int) -> np.ndarray:
+        rng = np.random.default_rng([self.seed, zlib.crc32(uid.encode()), 1 if sign > 0 else 0])
+        u = rng.standard_normal(d)
+        return u / np.linalg.norm(u)
+
+    def fresh(self) -> "RandomDeltaEdit":
+        return RandomDeltaEdit(self.seed, self.decades, self.source)
+
+    def delta(self, h: torch.Tensor, x, ctx) -> torch.Tensor:
+        diff = super().delta(h, x, ctx)                   # the full patch's change, zero outside the span
+        if float(x) == 0:
+            return diff
+        sign = 1 if float(x) > 0 else -1
+        out = torch.zeros_like(diff)
+        for i, row in enumerate(ctx.rows):
+            for p in ctx.mask[i].nonzero().squeeze(1).tolist():
+                u = torch.as_tensor(self.direction(f"{row['uid']}@{p}", sign, h.shape[-1]), dtype=torch.float32,
+                                    device=h.device)
+                out[i, p] = diff[i, p].norm() * u
+        return out
 
 
 class MeanDeltaEdit(PatchEdit):

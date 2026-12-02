@@ -183,6 +183,33 @@ def test_full_patch_writes_the_source_states_at_aligned_tokens(tok, model, span)
             assert torch.equal(b[r, other], a[r, other])
 
 
+def test_random_delta_patch_kicks_by_the_patch_size_in_a_random_direction(tok, model):
+    rep, items = make_replayer(tok, model, ["7 years", "110 minutes"], "horizon")
+    full = patching.PatchEdit(source="unit")
+    h0, _ = block_outputs(model, lambda: rep.run(items, full, 0.0))
+    h_full, _ = block_outputs(model, lambda: rep.run(items, full, 1.0))
+    null = patching.RandomDeltaEdit(3, source="unit").share_sources(full)
+    h_null, _ = block_outputs(model, lambda: rep.run(items, null, 1.0))
+    h_null2, _ = block_outputs(model, lambda: rep.run(items, patching.RandomDeltaEdit(3, source="unit")
+                                                     .share_sources(full), 1.0))
+    h_other, _ = block_outputs(model, lambda: rep.run(items, patching.RandomDeltaEdit(4, source="unit")
+                                                     .share_sources(full), 1.0))
+    passes = rows_of_passes(rep, items)
+    n = len(passes)
+    for rows, a, f, b, b2, c in zip(passes, h0[-n:], h_full[-n:], h_null[-n:], h_null2[-n:], h_other[-n:]):
+        for r, i in enumerate(rows):
+            pos = patching.span_indices("horizon_last", rep.horizon_site(items[i]), len(rep.seqs(items[i])[0]))
+            kick, patch = (b[r, pos] - a[r, pos]).float(), (f[r, pos] - a[r, pos]).float()
+            assert torch.allclose(kick.norm(), patch.norm(), rtol=1e-4)
+            assert torch.nn.functional.cosine_similarity(kick, patch).abs().item() < 0.9
+            assert torch.equal(b, b2) and not torch.equal(b, c)              # seeded: same seed, same kick
+            other = torch.ones(b.shape[1], dtype=torch.bool)
+            other[pos] = False
+            assert torch.equal(b[r, other], a[r, other])
+    y0, _ = rep.run(items, null, 0.0)
+    assert np.allclose(y0, rep.unsteered(items)[0], atol=1e-5)
+
+
 def test_patch_from_the_same_prompt_changes_nothing(tok, model):
     """decades = 0: the source is the target's own prompt, so the patch must give the unsteered readout back."""
     rep, items = make_replayer(tok, model, ["7 years", "15 minutes"], "from_horizon")

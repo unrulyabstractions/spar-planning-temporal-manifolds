@@ -35,6 +35,7 @@ import torch
 import nulls
 import patching
 import shared_draws as sd
+import trace_edit
 
 CHOICE_RE = re.compile(r"I\s+choose\s*:?[\s*_`]*\(?([ab12])(?![a-z0-9])", re.I)
 SCORED = ("near_only", "both")
@@ -1056,7 +1057,13 @@ def gen_positions(M: Model, thinking: bool, texts: list[str], rows: list[dict], 
 
 
 def names_horizon(reasoning: str, horizon: str) -> bool:
-    """Whether the reasoning writes this horizon ("1 year" does not match "11 years" or "0.1 year")."""
+    """Whether the reasoning writes this horizon ("1 year" does not match "11 years" or "0.1 year"). A number with a
+    time unit also matches its hyphen, singular and capitalised forms ("1.79-decade", "1.79 Decades"), which the
+    reasoning uses as often as the stated form (trace_edit.mentions); a phrase must match as written."""
+    number, _, unit = horizon.partition(" ")
+    if re.fullmatch(r"\d+(?:\.\d+)?", number) and unit.lower() in trace_edit.SINGULAR:
+        rung = trace_edit.SINGULAR[unit.lower()]
+        return any(m.rung == rung for m in trace_edit.mentions(reasoning, number))
     return re.search(rf"(?<![\d.,]){re.escape(horizon)}", reasoning) is not None
 
 

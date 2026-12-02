@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "model": "Qwen/Qwen3-8B",
+    "bank_inputs_sha256": "1420d1b9bb93946db074c1bd40a9d5c4097fabc844a351bd3cdb12f67bc7e295",
+    "thinking": true,
+    "max_new_tokens": 4096,
+    "batch_size": 16,
+    "decoding": {
+      "mode": "sample",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "seed": 0,
+      "source": {
+        "temperature": "model generation_config",
+        "top_p": "model generation_config",
+        "top_k": "model generation_config"
+      }
+    },
+    "prompt": "notes.messages when present, else text",
+    "n_rows": 80,
+    "selection": {}
+  },
+  "bank": "/workspace/results/think3/banks/city_values"
+}
