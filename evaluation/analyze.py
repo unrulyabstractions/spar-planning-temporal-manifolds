@@ -58,8 +58,27 @@ def fit_switch(logr, p):
         return float("nan"), float("nan")
 
 
+def switch_stats(logr, y0, yp, ym) -> dict:
+    """Switch point and plateaus of P(far) vs log10(H/D) under +x (and -x), and the switch-point shift."""
+    out = {}
+    loc0, s0 = fit_switch(logr, sigmoid(y0))
+    locp, sp = fit_switch(logr, sigmoid(yp))
+    out["switch_loc_plus"], out["slope_plus"] = locp, sp
+    if ym is not None:
+        locm, sm = fit_switch(logr, sigmoid(ym))
+        out["switch_loc_minus"], out["slope_minus"] = locm, sm
+        out["delta_log10_H"] = (locm - locp) / 2
+    else:
+        out["delta_log10_H"] = loc0 - locp
+    low, high = logr < np.log10(0.5), logr > np.log10(2)
+    for tag, y in (("plus", yp), ("minus", ym)):
+        if y is not None:
+            out[f"plateau_low_{tag}"] = float(sigmoid(y[low]).mean())
+            out[f"plateau_high_{tag}"] = float(sigmoid(y[high]).mean())
+    return out
+
+
 def arm_stats(items, y0, rec, x):
-    logr = np.log10([it["h_over_far_delay"] for it in items])
     out = {}
     yp = rec["y_plus"]
     if "y_minus" in rec:
@@ -82,21 +101,11 @@ def arm_stats(items, y0, rec, x):
         out["meaning"] = float(((odd[f] + odd[nn]) / 2).mean())
         out["letter"] = float(((odd[f] - odd[nn]) / 2).mean())
         out["n_pairs"] = len(pairs)
-    # switch point
-    loc0, s0 = fit_switch(logr, sigmoid(y0))
-    locp, sp = fit_switch(logr, sigmoid(yp))
-    out["switch_loc_plus"], out["slope_plus"] = locp, sp
-    if ym is not None:
-        locm, sm = fit_switch(logr, sigmoid(ym))
-        out["switch_loc_minus"], out["slope_minus"] = locm, sm
-        out["delta_log10_H"] = (locm - locp) / 2
+    # switch point: none without a stated horizon (no-horizon twins)
+    if any(it.get("h_over_far_delay") is None for it in items):
+        out["delta_log10_H"] = float("nan")
     else:
-        out["delta_log10_H"] = loc0 - locp
-    low, high = logr < np.log10(0.5), logr > np.log10(2)
-    for tag, y in (("plus", yp), ("minus", ym)):
-        if y is not None:
-            out[f"plateau_low_{tag}"] = float(sigmoid(y[low]).mean())
-            out[f"plateau_high_{tag}"] = float(sigmoid(y[high]).mean())
+        out.update(switch_stats(np.log10([it["h_over_far_delay"] for it in items]), y0, yp, ym))
     for tag in ("plus", "minus"):
         if f"mass_{tag}" in rec:
             out[f"label_mass_{tag}"] = float(rec[f"mass_{tag}"].mean())
@@ -230,7 +239,9 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
                 if fam != f"n6:{name}":
                     continue                       # N6 is matched to one method's damage: only that method
             else:
-                if fam.startswith("shuffled:") and fam != f"shuffled:{name}":
+                # a generation arm's name carries its span ("curve-displace@from_horizon_on"); its shuffled refits'
+                # family does not, and compare_to_nulls is called on one span's arms at a time
+                if fam.startswith("shuffled:") and fam != f"shuffled:{name.split('@')[0]}":
                     continue
                 if (r["kind"] == "target") != (rows[0]["kind"] == "target"):
                     continue                       # push methods vs push nulls; curves vs shuffled curves
@@ -239,9 +250,70 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
                 null = null[np.isfinite(null)]
                 if len(null) and np.isfinite(r.get(stat, np.nan)):
                     comps[name].setdefault(fam, {})[stat] = {
-                        "stat": r[stat], "p": nulls.rank_p(r[stat], null), "K": len(null),
+                        "stat": r[stat], "p": nulls.rank_p(r[stat], null),
+                        "p_pi": nulls.prediction_interval_p(r[stat], null), "K": len(null),
                         "null_p95_abs": float(np.percentile(np.abs(null), 95))}
     return comps
+
+
+def gencheck_results(out: Path, items, boot: int = 0, natural_only: bool = False) -> dict:
+    """The generation check's arms on the readout y (replay_eval's scoring pass of each generated trace), as arm_results
+    does for the replay: arm_stats of each +x / -x pair against the regenerated noop ("none", not the baseline: the
+    baseline was sampled), and compare_to_nulls within each write span (a caa@horizon arm is ranked against the
+    covariance[i]@horizon nulls only). Items where a trace was not parsed are left out of that arm (n_items).
+
+    natural_only: leave out force-closed traces, so with one greedy trace per item an item drops out of an arm when
+    its +x, its -x or its noop trace was forced (with several samples, only the forced samples go). A forced
+    answer reads y near 0 (2026-11-29, Qwen3-8B: about -1 forced vs -6 natural), and the + and - traces of an arm
+    can be forced on different items, which alone makes an odd part."""
+    traces = {f.stem: read_jsonl(f) for f in sorted((out / "gencheck").glob("*.jsonl"))} if (out / "gencheck").exists() else {}
+    if not any(r.get("y") is not None for r in traces.get("none", [])):
+        return {}
+
+    def y_by_uid(rows):
+        by = {}
+        for r in rows:
+            if r.get("y") is not None and not (natural_only and r.get("forced")):
+                by.setdefault(r["uid"], []).append(r["y"])
+        return {u: float(np.mean(v)) for u, v in by.items()}
+
+    noop = y_by_uid(traces["none"])
+    res = {}
+    for name, rows in traces.items():
+        base = name[:-1]
+        if not name.endswith("+") or f"{base}-" not in traces:
+            continue
+        plus, minus = y_by_uid(rows), y_by_uid(traces[f"{base}-"])
+        sub = [it for it in items if it["uid"] in noop and it["uid"] in plus and it["uid"] in minus]
+        uids = [it["uid"] for it in sub]
+        y0, rec = np.array([noop[u] for u in uids]), {"y_plus": np.array([plus[u] for u in uids]),
+                                                      "y_minus": np.array([minus[u] for u in uids])}
+        arm = {k: rows[0][k] for k in ("family", "kind", "k", "span", "x")}
+        if not sub:                          # natural_only on an arm whose every trace was forced: nothing to score
+            res[base] = {"arm": base, **arm, "n_items": 0}
+            continue
+        res[base] = {"arm": base, **arm, "n_items": len(sub), **arm_stats(sub, y0, rec, arm["x"])}
+        if boot and arm["family"] in REPORTED:
+            res[base]["ci"] = bootstrap_ci(sub, y0, rec, arm["x"], boot, stats=("meaning", "letter", "even_mean"))
+    comps = {}
+    for span in {r["span"] for r in res.values()}:
+        comps.update(compare_to_nulls({n: r for n, r in res.items() if r["span"] == span}))
+    return {"arms": res, "comparisons": comps}
+
+
+def comparison_rows(comps: dict) -> list[str]:
+    """The markdown table of compare_to_nulls: per arm and null family, each statistic's value, |null| 95th percentile,
+    rank p and prediction-interval p."""
+    L = ["| method | null family | K | meaning: stat / p95 / rank p / PI p | Δlog10 H*: stat / p95 / rank p / PI p |",
+         "|---|---|---|---|---|"]
+    nan = float("nan")
+    for name, by in comps.items():
+        for fam, st in by.items():
+            m, d = st.get("meaning", {}), st.get("delta_log10_H", {})
+            cell = lambda c: (f"{c.get('stat', nan):+.3f} / {c.get('null_p95_abs', nan):.3f} / {c.get('p', nan):.2f} / "
+                              f"{c.get('p_pi', nan):.3f}")
+            L.append(f"| {name} | {fam} | {m.get('K', d.get('K'))} | {cell(m)} | {cell(d)} |")
+    return L
 
 
 def main(argv=None):
@@ -278,9 +350,11 @@ def main(argv=None):
                            "mean_tokens": float(np.mean([r["n_generated"] for r in rows]))}
     n6 = json.loads((out / "n6.json").read_text()) if (out / "n6.json").exists() else None
     agreement = readout_agreement(out, items, y0, arm_file, B=a.boot or 1000)
+    gen_y = gencheck_results(out, items, boot=a.boot)
     report = {"n_items": len(items), "n_verification_unreadable": n_ver_skipped, "calibration": cal, "n0": n0,
               "unsteered": {"switch_loc": loc0, "slope": s0, "label_mass": float(base["mass"].mean())},
-              "arms": res, "comparisons": comps, "gencheck": gen, "n6": n6, "agreement": agreement}
+              "arms": res, "comparisons": comps, "gencheck": gen, "gencheck_y": gen_y, "n6": n6,
+              "agreement": agreement}
     (out / "report.json").write_text(json.dumps(report, indent=2, default=float) + "\n")
 
     if cal.get("fold") is not None:
@@ -322,14 +396,8 @@ def main(argv=None):
               "forced it is the most a prompt-side horizon change can do here (2026-11-28, Qwen3-8B: meaning "
               "+0.52, Δlog10 H* 0.00; the fixed reasoning dominates the answer). patch:full replaces the whole "
               "state at the patched tokens."]
-    L += ["", "## Against the nulls (rank p; |null| 95th percentile)", "",
-          "| method | null family | K | meaning: stat / p95 / p | Δlog10 H*: stat / p95 / p |", "|---|---|---|---|---|"]
-    for name, by in comps.items():
-        for fam, st in by.items():
-            m, d = st.get("meaning", {}), st.get("delta_log10_H", {})
-            L.append(f"| {name} | {fam} | {m.get('K', d.get('K'))} | "
-                     f"{m.get('stat', float('nan')):+.3f} / {m.get('null_p95_abs', float('nan')):.3f} / {m.get('p', float('nan')):.2f} | "
-                     f"{d.get('stat', float('nan')):+.3f} / {d.get('null_p95_abs', float('nan')):.3f} / {d.get('p', float('nan')):.2f} |")
+    L += ["", "## Against the nulls (rank p; |null| 95th percentile; PI p: one-sided prediction interval, t with K - 1 df)",
+          ""] + comparison_rows(comps)
     if n6:
         L += ["", "## N6: damage-matched draws", "",
               f"Damage = mean next-token KL on {len(n6['neutral_texts'])} neutral texts (mean of ±x); a draw is matched "
@@ -352,6 +420,14 @@ def main(argv=None):
                 ci = e["odd_p_far_generated_ci"]
                 L.append(f"| {k} | {e['n_items']} | {e['odd_p_far_generated']:+.3f} [{ci[0]:+.3f}, {ci[1]:+.3f}] | "
                          f"{e['odd_p_far_replay']:+.3f} | {e['same_sign']} |")
+    if gen_y:
+        L += ["", "## Generation check: y after the regenerated reasoning (against the regenerated noop)", "",
+              "| arm | span | x | items | meaning (logit) | letter | even |", "|---|---|---|---|---|---|---|"]
+        for name, r in gen_y["arms"].items():
+            L.append(f"| {name} | {r['span']} | {r['x']:g} | {r['n_items']} | {with_ci(r, 'meaning')} | "
+                     f"{with_ci(r, 'letter')} | {with_ci(r, 'even_mean')} |")
+        L += ["", "Against the nulls of the same form and span (rank p; PI p: prediction interval):", ""] + \
+            comparison_rows(gen_y["comparisons"])
     if gen:
         L += ["", "## Generation check (subset)", "", "| arm | samples | parsed | P(far) | hit cap | mean tokens |",
               "|---|---|---|---|---|---|"]

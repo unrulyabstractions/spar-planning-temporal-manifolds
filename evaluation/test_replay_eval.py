@@ -276,8 +276,9 @@ def test_prompt_write_span_edits_each_rows_prompt_tokens_only():
             assert np.array_equal(y, re_.Replayer._readout(items, lg)[0])
 
 
-def write_bundle(d, method, kind, arrays, layer=3, site="prompt_end", typical_norm=2.0):
-    """A bundle that steer.methods.load accepts (format and file hashes), with the fields the runner reads."""
+def write_bundle(d, method, kind, arrays, layer=3, site="prompt_end", typical_norm=2.0, fit_uids=()):
+    """A bundle that steer.methods.load accepts (format and file hashes), with the fields the runner reads; fit_uids:
+    the prompts it says it was fitted on."""
     import json
     import sys
     from pathlib import Path
@@ -286,7 +287,7 @@ def write_bundle(d, method, kind, arrays, layer=3, site="prompt_end", typical_no
     d.mkdir(parents=True)
     np.savez(d / "arrays.npz", **arrays)
     (d / "fit.json").write_text(json.dumps({"diagnostics": {"typical_norm": typical_norm}}))
-    (d / "fit_uids.jsonl").write_text("")
+    (d / "fit_uids.jsonl").write_text("".join(json.dumps({"uid": u}) + "\n" for u in fit_uids))
     (d / "search.jsonl").write_text("")
     request = {"typical_norm": typical_norm} if kind == "push" else {"name": "shift"}
     meta = {"format": "steer-method/1", "method_id": d.name, "method": method, "kind": kind, "layer": layer,
@@ -382,3 +383,148 @@ def test_trend_and_probe_are_ranked_methods():
                for m in ("caa", "trend", "probe"))
     assert arms["reward"]["family"] == "control"
     assert re_.arm_selected(arms["trend"], ["trend", "covariance"]) and re_.arm_selected(arms["covariance[0]"], ["trend", "covariance"])
+
+
+def test_prediction_interval_p_by_hand():
+    import nulls
+    # K = 3 nulls: mean 0.2, sd 0.1 (ddof 1); stat 0.5: z = 0.3 / (0.1 sqrt(4/3)) = 2.598076; for t with 2 df,
+    # P(T > z) = (1 - z / sqrt(2 + z^2)) / 2 = (1 - 2.598076 / 2.958040) / 2 = 0.060845
+    null = np.array([0.1, 0.2, 0.3])
+    assert nulls.prediction_interval_p(0.5, null) == pytest.approx(0.060845, abs=1e-6)
+    assert nulls.rank_p(0.5, null) == pytest.approx(0.25)            # rank p cannot go below 1 / (K + 1)
+    assert nulls.prediction_interval_p(0.2, null) == pytest.approx(0.5)
+    assert np.isnan(nulls.prediction_interval_p(0.5, np.array([0.1])))
+
+
+def test_prediction_interval_p_sits_beside_rank_p():
+    def arm(name, family, meaning):
+        return {"arm": name, "family": family, "kind": "push", "meaning": meaning, "delta_log10_H": meaning}
+    res = {a["arm"]: a for a in [arm("caa", "method", 0.5), *(arm(f"covariance[{i}]", "covariance", m)
+                                                              for i, m in enumerate([0.1, 0.2, 0.3]))]}
+    cell = analyze.compare_to_nulls(res)["caa"]["covariance"]["meaning"]
+    assert cell["K"] == 3 and cell["p"] == 0.25 and cell["p_pi"] == pytest.approx(0.060845, abs=1e-6)
+
+
+def test_gen_arm_entries():
+    md = {"caa": "/m/caa", "curve-displace": "/m/curve"}
+    cal = {"x_push": 0.4, "x_shift": 1.0}
+    parse = lambda e: re_.parse_gen_arm(e, md, cal, "from_horizon")
+    assert parse("caa") == ("caa", {"family": "method", "src": "/m/caa"}, "push", 0.4, "from_horizon")
+    assert parse("caa@horizon=1.6")[0::3] == ("caa@horizon", 1.6) and parse("caa@horizon=1.6")[4] == "horizon"
+    assert parse("covariance[2]@horizon")[1] == {"family": "covariance", "row": 2}
+    assert parse("curve-displace")[3] == 1.0 and parse("curve-displace")[2] == "target"
+    assert parse("patch:full")[1] == {"family": "patch", "basis": "full"} and parse("patch:top-pc")[3] == 1.0
+    assert parse("patch:curve-displace")[1] == {"family": "patch", "basis": "curve-displace", "src": "/m/curve"}
+    assert parse("patch-null:k8[3]")[1] == {"family": "patch-null:k8", "k": 8, "row": 3}
+    assert parse("patch:text")[2] == "text" and parse("nonsense") is None
+
+
+def test_names_horizon_matches_whole_numbers_only():
+    assert re_.names_horizon("over 7 years the", "7 years") and re_.names_horizon("in 0.7 years", "0.7 years")
+    assert not re_.names_horizon("in 70 years", "7 years") and not re_.names_horizon("in 0.7 years", "7 years")
+    assert not re_.names_horizon("in 11 years", "1 years") and not re_.names_horizon("in 1,7 years", "7 years")
+
+
+def test_gencheck_results_rank_against_nulls_of_the_same_span(tmp_path):
+    items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i, "split": "verification"}
+             for i in range(4)]
+
+    def write(name, plus, minus, span, family, kind="push"):
+        for sign, y in (("+", plus), ("-", minus)):
+            rows = [{"uid": f"u{i}", "y": v, "family": family, "kind": kind, "k": None, "span": span, "x": 1.0 if sign == "+" else -1.0}
+                    for i, v in enumerate(y)]
+            re_.write_jsonl_atomic(tmp_path / "gencheck" / f"{name}{sign}.jsonl", rows)
+
+    (tmp_path / "gencheck").mkdir()
+    re_.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl", [{"uid": f"u{i}", "y": 0.0, "span": "x"} for i in range(4)])
+    write("caa", [1.0] * 4, [-1.0] * 4, "from_horizon", "method")
+    for i, m in enumerate([0.1, 0.2, 0.3]):
+        write(f"covariance[{i}]", [m] * 4, [-m] * 4, "from_horizon", "covariance")
+    write("caa@horizon", [5.0] * 4, [-5.0] * 4, "horizon", "method")
+    write("covariance[0]@horizon", [0.1] * 4, [-0.1] * 4, "horizon", "covariance")
+    got = analyze.gencheck_results(tmp_path, items)
+    assert got["arms"]["caa"]["meaning"] == pytest.approx(1.0) and got["arms"]["caa"]["n_items"] == 4
+    assert got["comparisons"]["caa"]["covariance"]["meaning"]["K"] == 3        # its own span's nulls, not the horizon one
+    horizon = got["comparisons"]["caa@horizon"]["covariance"]["meaning"]
+    assert horizon["K"] == 1 and np.isnan(horizon["p_pi"])
+
+
+def test_gencheck_results_natural_only_drops_items_forced_in_either_sign_or_the_noop(tmp_path):
+    """u0 forced at +x, u3 in the noop: natural_only scores the arm on u1, u2 only, so a forced item's y (near 0 by
+    construction here, as on the box) cannot make an odd part."""
+    items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i, "split": "verification"}
+             for i in range(4)]
+    (tmp_path / "gencheck").mkdir()
+    re_.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl",
+                           [{"uid": f"u{i}", "y": -6.0, "forced": i == 3} for i in range(4)])
+    for sign, ys in (("+", [0.0, -5.0, -5.0, -5.0]), ("-", [-7.0, -7.0, -7.0, -7.0])):
+        rows = [{"uid": f"u{i}", "y": y, "forced": sign == "+" and i == 0, "family": "patch", "kind": "patch", "k": None,
+                 "span": "from_horizon", "x": 1.0 if sign == "+" else -1.0} for i, y in enumerate(ys)]
+        re_.write_jsonl_atomic(tmp_path / "gencheck" / f"patch:full{sign}.jsonl", rows)
+    every = analyze.gencheck_results(tmp_path, items)["arms"]["patch:full"]
+    natural = analyze.gencheck_results(tmp_path, items, natural_only=True)["arms"]["patch:full"]
+    assert every["n_items"] == 4 and every["odd_mean"] == pytest.approx((3.5 + 1 + 1 + 1) / 4)
+    assert natural["n_items"] == 2 and natural["odd_mean"] == pytest.approx(1.0)
+
+
+def test_gencheck_results_natural_only_reports_an_arm_forced_on_every_item_as_empty(tmp_path):
+    """2026-11-29 box th: a +x steer kept on through the reasoning force-closed all 48 traces, and the bootstrap
+    crashed on the empty arm. It is reported with n_items 0 and no statistics, and the other arms still are."""
+    items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i, "split": "verification"}
+             for i in range(4)]
+    (tmp_path / "gencheck").mkdir()
+    re_.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl", [{"uid": f"u{i}", "y": -6.0, "forced": False} for i in range(4)])
+    for name, forced_plus in (("caa", True), ("patch:full", False)):
+        for sign in "+-":
+            rows = [{"uid": f"u{i}", "y": 1.0 if sign == "+" else -1.0, "forced": sign == "+" and forced_plus,
+                     "family": "method" if name == "caa" else "patch", "kind": "push", "k": None, "span": "from_horizon",
+                     "x": 1.0 if sign == "+" else -1.0} for i in range(4)]
+            re_.write_jsonl_atomic(tmp_path / "gencheck" / f"{name}{sign}.jsonl", rows)
+    got = analyze.gencheck_results(tmp_path, items, boot=50, natural_only=True)["arms"]
+    assert got["caa"]["n_items"] == 0 and "meaning" not in got["caa"] and "ci" not in got["caa"]
+    assert got["patch:full"]["n_items"] == 4 and got["patch:full"]["meaning"] == pytest.approx(1.0)
+
+
+def test_force_close_answers_only_traces_whose_thinking_never_closed():
+    """A trace without the end-of-thinking token gets close + a greedy answer from prompt + trace + close; a closed
+    trace is left as it is, and nothing is forced with thinking off."""
+    END = 9
+    close = [7, END, 8]
+
+    class FakeModel:
+        def __init__(self):
+            self.prefixes = []
+
+        def prompt_ids(self, text, thinking):
+            return [100 + len(text)]
+
+        def continue_greedy(self, prefixes, max_new_tokens):
+            self.prefixes += prefixes
+            return [[50 + n] for n in range(len(prefixes))]
+
+    M = FakeModel()
+    ids = [[1, 2, 3], [1, END, 4], [5]]
+    forced = re_.force_close(M, ["ab", "abc", "abcd"], ids, END, close, thinking=True)
+    assert forced == [True, False, True]
+    assert M.prefixes == [[102, 1, 2, 3] + close, [104, 5] + close]
+    assert ids == [[1, 2, 3] + close + [50], [1, END, 4], [5] + close + [51]]
+    unchanged = [[1, 2, 3]]
+    assert re_.force_close(M, ["ab"], unchanged, END, close, thinking=False) == [False] and unchanged == [[1, 2, 3]]
+
+
+def test_continue_greedy_batch_matches_each_row_alone():
+    """Left-padded continuation of unequal prefixes reads as batch-1 runs (tiny random Qwen3, float32 on CPU)."""
+    from types import SimpleNamespace
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    torch.manual_seed(0)
+    cfg = transformers.Qwen3Config(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                                   num_attention_heads=4, num_key_value_heads=2, head_dim=8)
+    model = transformers.Qwen3ForCausalLM(cfg).eval()
+    M = object.__new__(re_.Model)
+    M.model, M.tok = model, SimpleNamespace(pad_token_id=0)
+    M.lcm = SimpleNamespace(input_device=torch.device("cpu"), end_ids=[63])
+    prefixes = [list(range(1, 6)), list(range(10, 22)), list(range(30, 38))]
+    batch = M.continue_greedy(prefixes, max_new_tokens=6)
+    assert batch == [M.continue_greedy([p], max_new_tokens=6)[0] for p in prefixes]
+    assert all(63 not in row for row in batch)

@@ -329,7 +329,8 @@ def type_args(args, t: str) -> tuple[argparse.Namespace, argparse.Namespace]:
                                   extraction_index=None)
     replay_ns = argparse.Namespace(bank=args.t0_bank, activations=args.activations, methods=args.methods,
                                    draws=args.draws, k=args.k, n0_check=args.n0_check, out=str(type_out),
-                                   site=args.site, prompting=True)   # the prompting baseline runs here by default
+                                   site=args.site, prompting=True,   # the prompting baseline runs here by default
+                                   patch=args.patch, patch_k=args.patch_k, patch_source=args.patch_source)
     return items_ns, replay_ns
 
 
@@ -349,7 +350,16 @@ def main(argv=None):
     p.add_argument("--replay-batch", type=int, default=16, help="prompts per teacher-forced replay pass")
     p.add_argument("--replay-dtype", default="float32", choices=["float32", "bfloat16"],
                    help="weights during replay (replay_eval.weights_in)")
+    p.add_argument("--write-span", default="all", choices=rv.WRITE_SPANS,
+                   help="tokens the edits write (replay_eval.py --write-span); T0's calibration must have used the same")
+    p.add_argument("--patch", action="store_true", help="also the patching arms (replay_eval.py --patch)")
+    p.add_argument("--patch-k", type=int, default=9, help="null bases per subspace dimension")
+    p.add_argument("--patch-source", default="scale", choices=sorted(rv.patching.SOURCES),
+                   help="the patch arms' source horizon (replay_eval.py --patch-source)")
+    p.add_argument("--tf32", action="store_true", help="TF32 matmuls on CUDA (faster, less precise float32)")
     args = p.parse_args(argv)
+    if args.tf32:
+        rv.set_tf32(True)
     sel = {}
     if args.set:
         if args.types:
@@ -388,7 +398,7 @@ def main(argv=None):
                 rv.build_items(items_ns, M, settings)
             if "replay" in args.stages:
                 rep = TransferReplayer(M, Path(items_ns.run), Path(items_ns.bank), settings["thinking"], layer,
-                                       args.replay_batch)
+                                       args.replay_batch, args.write_span)
                 with rv.weights_in(M.model, args.replay_dtype):
                     rv.stage_replay(replay_ns, M, settings, rep, cal, split="transfer",
                                     keep_arm=partial(rv.arm_selected, wanted=sel.get("arms")))
