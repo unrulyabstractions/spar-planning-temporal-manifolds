@@ -1,0 +1,112 @@
+"""steer/items.py: wordings, the horizon's place, donor prompts. The tokenizer checks run on the real Gemma 4 and
+Qwen3.5 tokenizers over the bank's 200 verification prompts (skipped if a tokenizer is not cached)."""
+
+import math
+from collections import Counter
+
+import pytest
+
+from pbank.records import read_jsonl
+from steer.donors import DONORS
+from steer.items import TEMPLATES, build_item, horizon_span, locate_rewrite, render, rstar, selection_half, with_horizon
+from steer.sites import locate_horizon
+from fixtures import BANK
+
+
+def verification():
+    return [r for r in read_jsonl(BANK / "prompts.jsonl") if r["split"] == "verification"]
+
+
+def tokenizer(model_id):
+    from transformers import AutoTokenizer
+    try:
+        return AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+    except OSError:
+        pytest.skip(f"{model_id} tokenizer not cached")
+
+
+def chat_text_of(tok):
+    return lambda text: tok.apply_chat_template([{"role": "user", "content": text}], tokenize=False,
+                                                add_generation_prompt=True, enable_thinking=False)
+
+
+def test_every_wording_states_the_horizon_once_where_horizon_span_says():
+    recs = verification()
+    assert len(recs) == 200
+    for template in TEMPLATES:
+        for rec in recs:
+            text = render(rec, template)
+            a, b = horizon_span(text, rec["horizon"], template)
+            assert text[a:b] == rec["horizon"]
+            if template != "bank":
+                near = f"{rec['near']['reward']:,} dollars in {rec['near']['delay']}"
+                far = f"{rec['far']['reward']:,} dollars in {rec['far']['delay']}"
+                assert text.count(near) == 1 and text.count(far) == 1
+                assert (text.index(near) < text.index(far)) == rec["near_first"]            # option order kept
+                assert (a < text.index("Option ")) == (template == "prose_first")
+    rec = recs[0]
+    print(render(rec, "prose_first"))
+    assert render(rec, "bank") == rec["text"]
+    with pytest.raises(ValueError):
+        render(rec, "haiku")
+    with pytest.raises(ValueError):
+        horizon_span(render(rec, "prose"), "999 years", "prose")
+
+
+def test_bank_facts():
+    rec = {"reward_multiplier": 2, "near": {"delay_years": 0.5}, "far": {"delay_years": 2.0}, "pair_id": "v017"}
+    print(f"doubling over 1.5 years: implied annual return {rstar(rec):.4f}")
+    assert rstar(rec) == pytest.approx(2 ** (1 / 1.5) - 1)
+    assert selection_half(rec) and not selection_half({"pair_id": "v018"})
+
+
+def test_with_horizon_changes_only_the_span():
+    item = {"text": "pick over: 7 years. Go.", "span": [11, 18]}
+    assert item["text"][11:18] == "7 years"
+    assert with_horizon(item, "12.5 years") == "pick over: 12.5 years. Go."
+
+
+@pytest.mark.parametrize("model_id", ["Qwen/Qwen3.5-2B", "google/gemma-4-31B-it"])
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_items_and_donors_on_real_tokenizers(model_id, template):
+    tok = tokenizer(model_id)
+    chat_text = chat_text_of(tok)
+    items = [build_item(tok, chat_text, rec, template) for rec in verification()]
+    ids_of = lambda text: tok(chat_text(text), add_special_tokens=False)["input_ids"]
+    n_donors, worst = Counter(), 0.0
+    for it in items:
+        ids = ids_of(it["text"])
+        assert len(ids) == it["n_input_tokens"]
+        assert tok.decode([ids[k] for k in it["token_indices"]]).strip() == it["horizon"]
+        a, b = it["span"]
+        assert it["text"][a:b] == it["horizon"]
+        assert it["l"] == pytest.approx(math.log10(float(it["horizon"].split()[0]) / it["d_far"]))
+        assert abs(it["l"] - it["l_bank"]) < 0.01
+        for name, donor in it["donors"].items():
+            n_donors[name] += 1
+            assert donor["text"] == it["text"][:a] + donor["horizon"] + it["text"][b:] and donor["horizon"] != it["horizon"]
+            d_ids = ids_of(donor["text"])
+            # a patch copies token for token: same length, and the horizon in the same tokens
+            assert len(d_ids) == len(ids)
+            assert tok.decode([d_ids[k] for k in it["token_indices"]]).strip() == donor["horizon"]
+            assert [k for k in range(len(ids)) if ids[k] != d_ids[k]] and \
+                set(k for k in range(len(ids)) if ids[k] != d_ids[k]) <= set(it["token_indices"])
+            worst = max(worst, abs(donor["l"] - DONORS[name](it["l"])))
+            if name == "mirror":
+                assert donor["l"] * it["l"] < 0
+    print(f"{model_id}, {template}: donors per kind {dict(n_donors)} of {len(items)}; horizon tokens per prompt "
+          f"{dict(sorted(Counter(len(it['token_indices']) for it in items).items()))}; "
+          f"largest |donor l - intended l| {worst:.4f} decades (rounding of the written number)")
+    assert n_donors["mirror"] >= 150 and worst < 0.03
+    if template == "bank":             # the same tokens as steer.sites.locate_horizon
+        for rec, it in zip(verification(), items):
+            assert locate_horizon(tok, chat_text(rec["text"]), rec["text"], rec["horizon"]).token_indices == it["token_indices"]
+
+
+def test_locate_rewrite_follows_the_new_horizon():
+    tok = tokenizer("Qwen/Qwen3.5-2B")
+    chat_text = chat_text_of(tok)
+    item = build_item(tok, chat_text, verification()[0], "bank")
+    text, idx, decoded = locate_rewrite(tok, chat_text, item, "123.45 years")
+    print(f"{item['horizon']!r} at tokens {item['token_indices']} -> '123.45 years' at {idx}, decoded {decoded!r}")
+    assert decoded.strip() == "123.45 years" and idx[0] == item["token_indices"][0] and "123.45 years" in text

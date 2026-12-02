@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from steer.centroids import Centroids
+from steer.centroids import Centroids, random_units
 
 D = 12
 
@@ -97,12 +97,15 @@ def test_on_a_curve_the_line_arms_differ_and_the_matched_step_has_the_move_lengt
 def test_controls_keep_size_and_content_but_not_structure():
     c = arc()
     own = np.array([0.1, 0.6, 1.9])
-    r = c.random_steps(7, own, 5, np.random.default_rng(0))
+    units = random_units(5, D, np.random.default_rng(0))
+    r = c.scaled(7, own, units)
     lengths = np.linalg.norm(r, axis=2)
     print(f"random steps: shape {r.shape}; lengths per control {lengths.round(3).tolist()}")
     assert r.shape == (5, 3, D)
     assert np.allclose(lengths, np.linalg.norm(c.move(7, own), axis=1)[None], atol=1e-12)
-    assert np.allclose(c.random_steps(7, own, 5, np.random.default_rng(0)), r)          # reproducible from the seed
+    assert np.allclose(np.linalg.norm(units, axis=1), 1.0)
+    assert np.array_equal(random_units(5, D, np.random.default_rng(0)), units)          # reproducible from the seed
+    assert np.allclose(r[2, 1], np.linalg.norm(c.move(7, own[1:2])) * np.sign(c.targets[7] - own[1]) * units[2])
     s = c.shuffled(np.random.default_rng(3))
     assert np.array_equal(s.targets, c.targets)
     assert sorted(map(tuple, s.points)) == sorted(map(tuple, c.points)) and not np.array_equal(s.points, c.points)

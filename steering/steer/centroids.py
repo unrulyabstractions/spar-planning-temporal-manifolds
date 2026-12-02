@@ -12,12 +12,13 @@ captured activations into the per-prompt vectors that steer.edits.PatchEdit and 
     c.basis(n)                                        RowEdit("subspace", basis): replace only the top-n coordinates
 
 `own` is each prompt's own place on the target axis (the same quantity the targets are in); every method clamps it
-to the range of the targets first. Where it comes from is the caller's choice: the horizon stated in the prompt's text, or an estimate from the prompt's activation
-(c.nearest). Targets are in whatever unit the caller rewrote the prompts in (log10 of years, or of horizon over the
+to the range of the targets first. Where it comes from is the caller's choice: the horizon stated in the prompt's
+text, or an estimate from the prompt's activation (c.nearest). Targets are in whatever unit the caller rewrote the prompts in (log10 of years, or of horizon over the
 far option's delay); this module only requires that they increase.
 
-Controls with the same interface: shuffled(rng) permutes which centroid belongs to which target; random_steps
-gives directions of matched length; leave_out(k) is the centroid at target k rebuilt from its neighbours.
+Controls with the same interface: shuffled(rng) permutes which centroid belongs to which target; scaled gives
+other directions (random_units) the length of the move, prompt by prompt; leave_out(k) is the centroid at target k
+rebuilt from its neighbours.
 """
 
 from __future__ import annotations
@@ -112,10 +113,10 @@ class Centroids:
         b = self.slope()
         return self.signed_move_length(k, own)[:, None] * (b / np.linalg.norm(b))[None]
 
-    def random_steps(self, k: int, own, n: int, rng: np.random.Generator) -> np.ndarray:
-        """n random unit directions, each scaled like matched_line_step: [n, len(own), d]."""
-        units = rng.standard_normal((n, self.points.shape[1]))
-        units /= np.linalg.norm(units, axis=1, keepdims=True)
+    def scaled(self, k: int, own, units: np.ndarray) -> np.ndarray:
+        """Each unit direction (units [n, d]) scaled like matched_line_step: [n, len(own), d]. With random_units
+        these are the random controls for move(k, own); the same units can be used at every target."""
+        units = np.asarray(units, dtype=np.float64)
         return self.signed_move_length(k, own)[None, :, None] * units[:, None, :]
 
     # -- other views of the same centroids -----------------------------------------------------------------------
@@ -147,3 +148,9 @@ class Centroids:
         acts = np.asarray(acts, dtype=np.float64)
         d2 = ((acts[:, None, :] - self.points[None]) ** 2).sum(-1)
         return self.targets[d2.argmin(1)]
+
+
+def random_units(n: int, d: int, rng: np.random.Generator) -> np.ndarray:
+    """n random unit vectors in d dimensions: [n, d]."""
+    units = rng.standard_normal((n, d))
+    return units / np.linalg.norm(units, axis=1, keepdims=True)
