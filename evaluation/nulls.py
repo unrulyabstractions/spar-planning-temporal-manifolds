@@ -15,7 +15,7 @@ Null ladder:
 Statistic:
   odd_even(effect_plus, effect_minus)         odd = (E(+k) - E(-k)) / 2, even = (E(+k) + E(-k)) / 2
   rank_p(stat, null)                          (1 + #{|null| >= stat}) / (K + 1)
-  prediction_interval_p(stat, null)           one-sided t test of stat against K null effects (t, K - 1 df)
+  prediction_interval_p(stat, null, symmetric) P(|a new null| >= stat) from a t fit to the K null effects
 """
 
 from __future__ import annotations
@@ -111,16 +111,24 @@ def rank_p(stat: float, null: np.ndarray) -> float:
     return float((1 + np.sum(null >= stat)) / (len(null) + 1))
 
 
-def prediction_interval_p(stat: float, null: np.ndarray) -> float:
-    """One-sided p that `stat` is a draw from the nulls' distribution: z = (stat - mean) / (sd sqrt(1 + 1/K)), t with
-    K - 1 degrees of freedom (a prediction interval for one new draw, sd with ddof 1). Signed effects, not |effects|.
+def prediction_interval_p(stat: float, null: np.ndarray, symmetric: bool = False) -> float:
+    """p that a new null draw is at least as large in size as `stat`, P(|N| >= stat), with N a t fitted to the K null
+    effects: the parametric twin of rank_p, which counts |null| >= stat (so a stat <= 0 gets p = 1 in both).
+      symmetric=False: N = mean + sd sqrt(1 + 1/K) T, T a t with K - 1 df (a prediction interval for one new draw, sd
+        with ddof 1). For nulls whose sign is not arbitrary (patch-null, sf-null, shuffled refits).
+      symmetric=True: the nulls' sign is arbitrary (random directions: v and -v are equally likely), so N is centred
+        at 0: N = s T, s^2 = mean(null^2), T a t with K df (stat / s is exactly t_K for normal nulls). This is the
+        null set symmetrised (each draw and its negative), with the known mean 0 costing no degree of freedom.
     Rank p cannot go below 1/(K + 1); this one can, if the nulls are roughly normal (K small cannot check that)."""
     null = np.asarray(null, dtype=float)
     K = len(null)
     if K < 2:
         return float("nan")
-    z = (stat - null.mean()) / (null.std(ddof=1) * np.sqrt(1 + 1 / K))
-    return float(stats.t.sf(z, K - 1))
+    if symmetric:
+        z = stat / np.sqrt(np.mean(null ** 2))
+        return float(min(1.0, 2 * stats.t.sf(z, K)))
+    mean, scale = null.mean(), null.std(ddof=1) * np.sqrt(1 + 1 / K)
+    return float(min(1.0, stats.t.sf((stat - mean) / scale, K - 1) + stats.t.cdf((-stat - mean) / scale, K - 1)))
 
 
 def holm(p) -> np.ndarray:
