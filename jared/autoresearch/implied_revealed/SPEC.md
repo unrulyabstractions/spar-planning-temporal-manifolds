@@ -148,4 +148,14 @@ phase G (≈ 760 traces) ≈ 60 min; phase S (scoring traces) ≈ 10 min. ≈ 2.
 
 ## 8. Amendments
 
-(none yet)
+All written 2026-12-01/02 after the box run, while analysing; none changes a criterion.
+
+1. **Verbal replies of "0".** Thinking off, the model answers the verbal question with whole numbers, and short
+   horizons come back as "0" (16 of 194 contexts). The pre-registered parser would take log10(0). A "0" is set to
+   0.1 years (below half a year) and counted; rank statistics are unaffected beyond ties at the bottom.
+2. **Thinking-on personas.** "Every 4th by interval" gives 10, not 12, of the 40 persona_user contexts; the
+   subset takes 12 evenly spaced by interval rank in both persona classes (decided before the run, in `bank.py`).
+3. **Exploratory additions** (not pre-registered, labelled as such in the report): the beyond-the-text model
+   with the cue class in the base; the share of contexts whose revealed horizon lies more than 0.3 decades below
+   the same frame's no-horizon reference ("acts as a horizon"); the explicit_P gate per scaffold; the thinking-on
+   comparison per class.
