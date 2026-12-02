@@ -118,6 +118,18 @@ def test_strength_stability_clear_and_borderline(tmp_path):
     assert sum(st["share_by_x"].values()) == pytest.approx(1.0)
 
 
+def test_strength_stability_peak_rule_ignores_a_noise_sign_at_small_x(tmp_path):
+    rng = np.random.default_rng(1)
+    # x = 0.1: no effect, item noise 1 (its sign is noise); 0.2: +1.5; 0.4: reversed to -2. "peak" should take 0.2.
+    # A noise mean beyond replay_eval.SIGN_Z = 2 standard errors still counts as a sign (about 2.5% of resamples on
+    # the negative side), so not every resample does; a rule that read the sign off x = 0.1 whatever its noise would
+    # stop there about half the time
+    odd = np.array([m + s * rng.standard_normal(40) for m, s in ((0.0, 1.0), (1.5, 0.1), (-2.0, 0.1))])
+    write_cal_items(tmp_path, odd, [0.1, 0.2, 0.4], [True] * 3, rule="peak")
+    st = analyze.strength_stability(tmp_path, B=200)
+    assert st["chosen_x"] == 0.2 and st["share_same_x"] >= 0.9
+
+
 def test_strength_stability_keeps_health_and_missing_file(tmp_path):
     assert analyze.strength_stability(tmp_path) is None
     odd = np.array([[0.2] * 10, [5.0] * 10])

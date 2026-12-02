@@ -398,7 +398,9 @@ def strength_stability(out: Path, B: int = 1000, seed: int = 0) -> dict | None:
 
     def chosen(idx):
         sub = [items[i] for i in idx]
-        rows = [{"x": x, "mean_odd_logit": rv.order_balanced_mean(odd[k, idx], sub), "healthy": bool(healthy[k])}
+        # the fields choose_strength reads; "peak" needs the standard error to tell a sign from noise
+        rows = [{"x": x, "mean_odd_logit": rv.order_balanced_mean(odd[k, idx], sub),
+                 "mean_odd_se": rv.order_balanced_se(odd[k, idx], sub), "healthy": bool(healthy[k])}
                 for k, x in enumerate(xs)]
         return rv.choose_strength(rows, rule_name, target)[0]
 

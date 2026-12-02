@@ -1,6 +1,6 @@
 # Evaluation inference changes: review before sharing (2026-12-02)
 
-Branch `eval-inference`, from `jared` @ c2eedbf. Spec and decisions: `EvalsInferenceSpec.md` (recommended option
+Branch `eval-inference`, from `jared` @ c2eedbf, then merged with `jared` @ 7df8b92 and fast-forwarded into local `jared` (no PR yet). Spec and decisions: `EvalsInferenceSpec.md` (recommended option
 everywhere). This file lists every change, what was checked, what the new sections show on the two runs we have, and
 what to look at before this goes to Augusto.
 
@@ -72,7 +72,7 @@ New:
 - `stage_report(..., boot=1000)`: keyword argument with a default, so existing callers and tests work unchanged.
 
 ### Tests
-- New `evaluation/test_inference.py` (10 tests): Holm against hand-computed values; the strictest family is the widest
+- New `evaluation/test_inference.py` (11 tests): Holm against hand-computed values; the strictest family is the widest
   null even when another family gives a smaller p; `k_needed` and `k_enough`; only methods are primary, and untested
   ones are listed; cells (an opposite-sign cell flagged, the null band equal to the draws' percentiles, null draws get
   no cells); the strength bootstrap (stable pick, borderline pick split between two x, an unhealthy x never picked,
@@ -86,7 +86,7 @@ New:
   twin difference reversed) each fail a new test. Dropping the option-order stratification in the strength bootstrap
   is not caught; it only matters when the two orders have very different item counts.
 
-**Result:** `pytest -q` in `evaluation/`: **158 passed** (148 before + 10 new), mp env, ~16 s.
+**Result:** `pytest -q` in `evaluation/`: **161 passed** (150 on `jared` @ 7df8b92 + 11 new), mp env, ~16 s.
 
 ### Docs
 - `evaluation/README.md`: the three analyze additions under the runner section, the transfer additions under the
@@ -122,13 +122,16 @@ What the new sections say there. These are quick runs (K = 19, bf16), plumbing r
 
 ## Before sharing: things to decide or know
 
-1. **Merge with the uncommitted sign-noise work.** The main checkout (`jared`) has uncommitted edits to
-   `replay_eval.py` (`order_balanced_se`, `effect_sign`, `first_sign_change`), `screen.py` and the README, from
-   another session. Once committed, `choose_strength`'s `peak` rule reads `mean_odd_se` from each row, and the rows
-   `strength_stability` builds don't have it: runs calibrated with `--calib-rule peak` would fail with a KeyError.
-   The fix is one line in `strength_stability`'s row:
-   `"mean_odd_se": rv.order_balanced_se(odd[k, idx], sub)`. The `target` rule is unaffected.
-   `test_strength_stability_*` uses `target`. A `peak` case should be added along with that fix.
+1. **Merged with the sign-noise work (done).** While this was being built, `jared` gained 23de16c ("calib-rule peak
+   ignores signs within noise"). In it, `choose_strength`'s `peak` rule reads `mean_odd_se` from each row. After
+   merging `jared` into this branch (no conflicts), `test_calibrate_saves_the_per_item_sweep` failed with that
+   KeyError, as expected. Fixed: `strength_stability`'s rows now carry
+   `"mean_odd_se": rv.order_balanced_se(...)`. New test `test_strength_stability_peak_rule_ignores_a_noise_sign_at_small_x`:
+   with no real effect at the smallest x, `peak` still picks the right x in ≥ 90% of resamples. On the test's data it
+   is 198 of 200. The other 2 come from the rule itself: a noise mean beyond SIGN_Z = 2 standard errors still counts as
+   a sign, about 2.5% of the time on the negative side. If the standard error is ignored, the test fails (checked).
+   Worth knowing when reading the stability numbers: at SIGN_Z = 2, a pure-noise first x will now and then decide the
+   sign.
 2. **`rank_p` is one-sided in an unusual way (unchanged here).** It compares the method's *signed* statistic with the
    *absolute* null draws, so a method that steers strongly toward "near" gets p = 1. Qwen3-8B's curve-snap
    (meaning −0.35, interval excluding 0) would be "not significant" whatever K is. The design doc (§6.4) doesn't fix
