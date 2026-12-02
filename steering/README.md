@@ -186,6 +186,12 @@ logits = replay_logits(model, prompt_ids, answer_ids, slide, x=0.5, layer=38)   
   - `x` is a number, or a tensor with one value per row.
   - `ctx` (an `EditContext`) carries per-token roles (pad / prompt / generated), positions and per-row facts. CAA and
     the curve ignore it; it is in the signature for edits that need it.
+  - `PatchEdit` and `RowEdit` are per-prompt edits at chosen prompt tokens. They read each row's token indices and
+    tensors from `ctx.rows` (pass `rows=` to `steering`, with `positions=at_prompt(the same indices)`).
+    `PatchEdit` replaces the activations by supplied ones: another prompt's at the same tokens (a donor patch,
+    `steer/donors.py`), or a stored centroid. `RowEdit("add")` adds a per-prompt vector; `RowEdit("subspace", B)`
+    replaces only the coordinates in span(B). `steer/centroids.py` builds the vectors: centroids per target
+    horizon, moves along their curve, the straight-line counterparts, and size-matched controls.
 - **The hook** (`steer/hooks.py`) decides where the displacement is applied:
   - `positions="all"`, `"prompt"`, `"generated"`, or a callable on the context;
   - `at_generated(index)` builds a callable for one generated token per row (the label or prelabel token);
@@ -358,7 +364,9 @@ fits/<run>/<name>/L38_label/fit_uids.jsonl     per fitted prompt: uid, regime, h
 | `steer/directions.py` | difference of means, thresholds, random controls, linear edit |
 | `steer/manifold.py` | per-horizon means, PCA, local-linear curve, projection, curve edit |
 | `steer/stats.py` | Spearman, grouped folds |
-| `steer/edits.py` | the edits as torch functions: `LinearEdit`, `CurveEdit` (snap / displace), `EditContext` |
+| `steer/edits.py` | the edits as torch functions: `LinearEdit`, `CurveEdit` (snap / displace), `PatchEdit`, `RowEdit`, `EditContext` |
+| `steer/centroids.py` | centroids per target horizon at one site; the vectors for replace / move / line / control edits |
+| `steer/donors.py` | donor horizons for a donor patch: where they lie, and writing one in a given number of tokens |
 | `steer/hooks.py` | `steering(...)`: apply an edit during generation; `replay_logits(...)`: the replay readout |
 | `steer/methods.py` | the bundle format: `write_bundle`, `load`, `Method.refit` |
 | `steer/provenance.py` | the code commit outputs record (dirty if steering/ or prompt_bank/ has edits) |
