@@ -40,7 +40,8 @@ Stages. Each readout row carries the tag in brackets in its "exp" field:
                  activations over the selection half (centroids.npz; steer/centroids.py). With --centroid-split
                  extraction the centroids come instead from the bank's extraction prompts, rewritten to the same
                  targets (centroid_prompts.jsonl): no item contributes to the vectors it is edited with, and all
-                 items can be scored. Arms, all at the last
+                 items can be scored. --centroid-bank reads that split from another bank directory. A prompt
+                 with the same text as an item apart from the horizon is left out. Arms, all at the last
                  horizon token, x = the target:
                    own      the prompt's own activation under the rewrite (a patch from the rewritten prompt)
                    replace  the centroid, in place of the activation
@@ -454,7 +455,7 @@ def stage_centroids(S: Session) -> None:
     EK = f"exp{E}"
     meta = S.meta[EK] = {"targets": targets, "layers": lay, "n_centroid_prompts": source.shape[1], "max_rewrite_l_error": worst,
                          "absolute": absolute, "tag": E, "centroid_split": a.centroid_split,
-                         "n_controls": a.n_controls, "n_shuffles": a.n_shuffles}
+                         "n_controls": a.n_controls, "n_shuffles": a.n_shuffles, **getattr(S, "centroid_source", {})}
     np.savez(S.out / f"centroids{sfx}.npz", targets=tt,
              **{f"L{layer:02d}": source[:, :, li].mean(1).numpy() for li, layer in enumerate(lay)})
 
@@ -578,16 +579,29 @@ def other_split_activations(S: Session, targets: list[float], lay: list[int]) ->
     --centroid-prompts in bank order), in the run's wording. The horizon is rewritten in years with two decimals,
     as the items' rewrites are, whatever unit the prompt used."""
     a, run, tok = S.args, S.run, S.lcm.tok
-    recs = [r for r in read_jsonl(a.bank / "prompts.jsonl") if r["split"] == a.centroid_split and r["horizon"] is not None]
-    recs = recs[:a.centroid_prompts]
-    shared = {r["uid"] for r in recs} & {it["uid"] for it in S.items}
-    if shared or not recs:
-        raise SystemExit(f"centroids: {len(recs)} prompts in split {a.centroid_split!r}, {len(shared)} of them among the items")
-    prompts = []
+    bank = a.centroid_bank or a.bank
+    recs = [r for r in read_jsonl(bank / "prompts.jsonl") if r["split"] == a.centroid_split and r["horizon"] is not None]
+    if not a.centroid_bank:                    # the items' own bank: its ids name the same prompts
+        shared = {r["uid"] for r in recs} & {it["uid"] for it in S.items}
+        if shared:
+            raise SystemExit(f"centroids: {len(shared)} prompts of split {a.centroid_split!r} are among the items")
+    # a prompt that differs from an item only in its horizon becomes, once rewritten, the item's own rewrite: left out
+    without_horizon = lambda text, span: text[:span[0]] + "\0" + text[span[1]:]
+    item_texts = {without_horizon(it["text"], it["span"]) for it in S.items}
+    prompts, same_text = [], []
     for r in recs:
         text = render(r, a.template)
-        prompts.append({"uid": r["uid"], "text": text, "span": list(horizon_span(text, r["horizon"], a.template)),
-                        "d_far": r["far"]["delay_years"]})
+        span = list(horizon_span(text, r["horizon"], a.template))
+        if without_horizon(text, span) in item_texts:
+            same_text.append(r["uid"])
+        else:
+            prompts.append({"uid": r["uid"], "text": text, "span": span, "d_far": r["far"]["delay_years"]})
+    prompts = prompts[:a.centroid_prompts]
+    if not prompts:
+        raise SystemExit(f"centroids: no prompt with a horizon in split {a.centroid_split!r} of {bank}")
+    S.centroid_source = {"centroid_bank": str(bank), "centroid_prompts_left_out_same_text_as_an_item": same_text}
+    log(f"centroids: {len(prompts)} prompts of split {a.centroid_split!r} of {bank}; {len(same_text)} left out, "
+        f"the same text as an item apart from the horizon: {same_text[:5]}")
     out = None
     with open(S.out / f"centroid_prompts{'' if a.tag == '9' else '_' + a.tag}.jsonl", "w") as f:
         for k, t in enumerate(targets):
@@ -706,9 +720,14 @@ def main() -> None:
     p.add_argument("--centroid-split", default="selection",
                    help="centroids: the prompts the centroids are averaged over: 'selection' (the selection half of "
                         "the items) or a split of the bank other than the items', e.g. extraction")
+    p.add_argument("--centroid-bank", type=Path,
+                   help="centroids: the bank directory --centroid-split is read from (default: --bank). For a test "
+                        "bank that has no split to spare; needs --centroid-split")
     p.add_argument("--centroid-prompts", type=int, help="centroids: only the first N prompts of --centroid-split")
     args = p.parse_args()
     needs_directions = [s for s in ("choice", "pilot", "sweep") if s in args.stages]
+    if args.centroid_bank and args.centroid_split == "selection":
+        p.error("--centroid-bank needs --centroid-split (the split of that bank to average over, e.g. extraction)")
     if needs_directions and not args.directions:
         p.error(f"--directions is required for {needs_directions}")
 
