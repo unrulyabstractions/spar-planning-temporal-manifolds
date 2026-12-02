@@ -276,6 +276,11 @@ uv run python steer_horizon.py --model google/gemma-4-31B-it --out results/gemma
   at the last horizon token by a per-horizon centroid, or move it along the centroids' curve, with straight-line,
   random and shuffled controls), `chord` (interpolation between two horizons' activations), and `choice`, `pilot`,
   `sweep` (fitted directions; they need `--directions`).
+- **Which prompts build the centroids.** By default the selection half of the items (odd pair numbers), which
+  leaves the other half to score on. `--centroid-split extraction` builds them from the bank's extraction prompts
+  instead, rewritten to the same targets: no item contributes to the vectors it is edited with, and all 200 can
+  be scored. `--n-controls` and `--n-shuffles` set how many random and shuffled controls are run; with K controls
+  the smallest possible p-value is 1/(K+1).
 - **Gates inside the run.** A self-patch must leave the readout unchanged; replacing by a vector must equal adding
   the difference; replacing a subspace by the prompt's own activation must change nothing. A batch of one is
   compared with the padded batch.

@@ -29,7 +29,7 @@ from pbank.answers import parse_choice
 from pbank.local_model import LocalChatModel, log
 from steer.edits import ROLE_GENERATED, EditContext
 from steer.hooks import steering
-from steer.layers import capture_all, n_layers
+from steer.layers import capture, capture_all, n_layers
 from steer.sites import locate_label
 
 
@@ -153,6 +153,30 @@ class Runner:
         y = [float(logits[i, ids_[far]] - logits[i, ids_[next(q for q in labs if q != far)]])
              for i, (far, labs) in enumerate(zip(far_labels, labels))]
         return y, acts_out
+
+    @torch.no_grad()
+    def activations(self, texts: list[str], token_indices: list[list[int]], layers: list[int]) -> torch.Tensor:
+        """The activations of prompt texts at the given tokens (per row, counted without padding) and layers:
+        [batch, len(layers), max tokens, d], float32 on the CPU. One padded pass over the model input alone, with no
+        opening and no readout, so it needs no label tokens: for prompts that are not items. The model is causal,
+        so these are the activations a readout pass has at the same tokens."""
+        seqs = [self.chat_ids(t) for t in texts]
+        T = max(map(len, seqs))
+        pad = self.tok.pad_token_id
+        ids = torch.tensor([[pad] * (T - len(s)) + s for s in seqs], device=self.lcm.input_device)
+        am = torch.tensor([[0] * (T - len(s)) + [1] * len(s) for s in seqs], device=self.lcm.input_device)
+        with capture(self.model, layers) as acts:
+            try:
+                self.model(input_ids=ids, attention_mask=am, use_cache=False, logits_to_keep=1)
+            except TypeError:
+                self.model(input_ids=ids, attention_mask=am, use_cache=False)
+        out = torch.zeros(len(texts), len(layers), max(map(len, token_indices)), acts[layers[0]].shape[-1])
+        for i, idx in enumerate(token_indices):
+            pos = [T - len(seqs[i]) + k for k in idx]
+            for j, layer in enumerate(layers):
+                out[i, j, :len(idx)] = acts[layer][i, pos].float().to("cpu")
+        self.n_passes += len(texts)
+        return out
 
     def readout(self, items: list[dict], which: list[int], text_of: Optional[Callable[[int], str]] = None,
                 make_edit=None, capture_of: Optional[Callable[[int], list[int]]] = None):

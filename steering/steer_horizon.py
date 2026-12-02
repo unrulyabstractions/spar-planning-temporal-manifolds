@@ -37,22 +37,27 @@ Stages. Each readout row carries the tag in brackets in its "exp" field:
   centroids [--tag, default 9]
                  every prompt is rewritten to each target horizon and the activation at the last horizon token is
                  captured (rewrites.jsonl; readout rows "text"). The centroid of a target is the mean of those
-                 activations over the selection half (centroids.npz; steer/centroids.py). Arms, all at the last
+                 activations over the selection half (centroids.npz; steer/centroids.py). With --centroid-split
+                 extraction the centroids come instead from the bank's extraction prompts, rewritten to the same
+                 targets (centroid_prompts.jsonl): no item contributes to the vectors it is edited with, and all
+                 items can be scored. Arms, all at the last
                  horizon token, x = the target:
                    own      the prompt's own activation under the rewrite (a patch from the rewritten prompt)
                    replace  the centroid, in place of the activation
                    moveto   the activation plus (centroid - the curve at the prompt's own horizon)
                    sub4     the centroid's coordinates in the centroids' top 4 principal directions only
                  and, x = a shift in decades: `curve` (along the curve from the prompt's own horizon), `line` (the
-                 same along the least-squares line), `shuffleNN` (19 curves with the centroids in random order).
+                 same along the least-squares line), `shuffleNN` (curves with the centroids in random order).
                  A gate first checks that the per-prompt edits act as specified. Targets: 11 values of
                  log10(horizon / far delay) from -0.5 to 0.5, or with --absolute 25 values of log10(years) from
                  -0.2 to 2.2. --extra-arms adds leave-one-out centroids (loo, loo2), straight-line replacements
                  (fitline, chord, lineto), other subspace sizes (sub1, sub2, sub8) and a generation check of
                  `replace`. --controls LAYERS adds, for moveto: lineto_m (the line's direction with moveto's length,
-                 prompt by prompt), randtoJ (9 random directions with that length), shuftoJ (9 shuffled curves).
-                 Layers: --site-layers; the layer where `replace` follows the target best on the selection half is
-                 recorded as rule_layer.
+                 prompt by prompt), randtoJ (random directions with that length), shuftoJ (shuffled curves);
+                 --n-controls of each (default 9). --n-shuffles sets the number of shuffleNN curves (default 19).
+                 Layers: --site-layers; the layer where `replace` follows the target best on the items' selection
+                 half is recorded as rule_layer. That choice uses the items: to keep all items for scoring, give
+                 one layer.
   chord [12]     interpolation between two horizons' activations: for three pairs of horizons, the patch at x in
                  0.1 .. 1.0 of the way from one rewrite's activations to the other's, against the text rewritten to
                  the same point; and how far the real midpoint's activation is from the chord's midpoint.
@@ -85,7 +90,7 @@ from steer.directions import random_directions
 from steer.donors import DONORS, SHIFT, donor_horizon
 from steer.edits import LinearEdit, PatchEdit, RowEdit
 from steer.hooks import at_prompt
-from steer.items import HIGH_RETURN, TEMPLATES, build_item, locate_rewrite
+from steer.items import HIGH_RETURN, TEMPLATES, build_item, horizon_span, locate_rewrite, render
 from steer.layers import n_layers
 from steer.provenance import code_commit
 from steer.readout import Runner, as_list, far_share, from_prompt_end, read_openings, style_of, write_row
@@ -438,20 +443,24 @@ def stage_centroids(S: Session) -> None:
         S.save_text_row(E, "text", t, ys)
     log(f"centroids: rewrites read and captured; {run.rate()}")
 
-    sel_idx = [n for n in all_n if S.sel[n]]
     tt = np.array(targets)
+    if a.centroid_split == "selection":        # the centroid prompts: the selection half of the items themselves
+        source = acts9[:, [n for n in all_n if S.sel[n]]]
+    else:                                      # or another split of the bank, which shares no prompt with the items
+        source = other_split_activations(S, targets, lay)
     # a prompt's own place on the target axis: l, or (absolute targets) log10 of its horizon in years
     own_l = np.clip(np.array([it["l"] + math.log10(it["d_far"]) if absolute else it["l"] for it in items]), targets[0], targets[-1])
     d_log = np.array([math.log10(it["d_far"]) for it in items])
     EK = f"exp{E}"
-    meta = S.meta[EK] = {"targets": targets, "layers": lay, "n_centroid_prompts": len(sel_idx), "max_rewrite_l_error": worst,
-                         "absolute": absolute, "tag": E}
+    meta = S.meta[EK] = {"targets": targets, "layers": lay, "n_centroid_prompts": source.shape[1], "max_rewrite_l_error": worst,
+                         "absolute": absolute, "tag": E, "centroid_split": a.centroid_split,
+                         "n_controls": a.n_controls, "n_shuffles": a.n_shuffles}
     np.savez(S.out / f"centroids{sfx}.npz", targets=tt,
-             **{f"L{layer:02d}": acts9[:, sel_idx, li].mean(1).numpy() for li, layer in enumerate(lay)})
+             **{f"L{layer:02d}": source[:, :, li].mean(1).numpy() for li, layer in enumerate(lay)})
 
     def centroids(li: int) -> Centroids:
-        """Over the selection half, the mean taken in float32 (as centroids.npz stores it)."""
-        return Centroids(tt, acts9[:, sel_idx, li].mean(1).double().numpy())
+        """The mean over the centroid prompts, taken in float32 (as centroids.npz stores it)."""
+        return Centroids(tt, source[:, :, li].mean(1).double().numpy())
 
     patch, add = PatchEdit(), RowEdit("add")
 
@@ -512,14 +521,14 @@ def stage_centroids(S: Session) -> None:
                     arm(f"sub{kk}", t, edit, c.points[k])
         if a.controls is not None and layer in a.controls:
             rng = np.random.default_rng(20261130)
-            units = random_units(9, c.points.shape[1], rng)
-            shuffled = [c.shuffled(rng) for _ in range(9)]
+            units = random_units(a.n_controls, c.points.shape[1], rng)
+            shuffled = [c.shuffled(rng) for _ in range(a.n_controls)]
             sizes = {}
             for k, t in enumerate(targets):
                 sizes[t] = float(np.abs(c.signed_move_length(k, own_l)).mean())
                 arm("lineto_m", t, add, c.matched_line_step(k, own_l))
                 rand = c.scaled(k, own_l, units)
-                for j in range(9):
+                for j in range(a.n_controls):
                     arm(f"randto{j}", t, add, rand[j])
                     arm(f"shufto{j}", t, add, shuffled[j].move(k, own_l))
             m["moveto_mean_norm_by_target"] = sizes
@@ -536,7 +545,7 @@ def stage_centroids(S: Session) -> None:
             arm("curve", dl, add, c.shift(own_l, dl))
             arm("line", dl, add, c.line_step(own_l + dl, own_l))
         rng = np.random.default_rng(20261129)
-        for k in range(19):
+        for k in range(a.n_shuffles):
             cp = c.shuffled(rng)
             for dl in (0.2, -0.2):
                 arm(f"shuffle{k:02d}", dl, add, cp.shift(own_l, dl))
@@ -561,6 +570,43 @@ def stage_centroids(S: Session) -> None:
                 vecs = c.shift(own_l, dl) if kind == "curve" else c.line_step(own_l + dl, own_l)
                 S.generate_arm(f"9:{kind}:{dl:+.1f}", l9, all_n, S.at_last(add, l9, vecs), row_of(kind, dl))
     log(f"centroids done; {run.rate()}")
+
+
+def other_split_activations(S: Session, targets: list[float], lay: list[int]) -> torch.Tensor:
+    """Activations at the last horizon token of the prompts of --centroid-split, each rewritten to each target:
+    [targets, prompts, layers, d]. The prompts are the split's prompts that state a horizon (the first
+    --centroid-prompts in bank order), in the run's wording. The horizon is rewritten in years with two decimals,
+    as the items' rewrites are, whatever unit the prompt used."""
+    a, run, tok = S.args, S.run, S.lcm.tok
+    recs = [r for r in read_jsonl(a.bank / "prompts.jsonl") if r["split"] == a.centroid_split and r["horizon"] is not None]
+    recs = recs[:a.centroid_prompts]
+    shared = {r["uid"] for r in recs} & {it["uid"] for it in S.items}
+    if shared or not recs:
+        raise SystemExit(f"centroids: {len(recs)} prompts in split {a.centroid_split!r}, {len(shared)} of them among the items")
+    prompts = []
+    for r in recs:
+        text = render(r, a.template)
+        prompts.append({"uid": r["uid"], "text": text, "span": list(horizon_span(text, r["horizon"], a.template)),
+                        "d_far": r["far"]["delay_years"]})
+    out = None
+    with open(S.out / f"centroid_prompts{'' if a.tag == '9' else '_' + a.tag}.jsonl", "w") as f:
+        for k, t in enumerate(targets):
+            texts, last = [], []
+            for pr in prompts:
+                h = f"{(1.0 if a.absolute else pr['d_far']) * 10 ** t:.2f} years"
+                text, idx, decoded = locate_rewrite(tok, run.chat_text, pr, h)
+                if decoded.strip() != h:
+                    raise SystemExit(f"{pr['uid']}: rewrite tokens decode to {decoded!r}, not {h!r}")
+                texts.append(text)
+                last.append([idx[-1]])
+                f.write(json.dumps({"uid": pr["uid"], "target": t, "horizon": h}) + "\n")
+            for b in range(0, len(texts), a.batch):
+                acts = run.activations(texts[b:b + a.batch], last[b:b + a.batch], lay)
+                if out is None:
+                    out = torch.zeros(len(targets), len(prompts), len(lay), acts.shape[-1])
+                out[k, b:b + a.batch] = acts[:, :, 0]
+    log(f"centroids: {len(prompts)} prompts of split {a.centroid_split!r} rewritten to {len(targets)} targets and captured; {run.rate()}")
+    return out
 
 
 def stage_chord(S: Session) -> None:
@@ -654,6 +700,13 @@ def main() -> None:
     p.add_argument("--drop-zero", action="store_true", help="centroids: leave out the target 0 (horizon = far delay)")
     p.add_argument("--extra-arms", action="store_true", help="centroids: leave-one-out, straight-line and subspace arms")
     p.add_argument("--controls", type=int, nargs="*", help="centroids: the controls for moveto, at these layers")
+    p.add_argument("--n-controls", type=int, default=9,
+                   help="centroids: how many random directions and how many shuffled curves --controls runs")
+    p.add_argument("--n-shuffles", type=int, default=19, help="centroids: how many shuffled curves the shift arms get")
+    p.add_argument("--centroid-split", default="selection",
+                   help="centroids: the prompts the centroids are averaged over: 'selection' (the selection half of "
+                        "the items) or a split of the bank other than the items', e.g. extraction")
+    p.add_argument("--centroid-prompts", type=int, help="centroids: only the first N prompts of --centroid-split")
     args = p.parse_args()
     needs_directions = [s for s in ("choice", "pilot", "sweep") if s in args.stages]
     if needs_directions and not args.directions:

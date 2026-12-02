@@ -47,8 +47,8 @@ def log_ratio(rec: dict) -> float:
 
 
 def selection_half(rec: dict) -> bool:
-    """Verification pairs with an odd pair number."""
-    return int(rec["pair_id"].lstrip("v")) % 2 == 1
+    """Verification pairs with an odd pair number. False for a prompt that is not in a pair (other splits)."""
+    return rec["pair_id"] is not None and int(rec["pair_id"].lstrip("v")) % 2 == 1
 
 
 # ---- wordings ------------------------------------------------------------------------------------------------------

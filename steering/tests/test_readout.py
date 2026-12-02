@@ -149,3 +149,12 @@ def test_read_openings_on_a_real_tokenizer():
     with pytest.raises(ValueError):
         read_openings(tok, items, odd)
     read_openings(tok, items, odd, min_share=0.5)
+
+
+def test_activations_without_an_opening_equal_the_readout_pass_capture(setup):
+    lcm, run, items = setup
+    _, acts = run.readout(items, [0, 1, 3], capture_of=lambda n: items[n]["token_indices"])
+    got = run.activations([items[n]["text"] for n in (0, 1, 3)], [items[n]["token_indices"] for n in (0, 1, 3)], [1, 3])
+    diff = max(float((got[i] - acts[n][[1, 3]]).abs().max()) for i, n in enumerate((0, 1, 3)))
+    print(f"activations {tuple(got.shape)}; max |no-opening pass - readout pass capture| {diff:.2e}")
+    assert got.shape == (3, 2, 3, 32) and diff < 1e-5
