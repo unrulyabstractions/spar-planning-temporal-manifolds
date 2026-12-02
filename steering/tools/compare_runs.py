@@ -7,7 +7,8 @@ difference to be 0), and that a rerun on another machine reproduces a recorded r
 and no changed signs away from 0).
 
   readout.jsonl      rows matched by (exp, arm, layer, x, where): rows only in one directory; per matched row the
-                     largest |difference in y|, and how many items' y changed sign
+                     largest |difference in y|, and how many items' y changed sign; over all rows the median and
+                     95th percentile of |difference|, and the two values wherever the sign differs
   generation.jsonl   rows matched by (arm, layer): replies whose generated token ids differ
   items.jsonl        fields that differ (a field absent in one directory is listed once, not per item)
   centroids*.npz     largest |difference| per array
@@ -93,6 +94,7 @@ def main() -> None:
             if only:
                 report(f"{len(only)} rows only in {name}, e.g. {only[:3]}")
     worst, n_rows, n_flips, n_values, shown = 0.0, 0, 0, 0, 0
+    all_d, flipped = [], []          # every |dy|; (y in A, y in B) where the sign differs
     for k in common:
         ya, yb = ra[k]["y"], [rb[k]["y"][j] for j in to_b]
         if [v is None for v in ya] != [v is None for v in yb]:
@@ -101,6 +103,8 @@ def main() -> None:
         d = [abs(u - v) for u, v in zip(ya, yb) if u is not None]
         flips = sum((u > 0) != (v > 0) for u, v in zip(ya, yb) if u is not None)
         n_values += len(d)
+        all_d += d
+        flipped += [(u, v) for u, v in zip(ya, yb) if u is not None and (u > 0) != (v > 0)]
         n_flips += flips
         if d and max(d) > 0:
             n_rows += 1
@@ -109,6 +113,9 @@ def main() -> None:
                 shown += 1
                 print(f"  {k}: max |dy| {max(d):.4g}, {flips} of {len(d)} signs differ")
     print(f"  {n_values} values compared: {n_rows} of {len(common)} rows differ; largest |dy| {worst:.4g}; {n_flips} signs differ")
+    if n_rows:
+        print(f"  |dy|: median {np.median(all_d):.4g}, 95th percentile {np.quantile(all_d, 0.95):.4g}; "
+              f"where the sign differs, (y in A, y in B): {[(round(u, 3), round(v, 3)) for u, v in flipped[:args.show]]}")
     n_diff += n_rows
 
     # generation
