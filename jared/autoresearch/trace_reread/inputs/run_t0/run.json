@@ -1,0 +1,38 @@
+{
+  "started_utc": "2026-11-25T08:33:59Z",
+  "settings": {
+    "model": "Qwen/Qwen3-8B",
+    "bank_prompts_sha256": "75901a42a31fc674e490561cfccca428199f5196eaa6bef79c34aa4af60d32d9",
+    "thinking": true,
+    "max_new_tokens": 4096,
+    "batch_size": 16,
+    "decoding": {
+      "mode": "sample",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "seed": 0,
+      "source": {
+        "temperature": "model generation_config",
+        "top_p": "model generation_config",
+        "top_k": "model generation_config"
+      }
+    }
+  },
+  "bank_name": "t0_s0",
+  "model": {
+    "model_id": "Qwen/Qwen3-8B",
+    "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "dtype": "torch.bfloat16",
+    "torch": "2.14.1+cu126",
+    "transformers": "5.24.1",
+    "flash_linear_attention": "0.6.0",
+    "gpus": [
+      "NVIDIA A100-SXM4-40GB"
+    ],
+    "offloaded_to": [],
+    "max_memory": null
+  },
+  "code_commit": "unknown",
+  "finished_utc": "2026-11-25T10:31:50Z"
+}
