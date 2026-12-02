@@ -132,6 +132,7 @@ class Run:
                 "forced": float(np.mean([r["forced"] for r in rows])),
                 "dy_natural": dy, "dy_ci": ci, "n_natural": len(nat),
                 "names_target": float(np.mean([bool(t["names_target"]) for t in traces])),
+                "names_both": float(np.mean([bool(t["names_target"]) and t["names_stated"] for t in traces])),
                 "adopts_target": float(np.mean([t["error_decades"] is not None and t["error_decades"] <= th.TOL_DECADES
                                                 for t in traces])),
                 "adopts_stated": float(np.mean([bool(t["adopted_years"]) and th.same_value(
