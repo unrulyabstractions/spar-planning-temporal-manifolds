@@ -143,7 +143,8 @@ With a methods directory that holds each method at several sites (the Gemma run:
   null families; `reward` and `choice` are controls. A methods directory may hold any bundles at one layer (no `caa`
   needed) when `calibration.json` already exists: the nulls then take their typical norm from the first bundle (a
   curve bundle's from its `fit.json`). That is how a confirm run replays `screen.py`'s winner alone.
-- **`--write-span {all,prompt}`** (default `all`): which tokens every edit writes to, in calibrate, replay (every arm,
+- **`--write-span {all,prompt,...}`** (default: `prompt` with thinking on, `all` with it off; an edit written through
+  the reasoning sent 71-100% of L16 traces into repetition loops, `jared/autoresearch/REPORT_2026-11-30.md`): which tokens every edit writes to, in calibrate, replay (every arm,
   nulls and N6 draws included) and gencheck. `all`: prompt and reasoning. `prompt`: each row's own prompt tokens only
   (the patch reading), masked per row in the right-padded batch (`prompt_tokens`); in generation, the prefill pass
   (`steer.hooks` "prompt"). N6's damage is still measured on the neutral texts at every token. `calibration.json`

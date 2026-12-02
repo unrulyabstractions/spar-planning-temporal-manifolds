@@ -555,3 +555,8 @@ def test_continue_greedy_batch_matches_each_row_alone():
     batch = M.continue_greedy(prefixes, max_new_tokens=6)
     assert batch == [M.continue_greedy([p], max_new_tokens=6)[0] for p in prefixes]
     assert all(63 not in row for row in batch)
+
+
+def test_default_write_span_keeps_edits_out_of_the_reasoning_when_thinking_is_on():
+    assert re_.default_write_span(thinking=True) == "prompt"
+    assert re_.default_write_span(thinking=False) == "all"

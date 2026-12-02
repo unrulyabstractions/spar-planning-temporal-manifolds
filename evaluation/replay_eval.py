@@ -50,6 +50,13 @@ ON_SPANS = ("from_horizon_on", "after_options_on")      # spans that go on throu
 STOP_SPAN_RE = re.compile(r"from_horizon_on:(\d+)$")
 
 
+def default_write_span(thinking: bool) -> str:
+    """--write-span when none is given: the prompt's tokens with thinking on, every token with it off. An edit written
+    through the reasoning derails it: at L16 the + steer sent 71-100% of traces into repetition loops, against 23% in
+    the noop (jared/autoresearch/REPORT_2026-11-30.md, S)."""
+    return "prompt" if thinking else "all"
+
+
 def reasoning_stop(span: str) -> int | None:
     """N of a "from_horizon_on:<N>" span (how many generated tokens it edits), None for any other span."""
     m = STOP_SPAN_RE.match(span)
@@ -710,9 +717,9 @@ def build_arms(args, cfg: dict) -> list[dict]:
 
 
 def patch_arms(md: dict, k_null: int) -> list[dict]:
-    """The patching arms (patching.py), all at x = ±1 (source horizon 10x longer / shorter): the text rewrite, the full
-    patch, a subspace patch per bundle in the methods directory (its direction or curve PCs), and k_null null bases of
-    each subspace dimension, drawn from the shared covariance-matched draws."""
+    """The patching arms (patching.py), all at x = ±1 (source horizon one step longer / shorter, --patch-source): the
+    text rewrite, the full patch, a subspace patch per bundle in the methods directory (its direction or curve PCs),
+    and k_null null bases of each subspace dimension, drawn from the shared covariance-matched draws."""
     from steer.methods import load
     arms = [{"arm": "patch:text", "family": "patch", "kind": "text", "x": 1.0, "basis": "text", "k": None},
             {"arm": "patch:full", "family": "patch", "kind": "patch", "x": 1.0, "basis": "full", "k": None}]
@@ -1534,9 +1541,11 @@ def main(argv=None):
                    help="also replay the patching arms (patching.py; write span horizon or from_horizon): text "
                         "rewrite, full patch, a subspace patch per bundle, and --patch-k null bases per dimension")
     p.add_argument("--patch-k", type=int, default=9, help="null bases per subspace dimension (covariance draws)")
-    p.add_argument("--patch-source", default="scale", choices=sorted(patching.SOURCES),
-                   help="the text and patch arms' source horizon: the number times 10^±1 (scale), or the unit one rung "
-                        "up or down (unit: '7 years' -> '7 decades' / '7 months', so every phrase token lines up)")
+    p.add_argument("--patch-source", default="unit", choices=sorted(patching.SOURCES),
+                   help="the text and patch arms' source horizon: the unit one rung up or down (unit, the default: "
+                        "'7 years' -> '7 decades' / '7 months', so every phrase token lines up), or the number "
+                        "times 10^±1 (scale: changes digit tokens a horizon-last patch cannot reach; thinking on, "
+                        "patch:full moved odd y +0.25 with scale against +6.34 with unit, REPORT_2026-11-29b)")
     p.add_argument("--arms", nargs="+", help="replay only these arms, families or methods (e.g. caa curve-snap "
                                              "covariance); default every arm")
     p.add_argument("--gen-arms", nargs="+", default=["caa", "isotropic[0]", "curve-displace"],
@@ -1560,9 +1569,10 @@ def main(argv=None):
                         "differ only by their edit")
     p.add_argument("--gen-samples", type=int, default=1,
                    help="generation check on a sampled baseline: passes per arm, seeds seed..seed+n-1 (greedy: 1)")
-    p.add_argument("--write-span", choices=WRITE_SPANS, default="all",
+    p.add_argument("--write-span", choices=WRITE_SPANS,
                    help="tokens every edit writes to (calibrate, replay, gencheck): all = prompt and reasoning; "
-                        "prompt = each prompt's own tokens (in generation: the prefill pass)")
+                        "prompt = each prompt's own tokens (in generation: the prefill pass). Default: prompt with "
+                        "thinking on, all with it off (default_write_span)")
     p.add_argument("--tf32", action="store_true", help="TF32 matmuls on CUDA (faster, less precise float32)")
     args = p.parse_args(argv)
     if args.tf32:
@@ -1570,6 +1580,7 @@ def main(argv=None):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     settings = run_settings(Path(args.run))
+    args.write_span = args.write_span or default_write_span(settings["thinking"])
     write_json(out / "settings.json", {"args": vars(args), "run": settings})
     M = Model(settings["model_id"])
     layer = methods_layer(method_dirs(Path(args.methods), args.site))

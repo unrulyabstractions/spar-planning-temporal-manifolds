@@ -303,6 +303,21 @@ def test_main_report_only(tmp_path):
         te.main(["report", "--t0-out", str(tmp_path / "nowhere"), *common])
 
 
+def test_main_takes_the_write_span_of_t0s_calibration(tmp_path):
+    """T0's strength holds for the span it was calibrated at: the transfer uses that span, and refuses another."""
+    t0, banks, out = make_runs(tmp_path)
+    cal = json.loads((t0 / "calibration.json").read_text())
+    (t0 / "calibration.json").write_text(json.dumps({**cal, "write_span": "prompt"}))
+    (tmp_path / "t0run").mkdir()
+    (tmp_path / "t0run" / "run.json").write_text(json.dumps({"settings": {**SETTINGS, "model": "toy/model"}}))
+    common = ["--banks", str(banks), "--t0-bank", "b", "--t0-run", str(tmp_path / "t0run"), "--activations", "a",
+              "--methods", "m", "--draws", "d", "--out", str(out), "--t0-out", str(t0)]
+    te.main(["report", *common])
+    assert json.loads((out / "settings.json").read_text())["args"]["write_span"] == "prompt"
+    with pytest.raises(SystemExit, match="made with prompt"):
+        te.main(["report", "--write-span", "all", *common])
+
+
 def test_analyze_main_unchanged_on_t0(tmp_path):
     """analyze.py's report card, now built from arm_results and compare_to_nulls, on a hand-made T0 run."""
     t0 = tmp_path / "t0"

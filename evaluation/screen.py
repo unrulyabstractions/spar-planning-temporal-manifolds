@@ -148,6 +148,8 @@ def cmd_screen(args) -> None:
         sys.exit("bundle directory names must be unique: they key screen.jsonl")
     patch_bundles, patch_layers = getattr(args, "patch_bundles", None) or [], getattr(args, "patch_layers", None) or []
     patches = patch_configs(patch_bundles, patch_layers) if (patch_bundles or patch_layers) else {}
+    if not args.write_span:
+        args.write_span = [rv.default_write_span(rv.run_settings(Path(args.run))["thinking"])]
     patch_spans = [span for span in args.write_span if span in patching.PATCH_SPANS]
     if patches and not patch_spans:
         sys.exit("patch baselines need --write-span horizon and/or from_horizon")
@@ -350,7 +352,8 @@ def main(argv=None):
     s.add_argument("--patch-bundles", nargs="+", default=[],
                    help="bundles whose direction or curve PCs are patch subspaces (a baseline per bundle and span)")
     s.add_argument("--patch-layers", nargs="+", type=int, default=[], help="layers of the full patch baseline")
-    s.add_argument("--write-span", nargs="+", choices=rv.WRITE_SPANS, default=["all"])
+    s.add_argument("--write-span", nargs="+", choices=rv.WRITE_SPANS,
+                   help="spans to screen (default: replay_eval.default_write_span for the run's thinking mode)")
     s.add_argument("--replay-dtype", default="float32", choices=["float32", "bfloat16"])
     s.add_argument("--tf32", action="store_true",
                    help=f"TF32 matmuls, if unsteered y moves by <= {TF32_MAX_DIFF} logits on every screen item")

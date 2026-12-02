@@ -622,10 +622,13 @@ def main(argv=None):
                      f"{r.get('plateau_high_plus', float('nan')):.2f} | {r.get('label_mass_plus', float('nan')):.3f} / "
                      f"{r.get('label_mass_minus', float('nan')):.3f} |")
     if any(r["family"] == "patch" for r in res.values()):
-        L += ["", "Patch arms (patching.py) use a source prompt whose horizon is 10x longer (+) or shorter (-). "
+        source = {"unit": "one unit rung longer (+) or shorter (-) ('7 years' -> '7 decades' / '7 months')",
+                  "scale": "10x longer (+) or shorter (-)",
+                  "ladder": "one rung up (+) or down (-) the phrase ladder"}.get(run_args.get("patch_source", "scale"))
+        L += ["", f"Patch arms (patching.py) use a source prompt whose horizon is {source}. "
               "patch:text rewrites the horizon in the prompt and keeps the reasoning: with the reasoning teacher-"
-              "forced it is the most a prompt-side horizon change can do here (2026-11-28, Qwen3-8B: meaning "
-              "+0.52, Δlog10 H* 0.00; the fixed reasoning dominates the answer). patch:full replaces the whole "
+              "forced it is the most a prompt-side horizon change can do here (2026-11-28, Qwen3-8B, 10x "
+              "sources: meaning +0.52, Δlog10 H* 0.00; the fixed reasoning dominates the answer). patch:full replaces the whole "
               "state at the patched tokens."]
     L += primary_md(primary)
     L += ["", "## Against the nulls: exploratory (rank p, uncorrected; |null| 95th percentile; PI p: one-sided "

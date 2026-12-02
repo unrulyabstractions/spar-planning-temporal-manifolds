@@ -8,7 +8,9 @@
 # Settings (environment): MODEL, LAYER, THINK (0/1), CAP (max new tokens), BATCH, TAG (run name suffix), K (draws per
 # null family), PY (python), STAGES (which runner stages), GEN_PAIRS, GEN_SAMPLES (generation-check passes on a
 # sampled baseline), DECODING (baseline: auto | greedy | sample; auto samples when thinking is on; an older greedy run
-# resumes only with DECODING=greedy), SITE (which bundles the runner reads; default label).
+# resumes only with DECODING=greedy), SITE (the site the fit, bundles and draws
+# use, and the runner reads; default label), FIT_NAME (default reserved_nonone: the fit uses the bank's
+# splits/reserved_horizons.jsonl fit rows and leaves the "none" regime out).
 # PROMPTING=1 also replays the prompting baseline on T0 (replay_eval.py --prompting; the transfer stage runs it always).
 # Opt-in transfer to the eval types (off by default): TRANSFER=1, with TRANSFER_BANKS (export_evaltype_banks.py's
 # output) and either TRANSFER_SET (a check set, evaluation/transfer_sets/<name>.json: which types, prompts and arms)
@@ -30,6 +32,9 @@ GEN_PAIRS=${GEN_PAIRS:-16}
 GEN_SAMPLES=${GEN_SAMPLES:-1}
 DECODING=${DECODING:-auto}
 SITE=${SITE:-label}
+# the fit: the reserved-horizon split's fit rows, without the "none" regime (275 of CAA's 346 short-class prompts
+# otherwise; every positive result fitted this way, e.g. jared/autoresearch/box_think_steer5.sh:54)
+FIT_NAME=${FIT_NAME:-reserved_nonone}
 STAGES=${STAGES:-"items calibrate n6 replay gencheck"}
 PY=${PY:-$(cd "$(dirname "$0")/.." && pwd)/../PTM_workspace/ptm_env/bin/python}
 
@@ -39,9 +44,9 @@ RUN=${RUN:-${SHORT}__t0_s0__${TAG}}
 BANK=$ROOT/prompt_bank/data/t0_s0
 RUN_DIR=$ROOT/prompt_bank/runs/$RUN
 ACT=$ROOT/steering/activations/$RUN
-FIT=$ROOT/steering/fits/$RUN/default/L${LAYER}_label
+FIT=$ROOT/steering/fits/$RUN/$FIT_NAME/L${LAYER}_${SITE}
 METHODS=$ROOT/steering/methods/$SHORT
-DRAWS=${DRAWS:-$ROOT/evaluation/draws/$RUN/$SHORT/L${LAYER}_label}   # per run: covariance/real_diff depend on the activations
+DRAWS=${DRAWS:-$ROOT/evaluation/draws/$RUN/$SHORT/L${LAYER}_${SITE}}   # per run: covariance/real_diff depend on the activations
 OUT=$ROOT/evaluation/results/$RUN
 THINKFLAG=$([ "$THINK" = 1 ] && echo "" || echo "--no-thinking")
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
@@ -73,28 +78,29 @@ fi
 stamp "fit"
 if [ ! -f "$FIT/fit.json" ] || [ ! -f "$FIT/manifold.npz" ] || [ ! -f "$FIT/directions.npz" ] || [ ! -f "$FIT/fit_uids.jsonl" ]; then
     set_aside "$FIT"
-    (cd "$ROOT/steering" && $PY fit.py --activations "$ACT" --bank "$BANK" --layer "$LAYER")
+    (cd "$ROOT/steering" && $PY fit.py --activations "$ACT" --bank "$BANK" --layer "$LAYER" --site "$SITE" \
+    --uids "$BANK/splits/reserved_horizons.jsonl" --uids-role fit --no-include-none --name "$FIT_NAME")
 fi
 
 stamp "bundle"
 MISSING=()
 for m in caa reward choice curve-snap curve-displace; do
-    d=$METHODS/${m}__${RUN}__default__L${LAYER}_label
+    d=$METHODS/${m}__${RUN}__${FIT_NAME}__L${LAYER}_${SITE}
     [ -f "$d/method.json" ] || { set_aside "$d"; MISSING+=("$m"); }
 done
 [ ${#MISSING[@]} -eq 0 ] || (cd "$ROOT/steering" && $PY bundle.py --fit "$FIT" --activations "$ACT" --methods "${MISSING[@]}")
 METHODS_RUN=$ROOT/evaluation/results/$RUN/methods
 mkdir -p "$METHODS_RUN"
-for d in "$METHODS"/*__"${RUN}"__default__L"${LAYER}"_label; do ln -sfn "$d" "$METHODS_RUN/$(basename "$d")"; done
+for d in "$METHODS"/*__"${RUN}"__"${FIT_NAME}"__L"${LAYER}"_"${SITE}"; do ln -sfn "$d" "$METHODS_RUN/$(basename "$d")"; done
 
 stamp "hook gate with the CAA bundle"
-CAA=$(ls -d "$METHODS"/caa__"${RUN}"__default__L"${LAYER}"_label)
+CAA=$(ls -d "$METHODS"/caa__"${RUN}"__"${FIT_NAME}"__L"${LAYER}"_"${SITE}")
 [ -f "$OUT/hook_gate.ok" ] || { (cd "$ROOT/steering" && $PY tools/check_hook.py --method "$CAA" --bank "$BANK" --n 4 \
     --max-new-tokens 64) && touch "$OUT/hook_gate.ok"; }
 
 stamp "shared draws"
 [ -f "$DRAWS/SHA256SUMS" ] || { set_aside "$DRAWS"; (cd "$ROOT/evaluation" && $PY shared_draws.py make --activations "$ACT" --bank "$BANK/prompts.jsonl" \
-    --model "$MODEL" --layer "$LAYER" --site label --out "draws/$RUN/"); }
+    --model "$MODEL" --layer "$LAYER" --site "$SITE" --out "draws/$RUN/"); }
 
 stamp "replay evaluation: $STAGES"
 (cd "$ROOT/evaluation" && $PY -u replay_eval.py $STAGES --bank "$BANK" --run "$RUN_DIR" --activations "$ACT" \

@@ -481,11 +481,12 @@ def main(argv=None):
     p.add_argument("--replay-batch", type=int, default=16, help="prompts per teacher-forced replay pass")
     p.add_argument("--replay-dtype", default="float32", choices=["float32", "bfloat16"],
                    help="weights during replay (replay_eval.weights_in)")
-    p.add_argument("--write-span", default="all", choices=rv.WRITE_SPANS,
-                   help="tokens the edits write (replay_eval.py --write-span); T0's calibration must have used the same")
+    p.add_argument("--write-span", choices=rv.WRITE_SPANS,
+                   help="tokens the edits write (replay_eval.py --write-span); default and only allowed value: the "
+                        "span of T0's calibration, since its strength holds for that span")
     p.add_argument("--patch", action="store_true", help="also the patching arms (replay_eval.py --patch)")
     p.add_argument("--patch-k", type=int, default=9, help="null bases per subspace dimension")
-    p.add_argument("--patch-source", default="scale", choices=sorted(rv.patching.SOURCES),
+    p.add_argument("--patch-source", default="unit", choices=sorted(rv.patching.SOURCES),
                    help="the patch arms' source horizon (replay_eval.py --patch-source)")
     p.add_argument("--tf32", action="store_true", help="TF32 matmuls on CUDA (faster, less precise float32)")
     p.add_argument("--boot", type=int, default=1000,
@@ -510,6 +511,10 @@ def main(argv=None):
     if not cal_path.exists():
         sys.exit(f"{cal_path} missing: run replay_eval.py calibrate on T0 first (the strength is frozen there)")
     cal = json.loads(cal_path.read_text())
+    t0_span = cal.get("write_span", "all")      # calibration files from before --write-span were all "all"
+    if args.write_span and args.write_span != t0_span:
+        sys.exit(f"--write-span {args.write_span}: T0's calibration ({cal_path}) was made with {t0_span}")
+    args.write_span = t0_span
     settings = rv.run_settings(Path(args.t0_run))
     rv.write_json(out / "settings.json", {"args": vars(args), "run": settings, "calibration": cal})
     model_stages = [s for s in ("baseline", "items", "replay") if s in args.stages]
