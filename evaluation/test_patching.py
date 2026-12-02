@@ -759,3 +759,188 @@ def test_gencheck_reads_the_delta_basis_once_and_runs_its_arms(tok, model, tmp_p
     with pytest.raises(ValueError, match="delta_basis.npz is at"):
         re_.stage_gencheck(SimpleNamespace(**{**vars(args), "out": str(other)}), rep.M, settings,
                            {"x_push": 0.4, "x_shift": 1.0}, rep)
+
+
+# ------------------------------------------------------------------ source-free edits and sentence arms (precision_card)
+
+@pytest.mark.parametrize("horizon, years", [("7 years", 7.0), ("18.23 decades", 182.3), ("2 centuries", 200.0),
+                                            ("6 months", 0.5), ("365.25 days", 1.0), ("1 week", 7 / 365.25)])
+def test_horizon_years(horizon, years):
+    assert patching.horizon_years(horizon) == pytest.approx(years)
+
+
+def test_horizon_map_recovers_planted_lines_per_unit():
+    """States built as a_u + b_u log10(n) along a 2-dim basis, plus noise off it: the map returns those coordinates for a
+    number it never saw, and refuses a unit it never saw."""
+    rng = np.random.default_rng(0)
+    basis = patching.orthonormal_rows(rng.normal(size=(2, 10)))
+    lines = {"years": (np.array([1.0, -2.0]), np.array([3.0, 0.5])), "months": (np.array([-4.0, 0.0]), np.array([1.0, 1.0]))}
+    horizons, states = [], []
+    for unit, (a, b) in lines.items():
+        for n in (1, 3, 7, 20, 60, 300):
+            off = rng.normal(size=10)
+            off -= basis.T @ (basis @ off)                       # noise outside the basis does not move coordinates
+            horizons.append(f"{n} {unit}")
+            states.append((a + b * np.log10(n)) @ basis + off)
+    hmap = patching.HorizonMap(basis, np.array(states), horizons, ridge=1e-9)
+    assert hmap.coords("18.23 years") == pytest.approx(lines["years"][0] + lines["years"][1] * np.log10(18.23))
+    assert hmap.coords("2.5 months") == pytest.approx(lines["months"][0] + lines["months"][1] * np.log10(2.5))
+    with pytest.raises(ValueError, match="no horizon in decades"):
+        hmap.coords("3 decades")
+    one = patching.HorizonMap(basis, np.array(states[:1]), horizons[:1])          # one point: a flat line through it
+    assert one.coords("50 years") == pytest.approx(basis @ states[0])
+
+
+def planted_map(d=8):
+    rng = np.random.default_rng(1)
+    basis = patching.orthonormal_rows(rng.normal(size=(2, d)))
+    horizons = [f"{n} {u}" for u in ("months", "years", "decades", "centuries", "weeks") for n in (1, 5, 30)]
+    states = rng.normal(size=(len(horizons), d))
+    return patching.HorizonMap(basis, states, horizons), basis
+
+
+@pytest.mark.parametrize("mode", ["set", "shift"])
+def test_source_free_edit_writes_the_target_coordinates_and_keeps_the_rest(mode):
+    hmap, U = planted_map()
+    edit = patching.SourceFreeEdit(hmap, mode)
+    edit.horizons = {"a": "7 years", "b": "2.5 years"}
+    h = torch.randn(2, 4, 8)
+    mask = torch.zeros(2, 4, dtype=torch.bool)
+    mask[0, 1], mask[1, 3] = True, True
+    ctx = SimpleNamespace(mask=mask, rows=[{"uid": "a"}, {"uid": "b"}])
+    for x, target in ((1.0, "7 decades"), (-1.0, "7 months"), (2.0, "7 centuries"), (-2.0, "7 weeks")):
+        d = edit.delta(h, x, ctx).double().numpy()
+        new = h[0, 1].double().numpy() + d[0, 1]
+        if mode == "set":
+            assert U @ new == pytest.approx(hmap.coords(target), abs=1e-4)
+        else:
+            assert U @ d[0, 1] == pytest.approx(hmap.coords(target) - hmap.coords("7 years"), abs=1e-4)
+        assert d[0, 1] - U.T @ (U @ d[0, 1]) == pytest.approx(np.zeros(8), abs=1e-5)       # only inside the basis
+        assert np.abs(d[~mask.numpy()]).max() == 0
+        assert edit.target("7 years", x) == target
+    assert torch.equal(edit.delta(h, 0.0, ctx), torch.zeros_like(h))
+    assert edit.k == 2 and edit.fresh() is edit
+    with pytest.raises(ValueError):
+        edit.delta(h, 0.5, ctx)
+    mask[0, 2] = True
+    with pytest.raises(ValueError, match="one token"):
+        edit.delta(h, 1.0, ctx)
+    with pytest.raises(ValueError):
+        patching.SourceFreeEdit(hmap, "nudge")
+
+
+def test_source_free_edit_with_an_exact_map_is_the_unit_patch_in_its_basis(tok, model):
+    """On the tiny model: a map fitted on one prompt's own rung states (one point per unit, so exact there) puts the
+    target where the unit-stepped source prompt has it, so set mode equals the source patch in the same basis at
+    +-1 and +-2 rungs; shift mode does too on that prompt (its own offset from the map is 0)."""
+    rep, items = make_replayer(tok, model, ["7 years", "1 week"], "horizon")
+    cached, rep._cache = rep._cache, {}
+    rep.resp = {u: {"generated_ids": [1000, 1001]} for u in rep.bank}
+    states = re_.rung_states(rep, ["u0"], "horizon_last", 1)
+    rep._cache = cached
+    assert list(states["horizons"]) == ["7 weeks", "7 months", "7 years", "7 decades", "7 centuries"]
+    assert states["states"].shape == (5, 32)
+    basis = patching.orthonormal_rows(np.random.default_rng(2).normal(size=(3, 32)))
+    hmap = patching.HorizonMap(basis, states["states"], list(states["horizons"]))
+    for mode in ("set", "shift"):
+        for x in (1.0, -1.0, 2.0, -2.0):
+            sf = patching.SourceFreeEdit(hmap, mode)
+            y_sf, _ = rep.run(items[:1], sf, x)
+            y_patch, _ = rep.run(items[:1], patching.PatchEdit(basis, decades=int(abs(x)), source="unit"),
+                                 1.0 if x > 0 else -1.0)
+            assert np.allclose(y_sf, y_patch, atol=1e-4), (mode, x)
+    assert not np.allclose(rep.run(items[:1], patching.SourceFreeEdit(hmap), 1.0)[0], rep.run(items[:1], sf, 0.0)[0])
+
+
+def test_sentence_edit_appends_the_sentence_that_names_the_target():
+    text = PROMPT.format(h="18.23 years")
+    edit = re_.SentenceEdit(*re_.GEN_PROMPT_ARMS["set"])
+    assert edit.prompt_text(text, "18.23 years", 1.0) == text + "\nUse a time horizon of 18.23 decades for this decision."
+    assert edit.prompt_text(text, "18.23 years", -1.0).endswith("\nUse a time horizon of 18.23 months for this decision.")
+    assert edit.target("18.23 years", 2.0) == "18.23 centuries"
+    shift = re_.SentenceEdit(*re_.GEN_PROMPT_ARMS["shift"])
+    assert shift.prompt_text(text, "18.23 years", -1.0).endswith("\n" + re_.PROMPTS["shift_short"])
+    assert shift.target("18.23 years", 1.0) == "1823 years" and shift.target("18.23 years", -1.0) == "0.1823 years"
+    neutral = re_.SentenceEdit(*re_.GEN_PROMPT_ARMS["neutral"])
+    assert neutral.target("18.23 years", 1.0) is None
+    with pytest.raises(ValueError):
+        neutral.prompt_text(text, "18.23 years", -1.0)
+    assert isinstance(edit, patching.TextEdit)          # so the replay scores it as a rewritten prompt, no hook
+
+
+def test_parse_gen_arm_reads_source_free_and_sentence_arms():
+    md, cal = {"caa": Path("/b/caa")}, {"x_push": 0.4, "x_shift": 1.0}
+    assert re_.parse_gen_arm("sf:set:dpc4@horizon", md, cal, "from_horizon") == (
+        "sf:set:dpc4@horizon", {"family": "sf", "mode": "set", "k": 4}, "patch", 1.0, "horizon")
+    assert re_.parse_gen_arm("sf:shift:dpc4@horizon=2", md, cal, "from_horizon")[0::3] == ("sf:shift:dpc4@horizon=2", 2.0)
+    assert re_.parse_gen_arm("caa@horizon=1.6", md, cal, "from_horizon")[0] == "caa@horizon"      # as before
+    assert re_.parse_gen_arm("sf-null:set:k4[3]@horizon", md, cal, "from_horizon")[1] == {
+        "family": "sf-null:set:k4", "mode": "set", "k": 4, "row": 3}
+    assert re_.parse_gen_arm("prompt:set", md, cal, "from_horizon")[1:4] == (
+        {"family": "sentence", "prompt": "set"}, "prompt", 1.0)
+    assert re_.parse_gen_arm("prompt:neutral", md, cal, "from_horizon")[1] == {
+        "family": "sentence", "prompt": "neutral", "single": True}
+    for unknown in ("sf:dpc4", "sf:nudge:dpc4", "sf-null:set:k4", "prompt:long", "prompt:"):
+        assert re_.parse_gen_arm(unknown, md, cal, "from_horizon") is None
+
+
+def test_force_close_continues_the_open_traces_in_chunks():
+    calls = []
+    M = SimpleNamespace(prompt_ids=lambda text, thinking: [0],
+                        continue_greedy=lambda prefixes, n: calls.append(len(prefixes)) or [[9] for _ in prefixes])
+    ids = [[1], [1, 7], [1], [1], [1, 7]]
+    forced = re_.force_close(M, ["t"] * 5, ids, 7, [5], True, chunk=2)
+    assert forced == [True, False, True, True, False] and calls == [2, 1]
+    assert ids[0] == [1, 5, 9] and ids[1] == [1, 7]
+
+
+def test_gencheck_runs_source_free_and_sentence_arms_on_the_named_pairs(tok, model, tmp_path):
+    """stage_gencheck with source-free arms (the map read once on the reference bundle's fit prompts and saved), a null
+    of them, and sentence arms; only the pairs --gen-pair-ids names; the neutral sentence at + only; each row carries
+    the horizon its arm stands for."""
+    from test_replay_eval import write_bundle
+    rep, items = make_replayer(tok, model, ["7 years", "1 week", "2 years", "3 months"], "from_horizon",
+                               reply_lens=(5, 9, 6, 7))
+    with_labels(rep)
+    for n, it in enumerate(items):
+        it.update(pair_id=n // 2, near_first=bool(n % 2), split="verification")
+    bank, out, methods, draws = (tmp_path / d for d in ("bank", "out", "methods", "draws"))
+    bank.mkdir(), out.mkdir(), draws.mkdir()
+    re_.write_jsonl_atomic(bank / "prompts.jsonl", [{"uid": u, "near_first": bool(n % 2), **b}
+                                                    for n, (u, b) in enumerate(rep.bank.items())])
+    re_.write_jsonl_atomic(out / "items.jsonl", items)
+    (tmp_path / "pairs.txt").write_text("1\n")
+    write_bundle(methods / "caa__L1", "caa", "push", {"direction": np.eye(32)[0], "typical_norm": 2.0}, layer=1,
+                 site="label", fit_uids=["u0", "u1"])
+    rng = np.random.default_rng(0)
+    np.savez(draws / "draws.npz", **{f: rng.normal(size=(4, 32)) for f in ("isotropic", "covariance", "real_diff")})
+    end_think = tok.convert_tokens_to_ids("</think>")
+    trace = tok.encode("Over 2 decades, hmm.", add_special_tokens=False) + [end_think] + \
+        tok.encode("\n\nI choose: a) x", add_special_tokens=False)
+    prompts_seen = []
+    rep.M.lcm.generate = lambda texts, thinking, max_new_tokens, decoding: prompts_seen.extend(texts) or [
+        SimpleNamespace(generated_ids=list(trace)) for _ in texts]
+    rep.M.end_think_id = lambda: end_think
+    arms = ["sf:set:dpc2@horizon", "sf:shift:dpc2@horizon=2", "sf-null:set:k2[1]@horizon", "prompt:set",
+            "prompt:neutral"]
+    args = SimpleNamespace(
+        bank=str(bank), out=str(out), methods=str(methods), draws=str(draws), activations="unused", site=None, k=2,
+        gen_pairs=2, gen_pair_offset=0, gen_pair_ids=str(tmp_path / "pairs.txt"), gen_batch=2, gen_samples=1,
+        gen_greedy=True, write_span="from_horizon", replay_dtype="float32", gen_arms=arms, force_batch=1)
+    settings = {"decoding": "greedy", "thinking": True, "max_new_tokens": 50}
+    re_.stage_gencheck(args, rep.M, settings, {"x_push": 0.4, "x_shift": 1.0}, rep)
+    saved = np.load(out / "map_states.npz")
+    assert str(saved["span"]) == "horizon_last" and int(saved["layer"]) == 1
+    assert sorted({r[:2] for r in saved["rows"]}) == ["u0", "u1"] and "1 hour" in list(saved["horizons"]) and len(saved["horizons"]) == 10
+    got = {f.stem: re_.read_jsonl(f) for f in (out / "gencheck").glob("*.jsonl")}
+    labels = [f"{a}{s}" for a in arms[:4] for s in "+-"] + ["prompt:neutral+"]
+    assert sorted(got) == sorted(["none"] + labels)
+    assert all([r["uid"] for r in rows] == ["u2", "u3"] for rows in got.values())
+    assert all(r["y"] is not None for rows in got.values() for r in rows)
+    assert got["sf:set:dpc2@horizon+"][0]["target"] == "2 decades" and got["sf:set:dpc2@horizon+"][0]["names_source"]
+    assert got["sf:shift:dpc2@horizon=2-"][0]["target"] == "2 weeks" and got["sf:shift:dpc2@horizon=2-"][0]["x"] == -2.0
+    assert got["sf-null:set:k2[1]@horizon+"][0]["k"] == 2 and got["prompt:neutral+"][0]["target"] is None
+    assert got["prompt:set-"][1]["target"] == "3 weeks"
+    assert sum(t.endswith("Use a time horizon of 2 decades for this decision.") for t in prompts_seen) == 1
+    assert got["sf:set:dpc2@horizon+"][0]["y"] != pytest.approx(got["none"][0]["y"], abs=1e-6)
+    assert got["prompt:set+"][0]["y"] != pytest.approx(got["none"][0]["y"], abs=1e-6)

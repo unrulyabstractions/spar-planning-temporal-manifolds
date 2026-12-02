@@ -49,6 +49,7 @@ def scaled_horizon(horizon: str, decades: int) -> str:
 
 UNITS = ["second", "minute", "hour", "day", "week", "month", "year", "decade", "century"]
 PLURAL = {**{u: u + "s" for u in UNITS}, "century": "centuries"}
+SINGULAR = {**{p: u for u, p in PLURAL.items()}, **{u: u for u in UNITS}}     # unit word -> its singular
 
 
 def unit_stepped_horizon(horizon: str, steps: int) -> str:
@@ -57,10 +58,9 @@ def unit_stepped_horizon(horizon: str, steps: int) -> str:
     for Qwen3, so unlike scaled_horizon the source has the target's token count and every token of the phrase lines
     up; only the unit token differs. The factor depends on the rung (years -> decades x10, -> months /12)."""
     number, unit = horizon.split(" ", 1)
-    singular = {**{p: u for u, p in PLURAL.items()}, **{u: u for u in UNITS}}
-    if unit not in singular:
+    if unit not in SINGULAR:
         raise ValueError(f"{horizon!r}: the unit is not one of {UNITS}")
-    i = UNITS.index(singular[unit]) + steps
+    i = UNITS.index(SINGULAR[unit]) + steps
     if not 0 <= i < len(UNITS):
         raise ValueError(f"{horizon!r}: no unit {steps:+d} rungs away")
     return f"{number} {UNITS[i] if unit in UNITS else PLURAL[UNITS[i]]}"
@@ -91,6 +91,31 @@ def ladder_stepped_horizon(horizon: str, steps: int) -> str:
 
 
 SOURCES = {"scale": scaled_horizon, "unit": unit_stepped_horizon, "ladder": ladder_stepped_horizon}
+
+YEARS_PER_UNIT = {"second": 1 / 31_557_600, "minute": 1 / 525_960, "hour": 1 / 8_766, "day": 1 / 365.25,
+                  "week": 7 / 365.25, "month": 1 / 12, "year": 1.0, "decade": 10.0, "century": 100.0}
+
+
+def split_horizon(horizon: str) -> tuple[float, str]:
+    """("7.5 decades") -> (7.5, "decade"): the number and the singular unit of a numeric horizon."""
+    number, unit = horizon.split(" ", 1)
+    if unit not in SINGULAR:
+        raise ValueError(f"{horizon!r}: the unit is not one of {UNITS}")
+    return float(number), SINGULAR[unit]
+
+
+def horizon_years(horizon: str) -> float:
+    """A numeric horizon in years (Julian years: "365.25 days" is one year)."""
+    number, unit = split_horizon(horizon)
+    return number * YEARS_PER_UNIT[unit]
+
+
+def whole_steps(x: float) -> int:
+    """x as a whole number of steps (the text and source-free arms move the horizon by whole rungs)."""
+    steps = int(round(x))
+    if steps != x:
+        raise ValueError(f"this arm moves the horizon by whole steps, not {x}")
+    return steps
 
 
 def source_horizon(horizon: str, steps: int, source: str = "scale") -> str:
@@ -208,10 +233,11 @@ class TextEdit:
         self.source = source
 
     def prompt_text(self, text: str, horizon: str, x: float) -> str:
-        steps = int(round(x))
-        if steps != x:
-            raise ValueError(f"the text arm moves the horizon by whole steps, not {x}")
-        return with_horizon(text, horizon, source_horizon(horizon, steps, self.source))
+        return with_horizon(text, horizon, self.target(horizon, x))
+
+    def target(self, horizon: str, x: float) -> str:
+        """The horizon the rewritten prompt states."""
+        return source_horizon(horizon, whole_steps(x), self.source)
 
 
 class PatchEdit:
@@ -277,6 +303,10 @@ class PatchEdit:
         """The same patch with no source states read yet (the scoring pass re-reads them under its own weights)."""
         return PatchEdit(self.basis, self.decades, self.source, self.complement)
 
+    def target(self, horizon: str, x: float) -> str:
+        """The horizon this edit at request x stands for: its source prompt's."""
+        return source_horizon(horizon, self.decades * (1 if x > 0 else -1), self.source)
+
 
 class MeanDeltaEdit(PatchEdit):
     """h <- h + |x| * the patch's mean change at the patch span: +x adds mean_up, the average of source - target over
@@ -304,4 +334,75 @@ class MeanDeltaEdit(PatchEdit):
             if len(pos) != len(mean):
                 raise ValueError(f"{ctx.rows[i]['uid']}: {len(pos)} positions but a mean change over {len(mean)}")
             out[i, pos] = abs(float(x)) * mean
+        return out
+
+
+# ------------------------------------------------------------------ source-free edits (precision_card/SPEC.md)
+
+class HorizonMap:
+    """Where a stated horizon puts the unit token in a subspace, as a function of the horizon alone: coordinates
+    c(horizon) = a_u + b_u * log10(number) in the rows of `basis` [k, d], one intercept and slope per unit u, fitted by
+    least squares on states [n, d] of prompts stating `horizons` (the fit prompts at several unit rungs; no item under
+    test). The slope is ridge-shrunk (`ridge`) so a unit seen with one number gets a flat line, not a wild one."""
+
+    def __init__(self, basis: np.ndarray, states: np.ndarray, horizons, ridge: float = 1.0):
+        self.basis = np.atleast_2d(np.asarray(basis, dtype=np.float64))
+        coords = np.asarray(states, dtype=np.float64) @ self.basis.T              # [n, k]
+        parsed = [split_horizon(h) for h in horizons]
+        self.lines = {}                                                             # unit -> [2, k]: a, b
+        for unit in sorted({u for _, u in parsed}):
+            rows = [i for i, (_, u) in enumerate(parsed) if u == unit]
+            X = np.array([[1.0, np.log10(parsed[i][0])] for i in rows])
+            self.lines[unit] = np.linalg.solve(X.T @ X + np.diag([0.0, ridge]), X.T @ coords[rows])
+
+    def coords(self, horizon: str) -> np.ndarray:
+        number, unit = split_horizon(horizon)
+        if unit not in self.lines:
+            raise ValueError(f"{horizon!r}: the map saw no horizon in {unit}s")
+        a, b = self.lines[unit]
+        return a + b * np.log10(number)
+
+
+class SourceFreeEdit(PatchEdit):
+    """A horizon edit with no source prompt: at the unit token, the coordinates in the map's basis are set to where the
+    map puts the target horizon (the stated one x unit rungs away), and every other direction is kept:
+      set    h <- h + U^T (c(target) - U h)
+      shift  h <- h + U^T (c(target) - c(stated)): the item's own offset from the map is kept.
+    x is a whole number of rungs (+-1, +-2). A PatchEdit so that it takes the patch spans (horizon_last) in generation
+    and scoring; prepare reads each item's stated horizon, no states."""
+
+    MODES = ("set", "shift")
+
+    def __init__(self, hmap: HorizonMap, mode: str = "set"):
+        if mode not in self.MODES:
+            raise ValueError(f"mode must be one of {self.MODES}, not {mode!r}")
+        super().__init__(basis=hmap.basis)
+        self.hmap, self.mode = hmap, mode
+        self.horizons: dict = {}                                                    # uid -> stated horizon
+
+    def prepare(self, rep, items, span: str, layer: int) -> None:
+        if span != "horizon_last":
+            raise ValueError(f"a source-free edit writes the unit token (horizon_last), not {span!r}")
+        self.horizons.update({it["uid"]: rep.bank[it["uid"]]["horizon"] for it in items})
+
+    def fresh(self) -> "SourceFreeEdit":
+        return self
+
+    def target(self, horizon: str, x: float) -> str:
+        return unit_stepped_horizon(horizon, whole_steps(x))
+
+    def delta(self, h: torch.Tensor, x, ctx) -> torch.Tensor:
+        out = torch.zeros(h.shape, dtype=torch.float32, device=h.device)
+        if float(x) == 0:
+            return out
+        U = torch.as_tensor(self.basis, dtype=torch.float32, device=h.device)
+        for i, row in enumerate(ctx.rows):
+            pos = ctx.mask[i].nonzero().squeeze(1)
+            if len(pos) != 1:
+                raise ValueError(f"{row['uid']}: a source-free edit writes one token, not {len(pos)}")
+            stated = self.horizons[row["uid"]]
+            want = torch.as_tensor(self.hmap.coords(self.target(stated, x)), dtype=torch.float32, device=h.device)
+            have = h[i, pos].float() @ U.T if self.mode == "set" else \
+                torch.as_tensor(self.hmap.coords(stated), dtype=torch.float32, device=h.device)
+            out[i, pos] = (want - have) @ U
         return out
