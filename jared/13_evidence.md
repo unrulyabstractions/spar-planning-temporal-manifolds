@@ -236,6 +236,68 @@ specifically but saturates. Against.**
 
 ![E14 geometry](../../results/horizon/exp14_Qwen3-8B_phrase/geometry.png)
 
+## H. Thinking on, reasoning regenerated: patching, steering and readouts (2026-11-28 to 12-02)
+
+All Qwen3-8B, T0 template unless stated, greedy, fp32 scoring, 48-item verification sets. Odd y = (y₊ − y₋)/2 in
+logits. Reports are in `autoresearch/`.
+
+**H1. Most of a horizon change reaches the answer through regenerated reasoning. Supported (one run).**
+- Rewriting the horizon in the prompt moves the regenerated answer +4.28 [2.71, 5.80]. With the old reasoning
+  replayed, the same rewrite moves it +0.52.
+- Force-closed traces read y ≈ −1 against ≈ −6 for natural ones, so every later result is also given on natural traces.
+- Numbers: `REPORT_2026-11-29.md`.
+
+**H2. Patching the horizon's unit token from a prompt one unit rung away moves the regenerated answer, and the
+reasoning restates the source horizon. Supported (one model; transfers to three domains).**
+- L16 +4.48 [3.23, 5.72], L8 +5.93, L24 +2.08; the trace names the source horizon in 96–100% of traces.
+- city_values +7.47, public_health +3.47, coding_agent +3.53 (names the source 81–100%).
+- Numbers: `REPORT_2026-11-30b.md`, `REPORT_2026-11-30c.md` (L, X).
+
+**H3. On written durations, 4 delta directions (dpc4) carry the patch; on phrase horizons they carry nothing.
+Supported (k chosen on the reported items).**
+- Explicit: dpc4 +3.87 (86% of the full patch), its complement +0.02, random 4-dim bases +0.04 to +1.11.
+- Phrases ("until preschool", "the long term"): the full patch +2.06 / +2.83, dpc4 +0.24 / −0.62, the complement
+  carries all of it.
+- A fixed mean offset in the same 4 dims fails (+0.82): a working edit writes per-prompt coordinates.
+- Numbers: `REPORT_2026-11-30c.md` (R, S), `REPORT_2026-12-01.md` §4.
+
+**H4. An edit with no donor prompt sets the horizon on held-out items. Pre-registered, C1 partial.**
+- Move the unit token's dpc4 coordinates (L8) to where a per-unit map puts the target: +4.44 [2.99, 5.87] on offset 1,
+  above all 6 random 4-dim nulls (p = 1/7, the floor); 77% of + traces adopt the target.
+- Equal to the donor's own dpc4 coordinates (ratio 0.99 [0.78, 1.25]); 0.67 [0.48, 0.89] of the full donor patch
+  against a 0.70 bar.
+- Numbers: `autoresearch/precision_card/REPORT.md`.
+
+**H5. Against prompting, the edit wins only over instructions that conflict with the stated horizon. Pre-registered:
+C2 passes with a qualification, C3 (dose) fails.**
+- "Use a time horizon of X" (+0.71): the model reads it as a typo and keeps the stated horizon. The edit's adopted
+  horizon is 0.49 decades closer to the target.
+- E22's 100× sentence: +1.58, and the short side force-closes 62% of traces (noop 19%); the edit at the same dose
+  +4.31, with 0.20 less forcing.
+- Rewriting the stated number beats the edit (adopted error 0.30 decades lower; the edit reaches 0.73 of its effect).
+- ±2 is no stronger than ±1: the edit never makes the reasoning adopt centuries.
+- Numbers: `autoresearch/precision_card/REPORT.md`.
+
+**H6. The answer follows the reasoning the patch causes, not the horizon the reasoning restates. Pre-registered:
+T1 killed, T3 passed.**
+- Teacher-forced 2×2 on the L16 patch: unedited prompt + patched trace 74% [68, 78] of the full effect; patched prompt
+  + unedited trace 20% [15, 27]; every restated horizon rewritten in the unedited trace 5% [2, 8].
+- Same split for dpc4 (85% via the trace), L8 (65%), L24 (93%; direct route 0), city_values (71%).
+- Numbers: `autoresearch/trace_reread/REPORT.md`.
+
+**H7. Additive steering with thinking on does not beat its nulls. Against.**
+- CAA, the curve, a mean offset, and steering from the horizon through the reasoning: inside random or shuffled-label
+  nulls, or the reasoning loops: at ¼–½ strength through the reasoning, 33–71% of + traces hit the cap (noop 23%),
+  and shuffled-label curve refits reproduce the whole pattern.
+- Numbers: `REPORT_2026-11-29.md`, `REPORT_2026-11-30.md`, `REPORT_2026-11-30b.md`, `REPORT_2026-11-30c.md` (N).
+
+**H8. The horizon readout is a written-duration code, not the horizon the model acts on. Pre-registered: K2 killed.**
+- The L16 curve reads durations in ordinary text in order (0.94), but ages and "time since" read the same way.
+- On 75 number-free cues, the horizon the model acts on (switch point of a far-delay sweep; recovers explicit horizons
+  at Spearman 1.00): pre-registered interval 0.76, the model's own estimate 0.73, the cue readout 0.63, prompt end 0.47.
+- Thinking off, life events act like no horizon; thinking on, the reasoning converts them and the choice follows (0.96).
+- Numbers: `autoresearch/implied_revealed/REPORT.md`, `autoresearch/curve_outside_toy/REPORT.md`.
+
 ## F. Not covered by a figure
 
 - **Behavior and coherence** (`11` §4):

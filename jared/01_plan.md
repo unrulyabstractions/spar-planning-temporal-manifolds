@@ -75,3 +75,20 @@ So a method that fails the current pipeline cannot be told apart from a test tha
 
 - 2026-11-19: focus moves from the Qwen3-8B representation study to the evaluation pipeline. Areas (a) and
   (b); changes go to `../evaluation/` as PRs; development model Qwen3-1.7B, thinking on.
+- 2026-12-02: thinking-on rounds 1-4 and three pre-registered experiments (precision card, trace re-read, implied
+  horizons; $6 each, ~$6.7 spent in all) merged on branch `jared-merge`. Claims and grades: `13_evidence.md` §H.
+  - Additive steering does not beat prompting with thinking on; replacing the unit token's state does, and an edit
+    with no donor prompt works on held-out items. Its edge over prompting is that it changes what the model takes
+    the stated horizon to be with nothing in the prompt to contradict; it is not more precise than stating a
+    different horizon.
+  - The answer follows the reasoning the edit causes (74%), not the restated number (5%).
+  - The horizon readout is a written-duration code; as a monitor of implied horizons it loses to the text.
+- 2026-12-02, pipeline: none of `evaluation/patching.py` or the gencheck rewrite (regenerated-reasoning patching,
+  force-close, fp32 scoring, nulls in gencheck) is on `main`. Candidates for a curated PR to Augusto: unit-rung
+  source, gencheck rewrite (changes defaults), PI p, complement, dpc, the source-free edit with its nulls, prompting
+  arms read after generation, and the bug fixes (transfer `--write-span`, force-close, `source_states`,
+  `names_horizon`). Fix first: one shared horizon-text parser, steering arms crashing gencheck on phrase banks,
+  natural-only results in the report card, a null for `patch:full`. Keep off the pipeline: reasoning-span steering
+  and its `steering/steer/hooks.py` change, mean offset, top-pc, phrase ladders, `prompt:set`, trace splicing.
+  The source-free edit is structurally a displace-style coordinate edit, so it may belong in `steering/steer/edits.py`
+  next to `curve-displace` (Alan's call).
