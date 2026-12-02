@@ -31,7 +31,9 @@ PAIR_HI = "5 decades"     # same token count as the base horizons ("1 year", "2 
 NEAR_REWARD, FAR_REWARD = "5,000", "20,000"
 
 
-def prose_row(tok, scaffold, j, near, far, horizon, kind, uid):
+def prose_messages(scaffold, j, near, far, horizon):
+    """The scaffold's messages with the options and horizon filled in, the options text, its two lines (in shown
+    order), whether near is shown first, and the near and far labels."""
     lines = [f"{NEAR_REWARD} dollars in {near}.", f"{FAR_REWARD} dollars in {far}."]
     near_first = j % 2 == 0
     if not near_first:
@@ -39,6 +41,11 @@ def prose_row(tok, scaffold, j, near, far, horizon, kind, uid):
     options = f"a) {lines[0]}\nb) {lines[1]}"
     messages = last_user_with_format(fill_messages(scaffold, options, horizon_text=horizon), ["a", "b"])
     near_label, far_label = ("a)", "b)") if near_first else ("b)", "a)")
+    return messages, options, lines, near_first, near_label, far_label
+
+
+def prose_row(tok, scaffold, j, near, far, horizon, kind, uid):
+    messages, options, lines, near_first, near_label, far_label = prose_messages(scaffold, j, near, far, horizon)
     prefix, near_tok = label_parts(near_label)
     _, far_tok = label_parts(far_label)
     chat = render(tok, messages)

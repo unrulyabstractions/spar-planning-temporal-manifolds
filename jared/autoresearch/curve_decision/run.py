@@ -528,8 +528,23 @@ def phase_i(eng, _bank, out: Path):
     log(f"I: {len(records)} runs")
 
 
+# ---- J: plainly asking (an instruction to be more long- or short-term, horizon unchanged) ----
+
+def phase_j(eng, _bank, out: Path):
+    rows = [json.loads(line) for line in open(HERE / "bank_instruct.jsonl")]
+    order = sorted(range(len(rows)), key=lambda i: len(rows[i]["input_ids"]))
+    records = []
+    for chunk in tqdm(list(batched(order, 32)), desc="J", mininterval=30):
+        res = eng.run([to_row(rows[i]) for i in chunk])
+        records += [{"i": i, "uid": rows[i]["uid"], "kind": rows[i]["kind"], **rows[i]["meta"],
+                     "y": float(res["y"][b]), "mass": float(res["mass"][b])} for b, i in enumerate(chunk)]
+    records.sort(key=lambda r: r["i"])
+    write_jsonl(out / "J.jsonl", records)
+    log(f"J: {len(records)} rows")
+
+
 PHASES = {"A": phase_a, "B": phase_b, "C": phase_c, "D": phase_d, "E": phase_e, "F": phase_f, "G": phase_g,
-          "H": phase_h, "I": phase_i}
+          "H": phase_h, "I": phase_i, "J": phase_j}
 
 
 def main():

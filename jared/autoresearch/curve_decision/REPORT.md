@@ -1,8 +1,8 @@
 # Does Qwen3-8B decide with the steering curve? Thinking off (2026-12-01)
 
 Spec: `SPEC.md` (pre-approved by Jared 2026-11-30; amendments in its §7). Code: `bank.py`, `bank_prose.py`,
-`engine.py`, `run.py` (phases A–I), `curves.py`, `rank_heads.py`, `analyze.py`, `figures.py`; tests in `tests/`
-(9 pass). Results: `~/SPAR/results/cd/cd/` (`analysis.json` holds every number below). Figures: `figures/`.
+`bank_instruct.py`, `engine.py`, `run.py` (phases A–J), `curves.py`, `rank_heads.py`, `analyze.py`, `figures.py`; tests in `tests/`
+(11 pass). Results: `~/SPAR/results/cd/cd/` (`analysis.json` holds every number below). Figures: `figures/`.
 
 **Setup.** Qwen3-8B, bf16, thinking-off render, then `I choose:`; y = logit(far label) − logit(near label) at
 the next token (label mass 1.00 on the toy prompts, 0.80 on prose). Layer L = `hidden_states[L]` (edits are
@@ -12,6 +12,26 @@ years), each with a 16-value horizon sweep and a same-token-count pair (H_lo bet
 decades past the far delay). "Share of the text effect" = edit effect / effect of rewriting the horizon in the
 text, both odd ((lo→hi − hi→lo)/2), over 95 pairs (text effect +10.1 logits [9.0, 11.2]). Random nulls are
 covariance-matched 4-dim bases (or curves fitted the bundle's way inside them); p = (1 + #null ≥ observed)/(1 + n).
+
+**Baselines: what rewriting the horizon in the text does to the choice.** This is the 100% every share is measured
+against. Shares are fractions of the logit shift, not of the change in choice rate (e.g. 0.62 of the toy effect is
+about 6.3 of its 10.1 logits).
+
+| Prompts | Horizon in the text | Far chosen | Mean P(far) | Mean y |
+|---|---|---|---|---|
+| Toy, pair low (96) | between the two delays | 20% | 0.21 | −6.1 |
+| Toy, pair high (96) | ≈ 0.7 decades past the far delay | 75% | 0.74 | +3.9 |
+| Toy, no horizon (29) | none stated | 72% | | +4.2 |
+| Toy, base prompts (38) | shorter than the near delay | 34% | | −3.0 |
+| Toy, base prompts (32) | between the two delays | 25% | | −5.9 |
+| Toy, base prompts (26) | at or past the far delay | 77% | | +4.8 |
+| Prose, base (48) | "1 year" / "2 years" | 4% | 0.05 | −16.2 |
+| Prose, high (48) | "5 decades" | 35% | 0.35 | −6.6 |
+| Prose, sweep at 50 years (48) | "50 years" | 42% | 0.42 | −4.7 |
+
+So the text change moves the toy choice by about +55 points and the prose choice by about +31: prose starts much
+further on the near side, so a similar logit push (+10.1 vs +9.6) flips fewer choices. Sources: `A_rows.jsonl`
+(toy), `H.jsonl` and `I.jsonl` (prose), with P(far) = sigmoid(y).
 
 ## Summary
 
@@ -72,6 +92,38 @@ covariance-matched 4-dim bases (or curves fitted the bundle's way inside them); 
      L18–25 0.95. In prose the heads that attend to the far delay carry more (0.49) than those attending to the
      horizon (0.18), the reverse of the toy (0.29 / 0.52).
 
+7. **Plainly asking (phase J, added after the main run).** The same prompts with the horizon unchanged and one
+   instruction added, either as a line before the FORMAT line ("user") or in the system message ("system"). The
+   cleanest comparison starts from the same low-horizon toy prompts (20% far, y −6.1) and pushes toward far three
+   ways:
+
+   | Push toward far, from the low-horizon toy prompt | Far chosen | Shift in y (logits) |
+   |---|---|---|
+   | Rewrite the horizon past the far delay (the text baseline) | 20% → 73% | +10.0 |
+   | Move the horizon token along the curve to the high horizon's point, L8, k = 4 bundle (base prompts) | 30% → 59% | +6.2 |
+   | Same, k = 16 curve | 25% → 66% | +8.2 |
+   | Add "Read both options carefully before you choose." (neutral control) | 17% | −0.4 [−0.7, −0.1] |
+   | Add "Think long-term." | 32% | +3.0 [2.6, 3.4] |
+   | Add "You are patient: you value outcomes far in the future as much as outcomes soon." | 68% | +9.1 [8.2, 10.0] |
+   | Add "Prefer the option that pays off later." | 99% | +20.2 [18.4, 22.1] |
+
+   (User placement; system placement is weaker for all three: +2.1, +6.9, +15.1. The curve rows are read off the
+   phase B/F sweeps on the base prompts, so their start is not the same 20%.)
+   - **Asking works about as well as the horizon text, or much better, depending on wording.** "Think long-term"
+     gets about a third of the text effect, "you are patient" about all of it, and "prefer later" twice it. The
+     short-term mirrors push as hard the other way (on the high-horizon prompts "Think short-term" takes far choices
+     from 73% to 30%, "you are impatient" to 0%). The neutral line moves y by 0.4–1.7 logits, so the "Think
+     long-term" effect on the toy prompts is small but real.
+   - **An instruction overrides the stated horizon.** On the low-horizon prompts the far payoff falls outside the
+     cutoff the prompt states ("Only outcomes within the next 1 year matter"), yet "you are patient" makes 68% pick
+     it and "prefer later" 99%. In prose "you are patient" takes the far option from 4% to 42%. The model weighs
+     the stated cutoff as one preference among others, not as a rule.
+   - **Without a horizon the instruction decides it outright.** On the no-horizon toy prompts (72% far)
+     "Think long-term" gives 93% and "Think short-term" 3%: the long/short swing is 20 logits there against 12 on
+     the low-horizon prompts, so a stated horizon damps the instruction but does not stop it.
+   - The curve edit at L8 sits between "Think long-term" and "you are patient" in size; it is not a stronger handle
+     than a sentence of prompt. Its value is as a measurement, not as a lever.
+
 ## Reading
 
 - The model decides by comparing two durations. With thinking off, the comparison runs through 5–20 attention
@@ -90,7 +142,8 @@ covariance-matched 4-dim bases (or curves fitted the bundle's way inside them); 
   sits in one token up to L8 (≥ 90% of the effect in both prompt types) and is then routed by a small head set: a
   narrow, testable place to monitor or edit a model's planning horizon. (iii) Implicit horizons are not readable
   as a time scale at the prompt end (previous report) but act through how the durations themselves are encoded,
-  so a monitor reading the prompt end would miss them.
+  so a monitor reading the prompt end would miss them. (iv) A stated time cutoff is not treated as a constraint: one
+  added sentence ("you are patient…") makes the model choose the option the cutoff excludes 68% of the time (§7).
 
 ## Predictions (SPEC §5) against results
 
@@ -127,7 +180,11 @@ point does move (ρ 0.59).
   results: ≈ 1.8 h, ≈ $1.3. First launch failed at once (no `transformers` in `/venv/main`; installed it; log
   `log_crash1.txt`). Phases A 1 min, B 4 min, C 6 min, D 29 min, E 26 min, F 8 min, G 2 min, H 9 min.
 - Box `cd2` (vast 63456595, same type and rate) for phase I, 06:43–07:00 UTC, destroyed after `down`: ≈ $0.2.
-- Total ≈ $1.4 of the $5–6 cap (`just burn` $70.05 → $73.32, of which $1.92 is box `t4`, another session's).
+- Box `cdj` (vast 63633452, A100 SXM4 40 GB, $0.523/hr) for phase J, 2026-12-02 05:16–05:34 UTC (self-stopped after
+  its 10-min grace; results copied off the stopped disk, then destroyed): ≈ $0.2. Phase J ran in batches of 32, so
+  its unedited rows differ slightly from phase A's (high-horizon toy: 73% far, y +3.81, against 75%, +3.86); all
+  phase J comparisons are within phase J.
+- Total ≈ $1.6 of the $5–6 cap (first three bullets ≈ $1.4 on 2026-12-01) (`just burn` $70.05 → $73.32, of which $1.92 is box `t4`, another session's).
   `just status` afterwards: only `t4` up.
 - Killing the old job wrappers before phase H also killed that `just ssh` session (its own command line matched
   the `ps | grep`); no harm, relaunched in a separate call. Memory note updated.

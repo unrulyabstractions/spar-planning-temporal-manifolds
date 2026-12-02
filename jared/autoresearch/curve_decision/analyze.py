@@ -523,13 +523,9 @@ def phase_f(bank, results: Path) -> dict:
     return out
 
 
-def sweep_implied(bank, results: Path) -> dict:
-    """Source-free, erasure-free share of the text effect for each swept curve: on each base, y(t_hi) - y(t_lo) read
-    off its own sweep (linear interpolation; t_lo, t_hi = its pair's two horizons), over y(hi) - y(lo) with text.
-    A snap also erases the state's own position, which moves both pair members toward the middle and so looks like
-    an effect in the pair snaps; the sweep difference cancels that, since both ends are snapped."""
-    y0 = {r["uid"]: r["y"] for r in bank}
-    meta = {r["uid"]: r["meta"] for r in bank}
+def toy_sweeps(results: Path) -> dict:
+    """{(curve name, layer): {base uid: [(t, y), ...]}} for every curve swept at the toy bases' horizon token
+    (phase B's bundle, E's and F's curves)."""
     rows = [json.loads(line) for line in open(results / "B.jsonl")]
     rows = [r | {"curve": "bundle"} for r in rows if r["exp"] == "h_sweep"]
     for name in ("E_sweeps.jsonl", "F.jsonl"):
@@ -539,16 +535,34 @@ def sweep_implied(bank, results: Path) -> dict:
     for r in rows:
         if r.get("exp") == "h_sweep":
             curves[(r["curve"], r["layer"])][r["uid"]].append((r["t"], r["y"]))
+    return curves
+
+
+def sweep_at_pair_horizons(bank, per: dict) -> dict:
+    """{base uid: (y at its pair's low horizon, y at its high horizon)}, read off the base's own sweep (linear)."""
+    meta = {r["uid"]: r["meta"] for r in bank}
+    out = {}
+    for u, v in per.items():
+        t, y = map(np.array, zip(*sorted(v)))
+        out[u] = (float(np.interp(meta[f"{u}_lo"]["t_h"], t, y)), float(np.interp(meta[f"{u}_hi"]["t_h"], t, y)))
+    return out
+
+
+def sweep_implied(bank, results: Path) -> dict:
+    """Source-free, erasure-free share of the text effect for each swept curve: on each base, y(t_hi) - y(t_lo) read
+    off its own sweep (linear interpolation; t_lo, t_hi = its pair's two horizons), over y(hi) - y(lo) with text.
+    A snap also erases the state's own position, which moves both pair members toward the middle and so looks like
+    an effect in the pair snaps; the sweep difference cancels that, since both ends are snapped."""
+    y0 = {r["uid"]: r["y"] for r in bank}
+    curves = toy_sweeps(results)
     out = {}
     for (name, L), per in curves.items():
         num, den = [], []
-        for u, v in per.items():
+        for u, (y_lo, y_hi) in sweep_at_pair_horizons(bank, per).items():
             text = y0[f"{u}_hi"] - y0[f"{u}_lo"]
             if abs(text) < MIN_TEXT_EFFECT:
                 continue
-            t, y = map(np.array, zip(*sorted(v)))
-            t_lo, t_hi = meta[f"{u}_lo"]["t_h"], meta[f"{u}_hi"]["t_h"]
-            num.append(np.sign(text) * (np.interp(t_hi, t, y) - np.interp(t_lo, t, y)))
+            num.append(np.sign(text) * (y_hi - y_lo))
             den.append(abs(text))
         out[f"L{L}_{name}"] = round(float(np.mean(num) / np.mean(den)), 3)
     for L in sorted({k[1] for k in curves}):
@@ -670,6 +684,67 @@ def prose_mechanism(results: Path) -> dict:
     return out
 
 
+# ---- J: plainly asking, on the same scale as the text change and the curve edits ----
+
+MIRRORS = [("long_term", "short_term"), ("patient", "impatient"), ("prefer_later", "prefer_sooner")]
+CHOICE_CURVES = [("bundle", 8), ("bundle", 16), ("own16", 8), ("own16", 16)]
+
+
+def far_rate(ys) -> float:
+    return round(float(np.mean(np.asarray(ys) > 0)), 3)
+
+
+def instructions(bank, results: Path) -> dict:
+    """What an added instruction does with the horizon unchanged, in the units of the text baseline: far-choice rate,
+    mean y, the paired shift against the same prompt without it, and each long/short mirror's odd effect
+    ((long - short)/2) as a share of the text effect (toy: low -> high horizon; prose: base -> "5 decades").
+    Also the far-choice rate when the horizon token is moved along a curve to the pair's two horizons (from the
+    sweeps), so curve steering, rewriting the horizon and asking can be read side by side."""
+    rows = [json.loads(line) for line in open(results / "J.jsonl")]
+    y = {(r["item"], r["instr"], r["place"]): r["y"] for r in rows}
+    kind_items = defaultdict(set)
+    for r in rows:
+        kind_items[r["kind"]].add(r["item"])
+    pairs = {r["item"]: r["pair"] for r in rows if r.get("pair")}
+    text = {}
+    for family, lo, hi in (("toy", "toy_lo", "toy_hi"), ("prose", "prose_base", "prose_hi")):
+        by_pair = {pairs[i]: y[(i, "none", None)] for i in kind_items[lo]}
+        text[family] = float(np.mean([y[(i, "none", None)] - by_pair[pairs[i]] for i in kind_items[hi]]))
+    rng = np.random.default_rng(SEED)
+    out = {"text_effect": {k: round(v, 2) for k, v in text.items()}, "by_set": {}, "mirrors": {}}
+    for kind in sorted(kind_items):
+        items = sorted(kind_items[kind])
+        none = [y[(i, "none", None)] for i in items]
+        table = {"none": {"n": len(items), "far_rate": far_rate(none), "mean_y": round(float(np.mean(none)), 2)}}
+        for (_, instr, place) in sorted({k for k in y if k[1] != "none"}, key=lambda k: (k[1], k[2])):
+            ys = [y[(i, instr, place)] for i in items]
+            dy = np.array(ys) - np.array(none)
+            lo, hi = boot_mean_ci(dy, rng)
+            table[f"{instr}|{place}"] = {"far_rate": far_rate(ys), "mean_y": round(float(np.mean(ys)), 2),
+                                         "dy": round(float(dy.mean()), 2), "dy_ci": [round(lo, 2), round(hi, 2)]}
+        out["by_set"][kind] = table
+        family = "toy" if kind.startswith("toy") else "prose"
+        out["mirrors"][kind] = {}
+        for long, short in MIRRORS:
+            for place in ("user", "system"):
+                odd = np.array([(y[(i, long, place)] - y[(i, short, place)]) / 2 for i in items])
+                lo, hi = boot_mean_ci(odd, rng)
+                out["mirrors"][kind][f"{long}/{short}|{place}"] = {
+                    "odd": round(float(odd.mean()), 2), "odd_ci": [round(lo, 2), round(hi, 2)],
+                    "share_of_text": round(float(odd.mean()) / text[family], 3)}
+    curves = toy_sweeps(results)
+    out["curve_choice"] = {}
+    for name, L in CHOICE_CURVES:
+        if (name, L) in curves:
+            ends = list(sweep_at_pair_horizons(bank, curves[(name, L)]).values())
+            y_lo, y_hi = np.array(ends).T
+            out["curve_choice"][f"L{L}_{name}"] = {"n": len(ends), "far_rate_at_lo": far_rate(y_lo),
+                                                   "far_rate_at_hi": far_rate(y_hi),
+                                                   "mean_y_lo": round(float(y_lo.mean()), 2),
+                                                   "mean_y_hi": round(float(y_hi.mean()), 2)}
+    return out
+
+
 def main():
     results = Path(sys.argv[1]).expanduser()
     bank = load(results)
@@ -694,6 +769,8 @@ def main():
         out["head_groups"] = head_groups(bank, results)
     if (results / "E_sweeps.jsonl").exists():
         out["phase_e"] = phase_e(bank, results)
+    if (results / "J.jsonl").exists():
+        out["instructions"] = instructions(bank, results)
     (results / "analysis.json").write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1)[:20000])
 
