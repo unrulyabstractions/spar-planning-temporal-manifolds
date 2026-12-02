@@ -43,6 +43,7 @@ import hashlib
 import json
 import sys
 from functools import partial
+from html import escape
 from pathlib import Path
 
 import numpy as np
@@ -52,8 +53,9 @@ import replay_eval as rv
 
 SWITCH_MIN = 5          # readable items needed with each correct option before a switch point is fitted
 STATS = ("meaning", "odd_mean", "delta_log10_H")
-SWITCH_KEYS = ("delta_log10_H", "switch_loc_plus", "switch_loc_minus", "slope_plus", "slope_minus",
-               "plateau_low_plus", "plateau_high_plus", "plateau_low_minus", "plateau_high_minus")
+# bootstrap intervals here: meaning and odd only. The switch-point fits would cost ~9 s per arm and group at 1,000
+# resamples (about an hour on the full 19-type set), and the location is less pinned down off the T0 grid anyway.
+BOOT_STATS = ("meaning", "odd_mean")
 GROUPS = {"prompts": ("base", "swap"), "twins": ("twin",)}
 SET_KEYS = {"description", "types", "regimes", "variants", "rows_per_type", "arms", "k"}
 
@@ -195,17 +197,18 @@ def stage_baseline(bank_dir: Path, run_dir: Path, lcm, settings: dict, sel: dict
 
 # ------------------------------------------------------------------ report
 
-def group_summary(out: Path, items: list[dict], keep, y0, mass0, n_unreadable: int) -> dict:
+def group_summary(out: Path, items: list[dict], keep, y0, mass0, n_unreadable: int, boot: int = 0) -> dict:
     """Per-arm statistics and null comparisons on items[keep]; switch-point statistics only where the group has
-    SWITCH_MIN readable items with each correct option (else the boundary is not in the data, e.g. no values given)."""
+    SWITCH_MIN readable items with each correct option (else the boundary is not in the data, e.g. no values given).
+    boot > 0: pair-bootstrap 95% intervals of meaning and odd (BOOT_STATS) for the reported arms."""
     kept = [it for it, k in zip(items, keep) if k]
     n_near = sum(it["correct_option"] == "near" for it in kept)
     n_far = sum(it["correct_option"] == "far" for it in kept)
     switch = n_near >= SWITCH_MIN and n_far >= SWITCH_MIN
-    res = analyze.arm_results(out, items, y0, keep)
+    res = analyze.arm_results(out, items, y0, keep, boot=boot, boot_stats=BOOT_STATS)
     if not switch:
         for r in res.values():
-            for key in SWITCH_KEYS:
+            for key in analyze.SWITCH_STATS:
                 r.pop(key, None)
     scored = [(y, it["correct_option"]) for y, it in zip(y0[keep], kept) if it["correct_option"] is not None]
     logr = np.log10([it["h_over_far_delay"] for it in kept])
@@ -216,37 +219,118 @@ def group_summary(out: Path, items: list[dict], keep, y0, mass0, n_unreadable: i
                       "accuracy": float(np.mean([(y > 0) == (c == "far") for y, c in scored])) if scored else None,
                       "switch_loc": analyze.fit_switch(logr, analyze.sigmoid(y0[keep]))[0] if switch else None},
         "arms": {name: {k: v for k, v in r.items() if k in ("x", "kind", "family", "meaning", "odd_mean", "even_mean",
-                                                             "delta_log10_H", "label_mass_plus", "label_mass_minus")}
+                                                             "delta_log10_H", "label_mass_plus", "label_mass_minus", "ci")}
                  for name, r in res.items() if r["family"] in analyze.REPORTED},
         "comparisons": analyze.compare_to_nulls(res, STATS),
     }
 
 
-def t0_summary(t0_out: Path) -> dict:
+def t0_summary(t0_out: Path, boot: int = 0) -> dict:
     items = rv.load_items(t0_out, "verification")
     base = np.load(t0_out / "arms" / "_none.npz")
     skipped = rv.read_jsonl(t0_out / "skipped.jsonl")
     keep = np.ones(len(items), bool)
     return group_summary(t0_out, items, keep, base["y"], base["mass"],
-                         sum(s["split"] == "verification" for s in skipped))
+                         sum(s["split"] == "verification" for s in skipped), boot)
 
 
-def type_summary(type_out: Path, bank_dir: Path) -> dict:
-    variant = {r["uid"]: r["notes"]["variant"] for r in rv.read_jsonl(bank_dir / "prompts.jsonl")}
+def twin_differences(out: Path, items: list[dict], y0, notes: dict, arms: dict, boot: int, seed: int = 0) -> dict:
+    """Per reported arm: the odd effect on a type's own prompt minus on its twin (the same options and option order in
+    the T0 template), paired by twin_id, so the framing is the only difference and the letter part cancels as far as
+    it is the same in both. Mean over the twins with a readable partner, with a 95% bootstrap interval over twins."""
+    partner = {(notes[it["uid"]]["twin_id"], it["near_first"]): n for n, it in enumerate(items)
+               if notes[it["uid"]]["variant"] in GROUPS["prompts"]}
+    pairs = [(partner[key], n) for n, it in enumerate(items) if notes[it["uid"]]["variant"] in GROUPS["twins"]
+             and (key := (notes[it["uid"]]["twin_id"], it["near_first"])) in partner]
+    if not pairs:
+        return {}
+    own, twin = np.array(pairs).T
+    out_d = {}
+    rng = np.random.default_rng(seed)
+    resamples = [rng.integers(0, len(pairs), len(pairs)) for _ in range(boot)]
+    for name, a in arms.items():
+        rec = analyze.load_arm(out, name)
+        if rec is None or "y_minus" not in rec:
+            continue
+        odd = analyze.odd_part(y0, rec)
+        d = odd[own] - odd[twin]
+        ci = [float(np.percentile([d[r].mean() for r in resamples], q)) for q in (2.5, 97.5)] if boot else None
+        out_d[name] = {"n_twins": len(pairs), "prompts_minus_twins": float(d.mean()), "ci": ci,
+                       "odd_prompts": float(odd[own].mean()), "odd_twins": float(odd[twin].mean())}
+    return out_d
+
+
+def type_summary(type_out: Path, bank_dir: Path, boot: int = 0) -> dict:
+    notes = {r["uid"]: r["notes"] for r in rv.read_jsonl(bank_dir / "prompts.jsonl")}
     items = rv.load_items(type_out, "transfer")
     base = np.load(type_out / "arms" / "_none.npz")
     skipped = rv.read_jsonl(type_out / "skipped.jsonl")
     groups = {}
     for g, variants in GROUPS.items():
-        keep = np.array([variant[it["uid"]] in variants for it in items], bool)
+        keep = np.array([notes[it["uid"]]["variant"] in variants for it in items], bool)
         if keep.any():
-            n_unreadable = sum(variant[s["uid"]] in variants for s in skipped)
-            groups[g] = group_summary(type_out, items, keep, base["y"], base["mass"], n_unreadable)
+            n_unreadable = sum(notes[s["uid"]]["variant"] in variants for s in skipped)
+            groups[g] = group_summary(type_out, items, keep, base["y"], base["mass"], n_unreadable, boot)
+    if "prompts" in groups:
+        groups["prompts"]["twin_differences"] = twin_differences(type_out, items, base["y"], notes,
+                                                                 groups["prompts"]["arms"], boot)
     return groups
 
 
-def fmt(v, spec="+.3f"):
-    return "–" if v is None or not np.isfinite(v) else format(v, spec)
+def transfer_primary(types: dict) -> list[dict]:
+    """The primary test of every method on every type's own prompts (analyze.strictest_test), Holm-corrected across
+    all of them (types × methods). A method with no eligible null family on a type is listed, untested."""
+    tested, untested = [], []
+    for t, groups in types.items():
+        s = groups.get("prompts")
+        if s is None:
+            continue
+        for name, a in s["arms"].items():
+            if a["family"] != "method":
+                continue
+            test = analyze.strictest_test(s["comparisons"].get(name, {}))
+            if test is None:
+                untested.append({"type": t, "arm": name, "family": None, "reason": "no eligible null family"})
+            else:
+                tested.append({"type": t, "arm": name, **test})
+    return analyze.holm_records(tested) + untested
+
+
+def forest_svg(rows: list[tuple[str, float, list | None, str]], title: str) -> str:
+    """A dependency-free forest plot: one row per (label, effect, [lo, hi] or None, note), sorted by effect, with a
+    zero line. Light and dark readable (currentColor)."""
+    rows = sorted(rows, key=lambda r: r[1])
+    vals = [v for _, e, ci, _ in rows for v in ([e] + (ci or [])) if np.isfinite(v)] + [0.0]
+    lo, hi = min(vals), max(vals)
+    pad = 0.05 * (hi - lo or 1)
+    lo, hi = lo - pad, hi + pad
+    left, width, row_h, top = 260, 360, 22, 30
+    X = lambda v: left + (v - lo) / (hi - lo) * width
+    h = top + row_h * len(rows) + 30
+    s = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{left + width + 330}" height="{h}" font-family="sans-serif" '
+         f'font-size="12" style="color:#222;background:#fff">',
+         f'<text x="{left}" y="18" fill="currentColor" font-weight="bold">{escape(title)}</text>',
+         f'<line x1="{X(0):.1f}" y1="{top - 6}" x2="{X(0):.1f}" y2="{h - 24}" stroke="currentColor" stroke-dasharray="3,3"/>']
+    for k, (label, e, ci, note) in enumerate(rows):
+        y = top + row_h * k + row_h / 2
+        s.append(f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end" fill="currentColor">{escape(label)}</text>')
+        if ci:
+            s.append(f'<line x1="{X(ci[0]):.1f}" y1="{y:.1f}" x2="{X(ci[1]):.1f}" y2="{y:.1f}" stroke="currentColor"/>')
+        s.append(f'<circle cx="{X(e):.1f}" cy="{y:.1f}" r="4" fill="currentColor"/>')
+        s.append(f'<text x="{left + width + 10}" y="{y + 4:.1f}" fill="currentColor">{escape(note)}</text>')
+    s += [f'<text x="{X(lo):.1f}" y="{h - 8}" fill="currentColor">{lo:+.2f}</text>',
+          f'<text x="{X(hi):.1f}" y="{h - 8}" text-anchor="end" fill="currentColor">{hi:+.2f}</text>',
+          f'<text x="{left + width / 2}" y="{h - 8}" text-anchor="middle" fill="currentColor">meaning (logits)</text>',
+          "</svg>"]
+    return "\n".join(s) + "\n"
+
+
+fmt = analyze.fmt
+
+
+def with_ci(a: dict, key: str) -> str:
+    ci = (a.get("ci") or {}).get(key)
+    return fmt(a.get(key)) + (f" [{ci[0]:+.3f}, {ci[1]:+.3f}]" if ci else "")
 
 
 def report_md(rep: dict) -> str:
@@ -266,7 +350,25 @@ def report_md(rep: dict) -> str:
     expect = rep["set"]["types"] if rep["set"] else {}
     rows = [("T0 verification grid", "grid", rep["t0"])] + [
         (f"{t} ({expect[t]})" if t in expect else t, g, s) for t, groups in rep["types"].items() for g, s in groups.items()]
+    L += ["", "## Primary tests: transfer (types × methods)", "", analyze.PRIMARY_NOTE.replace(
+              "the tests listed", "every method on every type's own prompts"), "",
+          "| type | method | null family | K | meaning | null p95 | p | Holm p (m) | passes | K enough (needs) |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
+    for t in rep["primary"]:
+        if t["family"] is None:
+            L.append(f"| {t['type']} | {t['arm']} | – ({t['reason']}) | | | | | | not tested | |")
+        else:
+            L.append(f"| {t['type']} | {t['arm']} | {t['family']} | {t['K']} | {fmt(t['stat'])} | "
+                     f"{fmt(t['null_p95_abs'], '.3f')} | {fmt(t['p'], '.3f')} | {fmt(t['p_holm'], '.3f')} ({t['m']}) | "
+                     f"{'yes' if t['passes'] else 'no'} | {'yes' if t['k_enough'] else 'no'} ({t['k_needed']}) |")
+    if rep["t0_primary"]:
+        L.append("")
+        L.append("T0 verification grid (its own family of tests, as in report.md): " + "; ".join(
+            f"{name}: p {fmt(t['p'], '.3f')}, Holm p {fmt(t['p_holm'], '.3f')} vs {t['family']}" if t["family"]
+            else f"{name}: not tested ({t['reason']})" for name, t in rep["t0_primary"].items()))
     L += ["", "## Summary", "",
+          f"meaning and odd with pair-bootstrap 95% intervals ({rep['boot']} resamples)." if rep["boot"]
+          else "No intervals (--boot 0).", "",
           "| bank | group | n (unreadable) | unsteered mass / acc | method | meaning | odd | Δlog10 H* | "
           "label mass ± | max p over nulls (meaning / odd) |", "|---|---|---|---|---|---|---|---|---|---|"]
     for bank, g, s in rows:
@@ -278,10 +380,24 @@ def report_md(rep: dict) -> str:
             maxp = [max((c[stat]["p"] for c in comps.values() if stat in c), default=None)
                     for stat in ("meaning", "odd_mean")]
             L.append(f"| {bank} | {g} | {s['n_items']} ({s['n_unreadable']}) | {fmt(u['label_mass'], '.3f')} / "
-                     f"{fmt(u['accuracy'], '.2f')} | {name} | {fmt(a.get('meaning'))} | {fmt(a.get('odd_mean'))} | "
+                     f"{fmt(u['accuracy'], '.2f')} | {name} | {with_ci(a, 'meaning')} | {with_ci(a, 'odd_mean')} | "
                      f"{fmt(a.get('delta_log10_H'))} | {fmt(a.get('label_mass_plus'), '.3f')} / "
                      f"{fmt(a.get('label_mass_minus'), '.3f')} | {fmt(maxp[0], '.2f')} / {fmt(maxp[1], '.2f')} |")
-    L += ["", "## Against the nulls (rank p; |null| 95th percentile)", "",
+    twin_rows = [(t, name, d) for t, groups in rep["types"].items()
+                 for name, d in groups.get("prompts", {}).get("twin_differences", {}).items()]
+    if twin_rows:
+        L += ["", "## Prompts − twins: the framing effect, paired", "",
+              "Per twin: the odd effect on the type's own prompt minus on its twin (same options and option order, T0 "
+              "template), so only the framing differs. Negative: the method moves the realistic prompt less than the "
+              "T0 template. 95% interval: bootstrap over twins.", "",
+              "| type | method | twins | odd on prompts | odd on twins | prompts − twins [95% CI] |", "|---|---|---|---|---|---|"]
+        for t, name, d in twin_rows:
+            ci = f" [{d['ci'][0]:+.3f}, {d['ci'][1]:+.3f}]" if d["ci"] else ""
+            L.append(f"| {t} | {name} | {d['n_twins']} | {fmt(d['odd_prompts'])} | {fmt(d['odd_twins'])} | "
+                     f"{fmt(d['prompts_minus_twins'])}{ci} |")
+    for name in rep.get("forest", []):
+        L += ["", f"![{name}: meaning per type](transfer_effects_{name}.svg)"]
+    L += ["", "## Against the nulls: exploratory (rank p, uncorrected; |null| 95th percentile)", "",
           "| bank | group | method | null family | K | meaning: stat / p95 / p | odd: stat / p95 / p | "
           "Δlog10 H*: stat / p95 / p |", "|---|---|---|---|---|---|---|---|"]
     for bank, g, s in rows:
@@ -296,20 +412,35 @@ def report_md(rep: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-def stage_report(args, types: list[str], skipped_types: dict, sel: dict | None = None) -> dict:
+def stage_report(args, types: list[str], skipped_types: dict, sel: dict | None = None, boot: int = 1000) -> dict:
     out = Path(args.out)
     t0_out = Path(args.t0_out)
     cal = json.loads((t0_out / "calibration.json").read_text())
     rep = {"frozen": {"from": str(t0_out / "calibration.json"), "x_push": cal["x_push"], "x_shift": cal["x_shift"]},
-           "set": {"name": out.name, **sel} if sel else None,
-           "t0": t0_summary(t0_out), "types": {}, "skipped_types": dict(skipped_types)}
+           "set": {"name": out.name, **sel} if sel else None, "boot": boot,
+           "t0": t0_summary(t0_out, boot), "types": {}, "skipped_types": dict(skipped_types)}
     for t in types:
         if t in skipped_types:
             continue
         if not (out / t / "arms" / "_none.npz").exists():
             rep["skipped_types"][t] = "no replay results"
             continue
-        rep["types"][t] = type_summary(out / t, Path(args.banks) / t)
+        rep["types"][t] = type_summary(out / t, Path(args.banks) / t, boot)
+    rep["t0_primary"] = analyze.primary_tests(rep["t0"]["arms"], rep["t0"]["comparisons"])
+    rep["primary"] = transfer_primary(rep["types"])
+    # one forest plot per method: T0's grid, then every type's own prompts
+    expect = sel.get("types", {}) if sel else {}
+    rep["forest"] = []
+    for name, a in rep["t0"]["arms"].items():
+        if a["family"] != "method" or "meaning" not in a:
+            continue
+        rows = [("T0 verification grid", a["meaning"], (a.get("ci") or {}).get("meaning"), "reference")]
+        for t, groups in rep["types"].items():
+            p = groups.get("prompts", {}).get("arms", {}).get(name)
+            if p and "meaning" in p:
+                rows.append((t, p["meaning"], (p.get("ci") or {}).get("meaning"), expect.get(t, "").split(" (")[0]))
+        (out / f"transfer_effects_{name}.svg").write_text(forest_svg(rows, f"{name}: meaning per type, 95% CI"))
+        rep["forest"].append(name)
     rv.write_json(out / "transfer_report.json", rep)
     md = report_md(rep)
     tmp = out / "transfer_report.md.tmp"
@@ -357,6 +488,8 @@ def main(argv=None):
     p.add_argument("--patch-source", default="scale", choices=sorted(rv.patching.SOURCES),
                    help="the patch arms' source horizon (replay_eval.py --patch-source)")
     p.add_argument("--tf32", action="store_true", help="TF32 matmuls on CUDA (faster, less precise float32)")
+    p.add_argument("--boot", type=int, default=1000,
+                   help="report: bootstrap resamples for the intervals of meaning, odd and prompts − twins (0: none)")
     args = p.parse_args(argv)
     if args.tf32:
         rv.set_tf32(True)
@@ -403,7 +536,7 @@ def main(argv=None):
                     rv.stage_replay(replay_ns, M, settings, rep, cal, split="transfer",
                                     keep_arm=partial(rv.arm_selected, wanted=sel.get("arms")))
     if "report" in args.stages:
-        stage_report(args, types, skipped_types, sel)
+        stage_report(args, types, skipped_types, sel, args.boot)
 
 
 if __name__ == "__main__":

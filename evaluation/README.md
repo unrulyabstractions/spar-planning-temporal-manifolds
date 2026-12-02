@@ -151,6 +151,18 @@ With a methods directory that holds each method at several sites (the Gemma run:
 - **`--tf32`** (default off): TF32 matmuls on CUDA. The confirm stage stays in plain float32; `screen.py` uses TF32
   only after its own check. Span, TF32 and replay dtype are in `settings.json` and the report header.
 
+- **Primary tests** (`jared/EvalsInferenceSpec.md` D1–D2): one per method, its meaning against the eligible null family
+  with the largest 95th percentile of |null| (chosen from the nulls alone), Holm-corrected across the methods of the
+  report at α = 0.05. Every other p in `report.md` is exploratory and uncorrected. A rank p is never below 1/(K+1), so
+  the table says whether K reaches ceil(m/α) − 1, the least K at which Holm can reject anything.
+- **Where the effect sits** (D5, descriptive): per method and control, the pair-level meaning per regime × H/D bin
+  (< 1/2, 1/2–2, > 2) × label style, beside the 5th–95th percentile of the same cell over the arm's primary null
+  family; `look` where a cell of ≥ 5 pairs has the opposite sign to the overall meaning. No per-cell p-values.
+- **Strength stability** (D4): the calibrate stage also writes `calibration_items.npz` (per-item odd effect at every x
+  of the sweep); analyze resamples those items within option order and reruns `choose_strength`, reporting how often
+  each x is picked. Health stays at its full-sample value (label mass is saved as means only). Not available for
+  calibrations made before this file existed, or by `screen.py select`.
+
 Not yet: concept-control comparisons beyond reporting, C3–C8 except the C2 signatures, readout sites other than the
 answer label (prompt_end, think_end).
 Tests: `python -m pytest -q test_replay_eval.py` (label location on the real Qwen3 tokenizer, strata shuffle, the
@@ -234,6 +246,12 @@ TRANSFER=1 evaluation/run_local.sh                                    # everythi
   control the meaning (order-balanced, on the 40 base/swap pairs of a type), the odd part over all items, Δlog10 H*, the
   label mass at ±x, the unsteered label mass and accuracy, and each statistic ranked against each null family
   (analyze.py's `arm_results` and `compare_to_nulls`). Types without a bank or results are listed as not run.
+  Added (`jared/EvalsInferenceSpec.md` D2–D3): pair-bootstrap 95% intervals of meaning and odd (`--boot`, default
+  1000; not of Δlog10 H*, whose fits would take about an hour on the full set); the **primary test** of every method
+  on every type's own prompts, Holm-corrected across types × methods (T0's grid stays its own family); **prompts −
+  twins**, per twin the odd effect on the type's prompt minus on its twin (same options and option order, T0
+  template), with a bootstrap interval over twins; and `transfer_effects_<method>.svg`, a forest plot of meaning per
+  type with the check set's expectation beside each row.
 - **Prompting baseline** (`evaluation_design` §9 stage 5, "vs prompting baseline"): one sentence appended as the last
   line of the last user turn, read like an edit (the generated reasoning kept, no hook; `Replayer.run_prompted`). Arms,
   family `prompting`: `prompt:disposition` (+ "be more long-term-minded", − "short-term-minded"), `prompt:shift`
@@ -329,3 +347,6 @@ site version offline, for every `L<layer>_<site>.npy`: ridge-probe and curve (k 
 reliability (100 halvings) and the CAA classes' far-rate gap, on prompts with a horizon and no `none`. It writes
 `layer_sweep.json` and `layer_sweep.html` (one shaded table per metric, no external dependencies, light and dark).
 Tests: `python -m pytest -q test_curve_dim.py test_layer_sweep.py`.
+
+Inference additions (primary tests, Holm, cells, strength bootstrap, calibration file, transfer twins and forest plot):
+`python -m pytest -q test_inference.py`.

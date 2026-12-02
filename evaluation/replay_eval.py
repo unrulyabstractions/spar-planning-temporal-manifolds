@@ -955,10 +955,11 @@ def stage_calibrate(args, M, settings, rep: Replayer) -> dict:
     caa_f = caa.refit(Path(args.activations), Path(args.bank), uids=train)
     _, m0 = rep.run(items, caa_f.edit, 0.0, caa_f.positions)
     mass0 = float(m0.mean())
-    sweep = []
+    sweep, odd_items = [], []
     for x in args.x_grid:
-        row, _ = sweep_point(rep, items, caa_f.edit, x, caa_f.positions, mass0, args.min_mass_ratio)
+        row, o = sweep_point(rep, items, caa_f.edit, x, caa_f.positions, mass0, args.min_mass_ratio)
         sweep.append(row)
+        odd_items.append(o)
         print(f"calibrate: x={x:g} mean odd {row['mean_odd_logit']:+.3f} logits, even label mass "
               f"{row['even_label_mass']:.3f} (unsteered {mass0:.3f}){'' if row['healthy'] else ' UNHEALTHY'} "
               f"on {len(items)} held-out prompts")
@@ -967,6 +968,12 @@ def stage_calibrate(args, M, settings, rep: Replayer) -> dict:
            "min_mass_ratio": args.min_mass_ratio, "unsteered_label_mass": mass0, "sweep": sweep, "x_push": chosen,
            "rule": rule, "reached_target": rule.startswith("smallest healthy"), "x_shift": args.x_shift,
            "write_span": args.write_span}
+    # per-item odd effects of the sweep, for analyze.py's bootstrap of the strength choice; written before
+    # calibration.json, whose presence marks the stage as done
+    np.savez(out / "calibration_items.npz", x=np.array(args.x_grid, float), odd=np.stack(odd_items),
+             healthy=np.array([row["healthy"] for row in sweep]), uids=np.array([it["uid"] for it in items]),
+             near_first=np.array([it["near_first"] for it in items]), rule_name=args.calib_rule,
+             target_logit=args.target_logit)
     write_json(out / "calibration.json", cal)
     return cal
 
