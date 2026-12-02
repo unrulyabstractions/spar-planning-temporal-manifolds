@@ -15,15 +15,15 @@ import replay_eval as rv
 import screen
 
 
-def row(x, odd, healthy=True):
-    return {"x": x, "mean_odd_logit": odd, "healthy": healthy, "even_label_mass": 0.9}
+def row(x, odd, healthy=True, se=0.01):
+    return {"x": x, "mean_odd_logit": odd, "mean_odd_se": se, "healthy": healthy, "even_label_mass": 0.9}
 
 
-def points(odds, healthy=None):
+def points(odds, healthy=None, se=0.01):
     """A fake point(s): the sweep row at each grid strength, and the strengths asked for."""
     grid = [0.1, 0.2, 0.4, 0.8]
     healthy = healthy or [True] * len(odds)
-    table = {x: row(x, o, h) for x, o, h in zip(grid, odds, healthy)}
+    table = {x: row(x, o, h, se) for x, o, h in zip(grid, odds, healthy)}
     asked = []
 
     def point(s):
@@ -42,6 +42,11 @@ def test_sweep_stops_at_the_first_unhealthy_strength_or_sign_change():
     assert [r["x"] for r in screen.sweep_until_stop(point, grid)] == [0.1, 0.2, 0.4]
     point, grid, asked = points([0.2, 0.5, 0.9, 1.2], [False] * 4)
     assert [r["x"] for r in screen.sweep_until_stop(point, grid)] == [0.1] and asked == [0.1]
+    # a first strength within noise (|-0.01| < 2 x 0.02) neither sets the sign nor stops the sweep
+    point, grid, asked = points([-0.01, 0.5, 0.9, 1.2], se=0.02)
+    assert [r["x"] for r in screen.sweep_until_stop(point, grid)] == grid
+    point, grid, asked = points([-0.01, 0.5, -0.9, 1.2], se=0.02)
+    assert [r["x"] for r in screen.sweep_until_stop(point, grid)] == [0.1, 0.2, 0.4] and asked == [0.1, 0.2, 0.4]
 
 
 def test_screen_config_scores_the_peak_rule():
