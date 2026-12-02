@@ -468,3 +468,11 @@ def test_replay_stage_runs_the_prompting_arms_only_when_asked(tmp_path, monkeypa
         res = analyze.arm_results(out, rv.load_items(out, "transfer"), np.array([0.0, 1.0, 2.0]))
         comps = analyze.compare_to_nulls(res)
         assert "prompt:shift" not in comps and all("prompting" not in by for by in comps.values())
+
+
+def test_type_args_forward_the_patch_settings():
+    """The replay stage reads patch, patch_k and patch_source from its namespace; transfer_eval must pass them on."""
+    args = SimpleNamespace(out="o", banks="b", t0_bank="t", activations="a", methods="m", draws="d", k=3, n0_check=2,
+                           site=None, patch=True, patch_k=12, patch_source="unit")
+    _, replay_ns = te.type_args(args, "city_values")
+    assert (replay_ns.patch, replay_ns.patch_k, replay_ns.patch_source) == (True, 12, "unit")

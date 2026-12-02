@@ -15,11 +15,13 @@ Null ladder:
 Statistic:
   odd_even(effect_plus, effect_minus)         odd = (E(+k) - E(-k)) / 2, even = (E(+k) + E(-k)) / 2
   rank_p(stat, null)                          (1 + #{|null| >= stat}) / (K + 1)
+  prediction_interval_p(stat, null)           one-sided t test of stat against K null effects (t, K - 1 df)
 """
 
 from __future__ import annotations
 
 import numpy as np
+from scipy import stats
 
 
 def unit(v: np.ndarray) -> np.ndarray:
@@ -107,6 +109,18 @@ def rank_p(stat: float, null: np.ndarray) -> float:
     """Exact rank p-value of a method's odd part against K random directions' |odd parts| (sign-free null)."""
     null = np.abs(np.asarray(null, dtype=float))
     return float((1 + np.sum(null >= stat)) / (len(null) + 1))
+
+
+def prediction_interval_p(stat: float, null: np.ndarray) -> float:
+    """One-sided p that `stat` is a draw from the nulls' distribution: z = (stat - mean) / (sd sqrt(1 + 1/K)), t with
+    K - 1 degrees of freedom (a prediction interval for one new draw, sd with ddof 1). Signed effects, not |effects|.
+    Rank p cannot go below 1/(K + 1); this one can, if the nulls are roughly normal (K small cannot check that)."""
+    null = np.asarray(null, dtype=float)
+    K = len(null)
+    if K < 2:
+        return float("nan")
+    z = (stat - null.mean()) / (null.std(ddof=1) * np.sqrt(1 + 1 / K))
+    return float(stats.t.sf(z, K - 1))
 
 
 def span_share(V: np.ndarray, U: np.ndarray) -> np.ndarray:

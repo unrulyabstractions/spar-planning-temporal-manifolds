@@ -1,0 +1,75 @@
+{
+  "args": {
+    "stages": [
+      "items",
+      "gencheck"
+    ],
+    "bank": "/workspace/SPAR/spar-planning-temporal-manifolds/jared/autoresearch/implied_banks/vague",
+    "run": "/workspace/results/think4/et/vague/run",
+    "activations": "/workspace/SPAR/spar-planning-temporal-manifolds/steering/activations/Qwen3-8B__t0_s0__think__horizon",
+    "methods": "/workspace/results/think4/m/L16",
+    "draws": "/workspace/SPAR/spar-planning-temporal-manifolds/evaluation/draws/Qwen3-8B__t0_s0__think__horizon/Qwen3-8B/L16_horizon_last",
+    "out": "/workspace/results/think4/et/vague",
+    "k": 12,
+    "x_grid": [
+      0.02,
+      0.05,
+      0.1,
+      0.2,
+      0.4,
+      0.8
+    ],
+    "target_logit": 1.0,
+    "calib_rule": "target",
+    "min_mass_ratio": 0.95,
+    "extraction_index": null,
+    "x_shift": 1.0,
+    "calib_fold": 0,
+    "n0_check": 8,
+    "gen_pairs": 24,
+    "gen_batch": 48,
+    "gen_pair_offset": 0,
+    "fit_bank": "/workspace/SPAR/spar-planning-temporal-manifolds/prompt_bank/data/t0_s0",
+    "keep_no_horizon": false,
+    "replay_batch": 8,
+    "replay_dtype": "float32",
+    "prompting": false,
+    "patch": false,
+    "patch_k": 9,
+    "patch_source": "ladder",
+    "arms": null,
+    "gen_arms": [
+      "patch:full@horizon",
+      "patch:dpc4@horizon"
+    ],
+    "delta_basis": "/workspace/SPAR/spar-planning-temporal-manifolds/jared/autoresearch/scratch/think3_delta_basis_L16.npz",
+    "site": "horizon_last",
+    "n6_methods": [
+      "caa",
+      "curve-displace"
+    ],
+    "n6_k": 19,
+    "gen_greedy": true,
+    "gen_samples": 1,
+    "write_span": "from_horizon",
+    "tf32": true
+  },
+  "run": {
+    "model_id": "Qwen/Qwen3-8B",
+    "thinking": true,
+    "max_new_tokens": 4096,
+    "batch_size": 16,
+    "decoding": {
+      "mode": "sample",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "seed": 0,
+      "source": {
+        "temperature": "model generation_config",
+        "top_p": "model generation_config",
+        "top_k": "model generation_config"
+      }
+    }
+  }
+}
