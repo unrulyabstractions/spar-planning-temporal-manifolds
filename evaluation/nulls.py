@@ -16,6 +16,7 @@ Statistic:
   odd_even(effect_plus, effect_minus)         odd = (E(+k) - E(-k)) / 2, even = (E(+k) + E(-k)) / 2
   rank_p(stat, null)                          (1 + #{|null| >= stat}) / (K + 1)
   prediction_interval_p(stat, null)           one-sided t test of stat against K null effects (t, K - 1 df)
+  holm(p)                                     Holm step-down adjusted p-values (family-wise error over the tests given)
 """
 
 from __future__ import annotations
@@ -109,6 +110,18 @@ def rank_p(stat: float, null: np.ndarray) -> float:
     """Exact rank p-value of a method's odd part against K random directions' |odd parts| (sign-free null)."""
     null = np.abs(np.asarray(null, dtype=float))
     return float((1 + np.sum(null >= stat)) / (len(null) + 1))
+
+
+def holm(p) -> np.ndarray:
+    """Holm step-down adjusted p-values (family-wise error control over the tests given): the i-th smallest p is
+    multiplied by (m - i + 1), then made non-decreasing in rank and capped at 1."""
+    p = np.asarray(p, dtype=float)
+    m = len(p)
+    order = np.argsort(p, kind="stable")
+    stepped = np.maximum.accumulate((m - np.arange(m)) * p[order])
+    adjusted = np.empty(m)
+    adjusted[order] = np.minimum(stepped, 1.0)
+    return adjusted
 
 
 def prediction_interval_p(stat: float, null: np.ndarray) -> float:
