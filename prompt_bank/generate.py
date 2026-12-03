@@ -5,6 +5,10 @@
     python generate.py --out data/t0_s0 --checker openrouter:anthropic/claude-haiku-5.5   # Haiku, OpenRouter
     python generate.py --out data/t0_s0 --checker none                         # build only (no GPU, no API)
 
+    # the held-out eval bank: 100 scorable extraction-style + 100 verification items x 2, no item from t0_s0
+    python generate.py --out data/t0_eval_s1 --seed 1 --n-with-horizon 100 --n-null 0 --scorable-only \
+        --exclude-bank data/t0_s0 --checker none
+
 What it writes (see README.md for every field):
 
     <out>/prompts.jsonl     the prompts: the extraction bank (500) and the verification grid (200)
@@ -32,7 +36,8 @@ from pathlib import Path
 from pbank.checker import checker_file_name, run_checker
 from pbank.provenance import git_commit, utc_now
 from pbank.records import load_prompts, prompts_sha256, record_to_dict, write_jsonl
-from pbank.t0 import ExtractionConfig, VerificationConfig, build_extraction_bank, build_verification_grid
+from pbank.t0 import (ExtractionConfig, VerificationConfig, build_extraction_bank, build_verification_grid,
+                      item_key)
 
 DEFAULT_CHECKER = "local:Qwen/Qwen3.5-27B"
 
@@ -55,10 +60,24 @@ def counts(records) -> dict:
     return out
 
 
-def build(out: Path, seed: int) -> list:
-    """Build the T0 prompts into `out`, or confirm that identical prompts are already there."""
-    extraction_cfg, verification_cfg = ExtractionConfig(seed=seed), VerificationConfig(seed=seed)
-    records = build_extraction_bank(extraction_cfg) + build_verification_grid(verification_cfg)
+def require_no_overlap(records, excluded) -> None:
+    """Stop if any prompt, or any item (`item_key`), of the new bank is already in the excluded bank."""
+    texts, items = {r.text for r in excluded}, {item_key(r) for r in excluded}
+    clashes = [r.uid for r in records if r.text in texts or item_key(r) in items]
+    if clashes:
+        sys.exit(f"{len(clashes)} prompts repeat an item of the excluded bank ({', '.join(clashes[:10])}); "
+                 f"try another --seed")
+
+
+def build(out: Path, extraction_cfg: ExtractionConfig, verification_cfg: VerificationConfig,
+          exclude_bank: Path | None) -> list:
+    """Build the T0 prompts into `out`, or confirm that identical prompts are already there. With `exclude_bank`,
+    extraction draws that repeat one of its items are redrawn, and the build stops if anything still overlaps
+    (the verification grid has no redraw: a clash there means choosing another seed)."""
+    excluded = load_prompts(exclude_bank) if exclude_bank else []
+    records = (build_extraction_bank(extraction_cfg, exclude_items=frozenset(item_key(r) for r in excluded))
+               + build_verification_grid(verification_cfg))
+    require_no_overlap(records, excluded)
     sha = prompts_sha256(records)
 
     prompts_path = out / "prompts.jsonl"
@@ -78,6 +97,8 @@ def build(out: Path, seed: int) -> list:
         "code_commit": git_commit(),
         "extraction_config": asdict(extraction_cfg),
         "verification_config": asdict(verification_cfg),
+        **({"excluded_bank": {"path": str(exclude_bank), "prompts_sha256": prompts_sha256(excluded)}}
+           if exclude_bank else {}),
         "counts": counts(records),
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -91,6 +112,16 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True, help="bank directory, e.g. data/t0_s0")
     p.add_argument("--tier", default="T0", choices=["T0"], help="only T0 exists until the T0 gate passes")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--n-with-horizon", type=int, default=ExtractionConfig.n_with_horizon,
+                   help="extraction-style prompts that state a horizon (default %(default)s)")
+    p.add_argument("--n-null", type=int, default=ExtractionConfig.n_null,
+                   help="null-control twins among them (default %(default)s)")
+    p.add_argument("--scorable-only", action="store_true",
+                   help="extraction-style prompts only in the near_only and both regimes (no 'none')")
+    p.add_argument("--verification-items", type=int, default=VerificationConfig.n_items,
+                   help="verification items, each in both option orders (default %(default)s)")
+    p.add_argument("--exclude-bank", type=Path,
+                   help="a bank directory whose prompts and items must not appear in this one, e.g. data/t0_s0")
     p.add_argument("--checker", default=DEFAULT_CHECKER,
                    help="'local:<Hugging Face id>', 'openrouter:<OpenRouter id>', 'anthropic:<Claude model id>', "
                         "or 'none' (default: %(default)s). Hosted keys come from the environment or a .env file.")
@@ -103,7 +134,10 @@ def main() -> None:
     p.add_argument("--limit", type=int, help="check only the first N prompts (smoke tests)")
     args = p.parse_args()
 
-    records = build(args.out, args.seed)
+    extraction_cfg = ExtractionConfig(seed=args.seed, n_with_horizon=args.n_with_horizon, n_null=args.n_null,
+                                      scorable_only=args.scorable_only)
+    verification_cfg = VerificationConfig(seed=args.seed, n_items=args.verification_items)
+    records = build(args.out, extraction_cfg, verification_cfg, args.exclude_bank)
     if args.checker == "none":
         return
     to_check = records[:args.limit] if args.limit else records
