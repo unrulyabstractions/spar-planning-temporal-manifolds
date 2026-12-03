@@ -137,6 +137,15 @@ class ExtractionConfig:
                                        # False: null prompts are independent draws.
     rewrite_tolerance: float = REWRITE_TOLERANCE
     rewrite_max_value: int = REWRITE_MAX_VALUE
+    scorable_only: bool = False        # True: no `none` prompts. The grid is cut to the values at least as long as
+                                       # the shortest near delay, and a draw that lands in `none` is redrawn
+                                       # (held-out eval banks, where every horizon prompt needs a correct answer).
+
+
+def item_key(record: PromptRecord) -> tuple:
+    """What makes two prompts the same item: the horizon's grid value (so "100 weeks" and "23 months" are one
+    item) and both options. Option order, labels and CONSTRAINT phrasing are presentation, not the item."""
+    return (record.horizon_grid_value, record.near.reward, record.near.delay, record.far.reward, record.far.delay)
 
 
 def eligible_renderings(grid_value: Duration, near_delay: Duration, far_delay: Duration,
@@ -150,7 +159,8 @@ def eligible_renderings(grid_value: Duration, near_delay: Duration, far_delay: D
     return [grid_value] + [r for r in rewrites if regime(r, near_delay, far_delay) == base]
 
 
-def build_extraction_bank(cfg: ExtractionConfig = ExtractionConfig()) -> list[PromptRecord]:
+def build_extraction_bank(cfg: ExtractionConfig = ExtractionConfig(),
+                          exclude_items: frozenset[tuple] = frozenset()) -> list[PromptRecord]:
     """The extraction bank, in a fixed order: horizon prompts x0001.., each followed by its null twin if it has
     one. Random draws, in order:
 
@@ -158,15 +168,21 @@ def build_extraction_bank(cfg: ExtractionConfig = ExtractionConfig()) -> list[Pr
        more time, then the list is shuffled (so per-horizon averages have equal support).
     2. Per horizon prompt: near delay, far delay, near reward, reward multiplier, option order (50/50),
        CONSTRAINT phrasing (uniform over 4), label style (uniform over 2), and the written form of the horizon
-       (uniform over `eligible_renderings`); redrawn if the prompt repeats an earlier one exactly.
+       (uniform over `eligible_renderings`); redrawn if the prompt repeats an earlier one exactly, if its
+       `item_key` is in `exclude_items` (the items of a bank this one must not overlap), or, with
+       `scorable_only`, if it lands in the `none` regime.
     3. Which prompts get a null twin (or, with null_twins=False, the parameters of independent null prompts),
-       skipping sources whose null text would repeat an earlier one.
+       skipping sources whose null text would repeat an earlier one or whose null item is in `exclude_items`.
     """
     rng = random.Random(cfg.seed)
 
     # 1. balanced horizon assignment
-    reps, extra = divmod(cfg.n_with_horizon, len(HORIZON_GRID))
-    grid_values = list(HORIZON_GRID) * reps + rng.sample(HORIZON_GRID, extra)
+    grid = HORIZON_GRID
+    if cfg.scorable_only:
+        shortest_near = min(d.days for d in NEAR_DELAYS)
+        grid = tuple(g for g in HORIZON_GRID if g.days >= shortest_near)
+    reps, extra = divmod(cfg.n_with_horizon, len(grid))
+    grid_values = list(grid) * reps + rng.sample(grid, extra)
     rng.shuffle(grid_values)
 
     # 2. one prompt per horizon. About 10 prompts share each grid value, drawn from 16,800 combinations of the
@@ -186,7 +202,8 @@ def build_extraction_bank(cfg: ExtractionConfig = ExtractionConfig()) -> list[Pr
                 uid=f"x{i:04d}", split="extraction", near_delay=near_delay, far_delay=far_delay,
                 near_reward=near_reward, multiplier=multiplier, near_first=near_first, labels=labels,
                 horizon=horizon, grid_value=grid_value, phrasing_id=phrasing_id)
-            if record.text not in seen_texts:
+            if (record.text not in seen_texts and item_key(record) not in exclude_items
+                    and not (cfg.scorable_only and record.regime == "none")):
                 break
         seen_texts.add(record.text)
         records.append(record)
@@ -208,7 +225,7 @@ def build_extraction_bank(cfg: ExtractionConfig = ExtractionConfig()) -> list[Pr
                 near_delay=Duration.parse(src.near.delay), far_delay=Duration.parse(src.far.delay),
                 near_reward=src.near.reward, multiplier=src.reward_multiplier, near_first=src.near_first,
                 labels=src.labels, horizon=None, grid_value=None, phrasing_id=None, pair_id=f"{src.uid}+null")
-            if twin.text in seen_texts:
+            if twin.text in seen_texts or item_key(twin) in exclude_items:
                 continue
             seen_texts.add(twin.text)
             src.pair_id = twin.pair_id

@@ -1,13 +1,15 @@
 """Tier T0: the template against the report's sample, and the composition of both prompt sets."""
 
+import json
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
 from pbank.durations import HORIZON_GRID, Duration, unit_rewrites
-from pbank.records import Option, regime
+from pbank.records import Option, load_prompts, prompts_sha256, regime
 from pbank.t0 import (CONSTRAINT_PHRASINGS, ExtractionConfig, VerificationConfig, build_extraction_bank,
-                      build_verification_grid, make_record, ratio_grid, render)
+                      build_verification_grid, item_key, make_record, ratio_grid, render)
 
 # The sample prompt of the report's Appendix A.1, with the LaTeX layout (indentation) removed.
 REPORT_SAMPLE = """\
@@ -158,3 +160,46 @@ def test_verification_grid_is_deterministic_per_seed(grid):
     assert [r.text for r in build_verification_grid(VerificationConfig(seed=0))] == [r.text for r in grid]
     other = build_verification_grid(VerificationConfig(seed=1))
     assert [r.horizon for r in other][::2] != [r.horizon for r in grid][::2]   # different far delays per ratio
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Held-out banks: scorable-only extraction draws, item exclusion, and the committed banks still reproduce
+# ---------------------------------------------------------------------------------------------------------------
+
+def test_scorable_only_has_no_none_and_stays_balanced():
+    records = build_extraction_bank(ExtractionConfig(seed=1, n_with_horizon=100, n_null=0, scorable_only=True))
+    per_value = Counter(r.horizon_grid_value for r in records)
+    print("regimes:", Counter(r.regime for r in records), " prompts per grid value:", sorted(per_value.values()))
+    assert len(records) == 100 and all(r.horizon is not None for r in records)
+    assert {r.regime for r in records} <= {"near_only", "both"}
+    # Only grid values that can pay off (at least the shortest near delay, 1 week) are used, each 4 or 5 times.
+    assert all(Duration.parse(g).days >= 7 for g in per_value)
+    assert len(per_value) == sum(g.days >= 7 for g in HORIZON_GRID) and set(per_value.values()) <= {4, 5}
+
+
+def test_excluded_items_are_redrawn(bank):
+    excluded = frozenset(item_key(r) for r in bank)
+    cfg = ExtractionConfig(seed=1)
+    plain = build_extraction_bank(cfg)
+    redrawn = build_extraction_bank(cfg, exclude_items=excluded)
+    print("seed-1 prompts repeating a seed-0 item:", sum(item_key(r) in excluded for r in plain))
+    assert any(item_key(r) in excluded for r in plain)        # so the exclusion has something to do at this seed
+    assert not any(item_key(r) in excluded for r in redrawn)
+
+
+@pytest.mark.parametrize("bank_name", ["t0_s0", "t0_eval_s1"])
+def test_committed_bank_rebuilds_from_its_manifest(bank_name):
+    """Pins the committed banks: the builders with the manifest's settings give exactly the committed prompts."""
+    bank_dir = Path(__file__).resolve().parents[1] / "data" / bank_name
+    manifest = json.loads((bank_dir / "manifest.json").read_text())
+    excluded = []
+    if "excluded_bank" in manifest:
+        excluded = load_prompts(bank_dir.parents[1] / manifest["excluded_bank"]["path"])
+        assert prompts_sha256(excluded) == manifest["excluded_bank"]["prompts_sha256"]
+    records = (build_extraction_bank(ExtractionConfig(**manifest["extraction_config"]),
+                                     exclude_items=frozenset(item_key(r) for r in excluded))
+               + build_verification_grid(VerificationConfig(**manifest["verification_config"])))
+    assert prompts_sha256(records) == manifest["prompts_sha256"] == prompts_sha256(load_prompts(bank_dir))
+    # And nothing in the held-out bank is an item or a prompt of the bank it excludes.
+    assert not {item_key(r) for r in records} & {item_key(r) for r in excluded}
+    assert not {r.text for r in records} & {r.text for r in excluded}
