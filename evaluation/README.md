@@ -152,13 +152,25 @@ With a methods directory that holds each method at several sites (the Gemma run:
 - **`--tf32`** (default off): TF32 matmuls on CUDA. The confirm stage stays in plain float32; `screen.py` uses TF32
   only after its own check. Span, TF32 and replay dtype are in `settings.json` and the report header.
 
-- **Primary tests** (`jared/EvalsInferenceSpec.md` D1–D2): one per method, its meaning against the eligible null family
-  with the largest 95th percentile of |null| (chosen from the nulls alone), Holm-corrected across the methods of the
-  report at α = 0.05. Every other p in `report.md` is exploratory and uncorrected. A rank p is never below 1/(K+1), so
-  the table says whether K reaches ceil(m/α) − 1, the least K at which Holm can reject anything.
+- **Primary tests** (`evaluation_design/README.md` §11.1, adopted 2026-12-02; `jared/EvalsInferenceSpec.md` D1–D2):
+  one per method, which passes only if all three hold:
+  1. its meaning beats **both** the covariance draws (N2) and its own label-shuffled refits (N4) (a curve: its
+     shuffled curves), so p is the larger of the two rank p's, Holm-corrected across the methods of the report at
+     α = 0.05;
+  2. it beats the **reward control**: the pair-bootstrap 95% interval of meaning(method) − meaning(reward), on the same
+     pairs, is above 0;
+  3. its meaning interval's lower end exceeds `--min-effect` (logits; 0 until agreed).
+  A condition that can't be checked (reward not run, `--boot 0`) is listed as unchecked and the method does not pass.
+  The test reads **generation** where the generation check ran the method on both null families, else the replay,
+  marked provisional when thinking is on. Every other p in `report.md` is exploratory and uncorrected. A rank p is
+  never below 1/(K+1), so the table says whether K reaches ceil(m/α) − 1, the least K at which Holm can reject anything.
+  To put a thinking-on run's primary test on generation, give the generation check every draw (about 80 steered
+  generations per prompt with K = 19):
+  `GEN_ARMS="caa reward $(for i in $(seq 0 18); do printf 'covariance[%d] shuffled:caa[%d] ' $i $i; done)"`.
 - **Where the effect sits** (D5, descriptive): per method and control, the pair-level meaning per regime × H/D bin
-  (< 1/2, 1/2–2, > 2) × label style, beside the 5th–95th percentile of the same cell over the arm's primary null
-  family; `look` where a cell of ≥ 5 pairs has the opposite sign to the overall meaning. No per-cell p-values.
+  (< 1/2, 1/2–2, > 2, no horizon) × label style, beside the 5th–95th percentile of the same cell over the arm's widest
+  null family (largest |null| 95th percentile); `look` where a cell of ≥ 5 pairs has the opposite sign to the overall
+  meaning. No per-cell p-values.
 - **Strength stability** (D4): the calibrate stage also writes `calibration_items.npz` (per-item odd effect at every x
   of the sweep); analyze resamples those items within option order and reruns `choose_strength`, reporting how often
   each x is picked. Health stays at its full-sample value (label mass is saved as means only). Not available for

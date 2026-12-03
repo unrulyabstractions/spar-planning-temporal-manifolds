@@ -1211,7 +1211,7 @@ def parse_gen_arm(entry: str, md: dict, cal: dict, default_span: str):
                                                              else {})}
         kind, x = "prompt", 1.0
     elif name in md:
-        spec = {"family": "method", "src": str(md[name])}
+        spec = {"family": "control" if name in CONTROLS else "method", "src": str(md[name])}
         kind = "target" if name.startswith("curve") else "push"
         x = cal["x_shift"] if kind == "target" else cal["x_push"]
     else:

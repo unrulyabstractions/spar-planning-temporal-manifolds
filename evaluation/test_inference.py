@@ -48,14 +48,89 @@ def test_holm_records_and_k_needed():
     assert analyze.holm_records([]) == []
 
 
-def test_primary_tests_only_methods_and_untested_listed():
-    res = {"caa": {"family": "method"}, "curve": {"family": "method"}, "choice": {"family": "control"},
-           "isotropic[0]": {"family": "isotropic"}}
-    comps = {"caa": {"isotropic": comp(1.0, 0.01, 99, 0.5)}, "curve": {}, "choice": {"isotropic": comp(2, 0.01, 99, 0.5)}}
+def test_required_families_push_vs_curve():
+    assert analyze.required_families("caa", "push") == ("covariance", "shuffled:caa")
+    assert analyze.required_families("caa@horizon", "push") == ("covariance", "shuffled:caa")   # span not in refits
+    assert analyze.required_families("curve-snap", "target") == ("shuffled:curve-snap",)
+
+
+def test_required_null_test_takes_the_larger_p_and_needs_both_families():
+    t = analyze.required_null_test("caa", "push", {"covariance": comp(1.0, 0.01, 99, 0.5),
+                                                   "shuffled:caa": comp(1.0, 0.04, 19, 0.8),
+                                                   "isotropic": comp(1.0, 0.5, 99, 2.0)})   # not required: ignored
+    assert t["family"] == "covariance & shuffled:caa" and t["p"] == 0.04 and t["K"] == 19
+    assert t["by_family"]["covariance"]["p"] == 0.01 and t["null_p95_abs"] == 0.8
+    missing = analyze.required_null_test("caa", "push", {"covariance": comp(1.0, 0.01, 99, 0.5)})
+    assert missing == {"family": None, "reason": "not run: shuffled:caa"}
+
+
+def test_paired_meaning_difference_by_hand():
+    # two pairs; per-item odd parts a = (1, 3, 2, 2), b = (0, 0, 1, 1): per-pair meaning a (2, 2), b (0, 1) -> d (2, 1)
+    items = [{"pair_id": p, "near_first": nf} for p in (0, 1) for nf in (False, True)]
+    rec = lambda odd: {"y_plus": np.array(odd, float), "y_minus": -np.array(odd, float)}
+    d = analyze.paired_meaning_difference(items, rec([1, 3, 2, 2]), rec([0, 0, 1, 1]), B=200)
+    assert d["diff"] == pytest.approx(1.5) and d["n_pairs"] == 2
+    assert 1.0 <= d["ci"][0] <= d["ci"][1] <= 2.0                         # resampled means of (2, 1)
+    assert analyze.paired_meaning_difference(items, rec([1, 3, 2, 2]), rec([0, 0, 1, 1]), B=0)["ci"] is None
+
+
+def test_decide_needs_nulls_reward_and_min_effect():
+    test = {"family": "covariance & shuffled:caa", "passes": True}
+    arm = {"ci": {"meaning": [0.3, 0.9]}, "vs_reward": {"diff": 0.4, "ci": [0.1, 0.7], "n_pairs": 20}}
+    ok = analyze.decide(test, arm, min_effect=0.2)
+    assert ok["passes"] and ok["beats_reward"] and ok["clears_min_effect"] and ok["missing"] == []
+    assert not analyze.decide(test, arm, min_effect=0.5)["passes"]        # interval's lower end 0.3 < 0.5
+    assert not analyze.decide({**test, "passes": False}, arm)["passes"]   # Holm p above alpha
+    worse = analyze.decide(test, {**arm, "vs_reward": {"diff": 0.1, "ci": [-0.2, 0.4], "n_pairs": 20}})
+    assert worse["beats_reward"] is False and not worse["passes"]
+    unchecked = analyze.decide(test, {"ci": {"meaning": [0.3, 0.9]}})     # reward control not run
+    assert unchecked["beats_reward"] is None and unchecked["missing"] == ["beats_reward"] and not unchecked["passes"]
+
+
+def test_primary_tests_only_methods_holm_and_untested_listed():
+    res = {"caa": {"family": "method", "kind": "push"}, "curve": {"family": "method", "kind": "target"},
+           "choice": {"family": "control", "kind": "push"}, "covariance[0]": {"family": "covariance", "kind": "push"}}
+    both = {"covariance": comp(1.0, 0.01, 99, 0.5), "shuffled:caa": comp(1.0, 0.02, 99, 0.5)}
+    comps = {"caa": both, "curve": {}, "choice": both}
     prim = analyze.primary_tests(res, comps)
     assert set(prim) == {"caa", "curve"}                                  # controls are not primary
-    assert prim["caa"]["m"] == 1 and prim["caa"]["p_holm"] == pytest.approx(0.01)
-    assert prim["curve"] == {"family": None, "reason": "no eligible null family"}
+    assert prim["caa"]["m"] == 1 and prim["caa"]["p"] == 0.02 and prim["caa"]["p_holm"] == pytest.approx(0.02)
+    assert prim["caa"]["readout"] == "replay" and not prim["caa"]["provisional"]
+    assert prim["curve"] == {"family": None, "readout": "replay", "reason": "not run: shuffled:curve"}
+
+
+def test_primary_tests_read_generation_when_it_ran_both_null_families():
+    res = {"caa": {"family": "method", "kind": "push"}}
+    replay_comps = {"caa": {"covariance": comp(1.0, 0.01, 99, 0.5), "shuffled:caa": comp(1.0, 0.01, 99, 0.5)}}
+    gen = {"arms": {"caa": {"family": "method", "kind": "push"}},
+           "comparisons": {"caa": {"covariance": comp(2.0, 0.05, 19, 0.5), "shuffled:caa": comp(2.0, 0.05, 19, 0.5)}}}
+    prim = analyze.primary_tests(res, replay_comps, gen, thinking=True)
+    assert prim["caa"]["readout"] == "generation" and prim["caa"]["stat"] == 2.0 and not prim["caa"]["provisional"]
+    # the generation check ran only covariance: back to the replay, provisional with thinking on
+    gen["comparisons"]["caa"].pop("shuffled:caa")
+    prim = analyze.primary_tests(res, replay_comps, gen, thinking=True)
+    assert prim["caa"]["readout"] == "replay" and prim["caa"]["provisional"] and prim["caa"]["stat"] == 1.0
+    assert not analyze.primary_tests(res, replay_comps, gen, thinking=False)["caa"]["provisional"]
+
+
+def test_gencheck_reward_is_a_control_and_gives_vs_reward(tmp_path):
+    items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i}
+             for i in range(4)]
+
+    def write(name, effect, family):               # family as old traces wrote it: reward labelled "method"
+        for sign, s in (("+", 1), ("-", -1)):
+            rows = [{"uid": f"u{i}", "y": s * effect, "family": family, "kind": "push", "k": None, "span": "all",
+                     "x": 0.3} for i in range(4)]
+            rv.write_jsonl_atomic(tmp_path / "gencheck" / f"{name}{sign}.jsonl", rows)
+
+    (tmp_path / "gencheck").mkdir()
+    rv.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl", [{"uid": f"u{i}", "y": 0.0} for i in range(4)])
+    write("caa", 1.0, "method")
+    write("reward", 0.25, "method")
+    got = analyze.gencheck_results(tmp_path, items, boot=20)["arms"]
+    assert got["reward"]["family"] == "control" and "vs_reward" not in got["reward"]
+    assert got["caa"]["vs_reward"]["diff"] == pytest.approx(0.75) and got["caa"]["vs_reward"]["n_pairs"] == 2
+    assert got["caa"]["vs_reward"]["ci"] == pytest.approx([0.75, 0.75])
 
 
 # ------------------------------------------------------------------ cells
@@ -175,16 +250,21 @@ def test_calibrate_saves_the_per_item_sweep(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ analyze report card
 
 def test_report_card_has_primary_cells_and_stability_sections(tmp_path):
-    write_out(tmp_path, cell_items(), {"caa": 1.0}, "verification")
+    write_out(tmp_path, cell_items(), {"caa": 1.0, "reward": 0.4}, "verification",
+              null_families=("covariance", "shuffled:caa"), controls=("reward",))
     (tmp_path / "calibration.json").write_text(json.dumps({"x_push": 0.3, "x_shift": 1.0, "fold": 0,
                                                             "target_logit": 1.0, "reached_target": True}))
     analyze.main(["--out", str(tmp_path), "--boot", "20"])
     rep = json.loads((tmp_path / "report.json").read_text())
-    assert rep["primary"]["caa"]["family"] == "isotropic" and rep["primary"]["caa"]["p"] == pytest.approx(1 / (K + 1))
-    assert rep["primary"]["caa"]["k_needed"] == 19 and rep["primary"]["caa"]["k_enough"]   # m = 1
-    assert rep["strength_stability"] is None and set(rep["cells"]) == {"caa"}
+    caa = rep["primary"]["caa"]
+    assert caa["family"] == "covariance & shuffled:caa" and caa["p"] == pytest.approx(1 / (K + 1))
+    assert caa["k_needed"] == 19 and caa["k_enough"]                      # m = 1
+    assert caa["vs_reward"]["diff"] == pytest.approx(0.6) and caa["beats_reward"] and caa["clears_min_effect"]
+    assert caa["readout"] == "replay" and caa["passes"] and set(rep["primary"]) == {"caa"}   # reward is no method
+    assert rep["strength_stability"] is None and set(rep["cells"]) == {"caa", "reward"}
     md = (tmp_path / "report.md").read_text()
     assert "## Primary tests" in md and "exploratory (rank p, uncorrected" in md
+    assert "| caa | replay | covariance: 0.05, 19; shuffled:caa: 0.05, 19 |" in md
     assert "## Where the effect sits" in md and "calibration_items.npz not found" in md
 
 
@@ -206,12 +286,13 @@ def twin_type(banks, out, name, prompt_effect, twin_effect, n=12):
                           "correct_option": correct, "regime": "both", "label_style": "letters"})
     write_bank(banks / name, rows)
     effect = lambda its: np.array([twin_effect if it["uid"].endswith("_twin") else prompt_effect for it in its])
-    write_out(out / name, items, {"caa": effect}, "transfer")
+    write_out(out / name, items, {"caa": effect}, "transfer", null_families=("covariance", "shuffled:caa"),
+              controls=("reward",))
 
 
 def test_transfer_report_twins_primary_and_forest(tmp_path):
     t0, banks, out = tmp_path / "t0", tmp_path / "banks", tmp_path / "transfer"
-    write_out(t0, cell_items(), {"caa": 1.0}, "verification")
+    write_out(t0, cell_items(), {"caa": 1.0}, "verification", null_families=("covariance", "shuffled:caa"))
     (t0 / "calibration.json").write_text(json.dumps({"x_push": 0.3, "x_shift": 1.0}))
     twin_type(banks, out, "strong", prompt_effect=0.6, twin_effect=1.0)
     twin_type(banks, out, "weak", prompt_effect=0.005, twin_effect=1.0)
@@ -230,7 +311,11 @@ def test_transfer_report_twins_primary_and_forest(tmp_path):
     assert set(prim) == {"strong", "weak"} and all(t["m"] == 2 for t in prim.values())
     assert prim["strong"]["p"] == pytest.approx(1 / (K + 1)) and prim["strong"]["p_holm"] == pytest.approx(2 / (K + 1))
     assert prim["weak"]["p_holm"] > 0.05 and not prim["weak"]["passes"]
-    assert rep["t0_primary"]["caa"]["family"] == "isotropic"
+    # strong beats both nulls before Holm and the reward control (0 here), but Holm p = 2/20 > 0.05 with K = 19, m = 2
+    assert prim["strong"]["beats_reward"] and prim["strong"]["vs_reward"]["diff"] == pytest.approx(0.6)
+    assert not prim["strong"]["beats_nulls"] and not prim["strong"]["passes"] and not prim["strong"]["k_enough"]
+    assert rep["t0_primary"]["caa"]["family"] == "covariance & shuffled:caa"
+    assert rep["t0_primary"]["caa"]["beats_reward"] is None                # no reward arm in T0's run
 
     svg = (out / "transfer_effects_caa.svg").read_text()
     assert svg.startswith("<svg") and "T0 verification grid" in svg and "expected to work" in svg

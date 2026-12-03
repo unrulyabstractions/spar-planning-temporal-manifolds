@@ -49,6 +49,8 @@ REPORTED = ("method", "control", "comparison", "prompting", "sentence", "patch",
 RANKED = ("method", "control", "comparison", "patch", "sf")
 # Null families of random directions: a draw's sign is arbitrary, so PI p takes them as centred at 0
 SIGN_FREE = ("isotropic", "covariance", "real_diff", "in_span")
+# Concept controls (replay_eval.CONTROLS): never methods, also when the generation check ran them
+CONTROL_ARMS = ("reward", "choice")
 
 
 def read_jsonl(p):
@@ -245,11 +247,12 @@ def readout_agreement(out: Path, items, y0, arm_file, B: int = 1000, seed: int =
 
 def arm_results(out: Path, items, y0, keep=None, boot: int = 0, boot_stats=BOOT_STATS) -> dict:
     """arm_stats of every arm in arms.jsonl with saved results, on the items where the boolean mask `keep` is True
-    (all items when None). boot > 0 adds 95% bootstrap intervals of `boot_stats` (`ci`) to the reported arms."""
+    (all items when None). boot > 0 adds 95% bootstrap intervals of `boot_stats` (`ci`) to the reported arms. Method
+    arms get vs_reward (add_reward_differences) when the reward control was run."""
     if keep is not None:
         items = [it for it, k in zip(items, keep) if k]
         y0 = y0[keep]
-    res = {}
+    res, recs = {}, {}
     for arm in read_jsonl(out / "arms.jsonl"):
         rec = load_arm(out, arm["arm"])
         if rec is not None:
@@ -258,6 +261,9 @@ def arm_results(out: Path, items, y0, keep=None, boot: int = 0, boot_stats=BOOT_
             res[arm["arm"]] = {**arm, **arm_stats(items, y0, rec, arm["x"])}
             if boot and arm["family"] in REPORTED:
                 res[arm["arm"]]["ci"] = bootstrap_ci(items, y0, rec, arm["x"], boot, stats=boot_stats)
+            if arm["family"] == "method" or arm["arm"] == REWARD_ARM:
+                recs[arm["arm"]] = rec
+    add_reward_differences(res, items, recs, boot)
     return res
 
 
@@ -331,17 +337,20 @@ def gencheck_results(out: Path, items, boot: int = 0, natural_only: bool = False
         return {u: float(np.mean(v)) for u, v in by.items()}
 
     noop = y_by_uid(traces["none"])
-    res = {}
+    res, per_uid = {}, {}
     for name, rows in traces.items():
         base = name[:-1]
         if not name.endswith("+") or f"{base}-" not in traces:
             continue
         plus, minus = y_by_uid(rows), y_by_uid(traces[f"{base}-"])
+        per_uid[base] = (plus, minus)
         sub = [it for it in items if it["uid"] in noop and it["uid"] in plus and it["uid"] in minus]
         uids = [it["uid"] for it in sub]
         y0, rec = np.array([noop[u] for u in uids]), {"y_plus": np.array([plus[u] for u in uids]),
                                                       "y_minus": np.array([minus[u] for u in uids])}
         arm = {k: rows[0][k] for k in ("family", "kind", "k", "span", "x")}
+        if base.split("@")[0] in CONTROL_ARMS:
+            arm["family"] = "control"        # traces written before replay_eval labelled gencheck controls "method"
         if not sub:                          # natural_only on an arm whose every trace was forced: nothing to score
             res[base] = {"arm": base, **arm, "n_items": 0}
             continue
@@ -350,7 +359,18 @@ def gencheck_results(out: Path, items, boot: int = 0, natural_only: bool = False
             res[base]["ci"] = bootstrap_ci(sub, y0, rec, arm["x"], boot, stats=("meaning", "letter", "even_mean"))
     comps = {}
     for span in {r["span"] for r in res.values()}:
-        comps.update(compare_to_nulls({n: r for n, r in res.items() if r["span"] == span}))
+        in_span = {n: r for n, r in res.items() if r["span"] == span}
+        comps.update(compare_to_nulls(in_span))
+        # vs_reward within the span, on the items where the method's and the reward's +-x traces were all parsed
+        reward = next((n for n, r in in_span.items() if n.split("@")[0] == REWARD_ARM), None)
+        for name, r in in_span.items():
+            if reward is None or r["family"] != "method" or not r["n_items"]:
+                continue
+            arrays = (*per_uid[name], *per_uid[reward])
+            sub = [it for it in items if it["uid"] in noop and all(it["uid"] in a for a in arrays)]
+            recs = {key: {"y_plus": np.array([p[it["uid"]] for it in sub]), "y_minus": np.array([m[it["uid"]] for it in sub])}
+                    for key, (p, m) in ((name, per_uid[name]), (REWARD_ARM, per_uid[reward]))}
+            add_reward_differences({name: r}, sub, recs, boot)
     return {"arms": res, "comparisons": comps}
 
 
@@ -373,16 +393,40 @@ def comparison_rows(comps: dict) -> list[str]:
 
 ALPHA = 0.05            # family-wise error rate of the primary tests
 PRIMARY_STAT = "meaning"
+MIN_EFFECT = 0.0        # logits: the meaning interval's lower end must clear this (bar to agree with Augusto)
+REWARD_ARM = "reward"   # the reward-contrast concept control a method must beat (evaluation_design C3, spec A.4)
 
 
 def strictest_test(arm_comps: dict, stat: str = PRIMARY_STAT) -> dict | None:
-    """One arm's primary test: `stat` against the eligible null family with the largest 95th percentile of |null|.
-    The family is chosen from the null draws alone, never from the arm's own result. None if no family is eligible."""
+    """`stat` against the eligible null family with the largest 95th percentile of |null| (chosen from the null draws
+    alone). Descriptive only (the band of effect_cells); the primary test is required_null_test."""
     eligible = {fam: st[stat] for fam, st in arm_comps.items() if stat in st}
     if not eligible:
         return None
     fam = max(eligible, key=lambda f: eligible[f]["null_p95_abs"])
     return {"family": fam, "statistic": stat, **eligible[fam]}
+
+
+def required_families(name: str, kind: str) -> tuple[str, ...]:
+    """The null families a method must beat (evaluation_design section 11.1): a push method the covariance draws (N2)
+    and its own label-shuffled refits (N4); a curve its shuffled-horizon curves (no push null is ranked against a
+    curve). A generation arm's name may carry its span (caa@horizon); its refits' family does not."""
+    base = name.split("@")[0]
+    return (f"shuffled:{base}",) if kind == "target" else ("covariance", f"shuffled:{base}")
+
+
+def required_null_test(name: str, kind: str, arm_comps: dict, stat: str = PRIMARY_STAT) -> dict:
+    """Intersection-union test over the required families: the arm must beat each, so its p is the largest of their
+    rank p's and needs no correction across families. Family None (with the reason) if one was not run."""
+    need = required_families(name, kind)
+    missing = [f for f in need if stat not in arm_comps.get(f, {})]
+    if missing:
+        return {"family": None, "reason": "not run: " + ", ".join(missing)}
+    by = {f: arm_comps[f][stat] for f in need}
+    return {"family": " & ".join(need), "statistic": stat, "stat": by[need[0]]["stat"],
+            "p": max(t["p"] for t in by.values()), "K": min(t["K"] for t in by.values()),
+            "null_p95_abs": max(t["null_p95_abs"] for t in by.values()),
+            "by_family": {f: {"p": t["p"], "K": t["K"], "null_p95_abs": t["null_p95_abs"]} for f, t in by.items()}}
 
 
 def holm_records(records: list[dict], alpha: float = ALPHA) -> list[dict]:
@@ -398,19 +442,73 @@ def holm_records(records: list[dict], alpha: float = ALPHA) -> list[dict]:
              "k_enough": r["K"] >= k_needed} for r, a in zip(records, adjusted)]
 
 
-def primary_tests(res: dict, comps: dict, alpha: float = ALPHA) -> dict:
-    """The primary test of every method (family "method") in a report, Holm-corrected across them. A method with no
-    eligible null family is listed with family None and not counted in m. Everything else is exploratory."""
-    tested, untested = [], {}
+def paired_meaning_difference(items, rec_a, rec_b, B: int, seed: int = 0) -> dict | None:
+    """meaning(a) - meaning(b) on the same verification pairs (both arms at +-x on the same items), with a 95% bootstrap
+    interval over pairs when B > 0. None without a complete pair."""
+    f, nn = pair_index(items)
+    if not len(f):
+        return None
+
+    def per_pair(rec):
+        odd = nulls.odd_even(rec["y_plus"], rec["y_minus"])[0]
+        return (odd[f] + odd[nn]) / 2
+
+    d = per_pair(rec_a) - per_pair(rec_b)
+    ci = None
+    if B:
+        means = d[np.random.default_rng(seed).integers(0, len(d), (B, len(d)))].mean(1)
+        ci = [float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))]
+    return {"diff": float(d.mean()), "ci": ci, "n_pairs": len(d)}
+
+
+def add_reward_differences(res: dict, items, recs: dict, B: int) -> None:
+    """vs_reward on every method arm of `res`: meaning(method) - meaning(reward) on the same items, when the reward
+    control was run (recs: arm name -> per-item arrays aligned with items)."""
+    if REWARD_ARM not in recs:
+        return
     for name, r in res.items():
-        if r["family"] != "method" or name not in comps:
+        if r["family"] == "method" and name in recs and "y_minus" in recs[name]:
+            r["vs_reward"] = paired_meaning_difference(items, recs[name], recs[REWARD_ARM], B)
+
+
+def decide(test: dict, arm: dict, min_effect: float = MIN_EFFECT) -> dict:
+    """The pass rule on one Holm-corrected test: beats both null families (Holm p <= alpha), beats the reward control
+    (the paired meaning difference's interval above 0) and clears the minimum effect (meaning interval's lower end above
+    min_effect). A condition that cannot be checked (reward not run, no intervals) is None and listed in `missing`;
+    the method passes only when all three hold."""
+    vs_reward = arm.get("vs_reward")
+    ci = (arm.get("ci") or {}).get(PRIMARY_STAT)
+    checks = {"beats_nulls": test["passes"],
+              "beats_reward": None if not vs_reward or vs_reward["ci"] is None else vs_reward["ci"][0] > 0,
+              "clears_min_effect": None if ci is None else ci[0] > min_effect}
+    return {**test, **checks, "meaning_ci": ci, "vs_reward": vs_reward, "min_effect": min_effect,
+            "missing": [k for k, v in checks.items() if v is None],
+            "passes": all(v is True for v in checks.values())}
+
+
+def primary_tests(res: dict, comps: dict, gen: dict | None = None, alpha: float = ALPHA,
+                  min_effect: float = MIN_EFFECT, thinking: bool | None = None) -> dict:
+    """The primary test of every method (family "method"), Holm-corrected across them, then decide(). A method is read
+    on generation (gencheck_results) when the generation check ran it on all its required null families, and on the
+    replay otherwise; with thinking on, a replay test is marked provisional (the replay holds the reasoning fixed).
+    Untested methods are listed with the reason and not counted in m. Everything else is exploratory."""
+    gen = gen or {"arms": {}, "comparisons": {}}
+    names = [n for n, r in res.items() if r["family"] == "method"]
+    names += [n for n, r in gen["arms"].items() if r["family"] == "method" and n not in names]
+    tested, arms, untested = [], {}, {}
+    for name in names:
+        g = gen["arms"].get(name)
+        t = required_null_test(name, g["kind"], gen["comparisons"].get(name, {})) if g else {"family": None}
+        readout, arm = "generation", g
+        if t["family"] is None and name in res:
+            t = required_null_test(name, res[name]["kind"], comps.get(name, {}))
+            readout, arm = "replay", res[name]
+        if t["family"] is None:
+            untested[name] = {"family": None, "readout": readout, "reason": t["reason"]}
             continue
-        t = strictest_test(comps[name])
-        if t is None:
-            untested[name] = {"family": None, "reason": "no eligible null family"}
-        else:
-            tested.append({"arm": name, **t})
-    return {**{r["arm"]: r for r in holm_records(tested, alpha)}, **untested}
+        tested.append({"arm": name, "readout": readout, "provisional": readout == "replay" and bool(thinking), **t})
+        arms[name] = arm
+    return {**{r["arm"]: decide(r, arms[r["arm"]], min_effect) for r in holm_records(tested, alpha)}, **untested}
 
 
 # ------------------------------------------------------------------ where the effect sits (D5, descriptive)
@@ -505,30 +603,47 @@ def strength_stability(out: Path, B: int = 1000, seed: int = 0) -> dict | None:
 
 # ------------------------------------------------------------------ report sections
 
-PRIMARY_NOTE = (f"Primary test: {PRIMARY_STAT} against the eligible null family with the largest 95th percentile of "
-                f"|null| (chosen from the null draws alone), Holm-corrected across the tests listed, at α = {ALPHA}. "
-                f"Every other p in this report is exploratory and uncorrected. A rank p is never below 1/(K+1), so "
-                f"Holm can reject only when K ≥ ceil(m/α) − 1.")
+PRIMARY_NOTE = (f"Primary test (evaluation_design section 11.1): {PRIMARY_STAT} must beat both required null families "
+                f"(covariance and the method's label-shuffled refits; a curve: its shuffled curves), so p is the larger "
+                f"of the two rank p's, Holm-corrected across the tests listed at α = {ALPHA}; it must beat the reward "
+                f"control (the paired interval of meaning − reward's above 0); and its meaning interval's lower end must "
+                f"exceed the minimum effect. Read on generation where the generation check ran the method on both null "
+                f"families, else on the replay (provisional with thinking on: the replay holds the reasoning fixed). "
+                f"Every other p in this report is exploratory and uncorrected. A rank p is never below 1/(K+1), so Holm "
+                f"can reject only when K ≥ ceil(m/α) − 1.")
+PRIMARY_HEADER = ("| readout | null families (p, K each) | meaning [95%] | − reward [95%] | p | Holm p (m) | passes | "
+                  "K enough (needs) |")
 
 
 def fmt(v, spec="+.3f"):
     return "–" if v is None or not np.isfinite(v) else format(v, spec)
 
 
+def fmt_ci(v, ci) -> str:
+    return fmt(v) + ("" if ci is None else f" [{ci[0]:+.2f}, {ci[1]:+.2f}]")
+
+
+def primary_cells(t: dict) -> str:
+    """The PRIMARY_HEADER cells of one primary test (primary_tests / transfer_primary), as a markdown row tail."""
+    if t["family"] is None:
+        return f" {t.get('readout', '–')} | – ({t['reason']}) | | | | | not tested | |"
+    fams = "; ".join(f"{f}: {fmt(q['p'], '.2f')}, {q['K']}" for f, q in t["by_family"].items())
+    r = t["vs_reward"]
+    reward = "not run" if r is None else fmt_ci(r["diff"], r["ci"])
+    verdict = "yes" if t["passes"] else ("no" if not t["missing"] else "no (unchecked: " + ", ".join(t["missing"]) + ")")
+    readout = t["readout"] + (" (provisional)" if t["provisional"] else "")
+    return (f" {readout} | {fams} | {fmt_ci(t['stat'], t['meaning_ci'])} | {reward} | {fmt(t['p'], '.3f')} | "
+            f"{fmt(t['p_holm'], '.3f')} ({t['m']}) | {verdict} | {'yes' if t['k_enough'] else 'no'} ({t['k_needed']}) |")
+
+
 def primary_md(primary: dict) -> list[str]:
-    L = ["", "## Primary tests", "", PRIMARY_NOTE, "",
-         "| method | null family | K | meaning | null p95 | p | Holm p (m) | passes | K enough (needs) |",
-         "|---|---|---|---|---|---|---|---|---|"]
+    L = ["", "## Primary tests", "", PRIMARY_NOTE, "", "| method " + PRIMARY_HEADER, "|---" * 9 + "|"]
     if not primary:
         return L[:-2] + ["No method arms in this run."]
-    for name, t in primary.items():
-        if t["family"] is None:
-            L.append(f"| {name} | – ({t['reason']}) | | | | | | not tested | |")
-        else:
-            L.append(f"| {name} | {t['family']} | {t['K']} | {fmt(t['stat'])} | {fmt(t['null_p95_abs'], '.3f')} | "
-                     f"{fmt(t['p'], '.3f')} | {fmt(t['p_holm'], '.3f')} ({t['m']}) | {'yes' if t['passes'] else 'no'} | "
-                     f"{'yes' if t['k_enough'] else 'no'} ({t['k_needed']}) |")
-    return L
+    min_effect = next((t["min_effect"] for t in primary.values() if t["family"]), None)
+    if min_effect is not None:
+        L[3] += f" Minimum effect here: {min_effect:g} logits."
+    return L + [f"| {name} |" + primary_cells(t) for name, t in primary.items()]
 
 
 def cells_md(cells: dict) -> list[str]:
@@ -536,7 +651,7 @@ def cells_md(cells: dict) -> list[str]:
         return []
     L = ["", "## Where the effect sits: descriptive, no tests", "",
          "Per pair, the order-balanced effect (meaning, logits); per cell, its mean beside the 5th–95th percentile of the "
-         "same cell over the arm's primary null family. `look`: the cell has ≥ "
+         "same cell over the arm's widest null family (largest |null| 95th percentile). `look`: the cell has ≥ "
          f"{CELL_MIN_PAIRS} pairs and the opposite sign to the arm's overall meaning."]
     for name, rows in cells.items():
         fam = rows[0]["null_family"] if rows else None
@@ -568,6 +683,8 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--out", required=True)
     p.add_argument("--boot", type=int, default=1000, help="bootstrap resamples for the confidence intervals (0: none)")
+    p.add_argument("--min-effect", type=float, default=MIN_EFFECT,
+                   help="primary test: the meaning interval's lower end must exceed this many logits")
     a = p.parse_args(argv)
     out = Path(a.out)
     items = [it for it in read_jsonl(out / "items.jsonl") if it["split"] == "verification"]
@@ -575,14 +692,17 @@ def main(argv=None):
     y0 = base["y"]
     logr = np.log10([it["h_over_far_delay"] for it in items])
     loc0, s0 = fit_switch(logr, sigmoid(y0))
+    settings = json.loads((out / "settings.json").read_text()) if (out / "settings.json").exists() else {}
+    run_args = settings.get("args", {})
     res = arm_results(out, items, y0, boot=a.boot)
     comps = compare_to_nulls(res)
-    primary = primary_tests(res, comps)
+    gen_y = gencheck_results(out, items, boot=a.boot)
+    primary = primary_tests(res, comps, gen_y, min_effect=a.min_effect,
+                            thinking=settings.get("run", {}).get("thinking"))
     cells = effect_cells(out, items, y0, res, comps)
     stability = strength_stability(out, B=a.boot or 1000)
     cal = json.loads((out / "calibration.json").read_text())
     n0 = json.loads((out / "n0_check.json").read_text()) if (out / "n0_check.json").exists() else {}
-    run_args = json.loads((out / "settings.json").read_text())["args"] if (out / "settings.json").exists() else {}
     skipped = read_jsonl(out / "skipped.jsonl")
     n_ver_skipped = sum(1 for s in skipped if s["split"] == "verification")
     gen = {}
@@ -596,7 +716,6 @@ def main(argv=None):
                            "mean_tokens": float(np.mean([r["n_generated"] for r in rows]))}
     n6 = json.loads((out / "n6.json").read_text()) if (out / "n6.json").exists() else None
     agreement = readout_agreement(out, items, y0, partial(load_arm, out), B=a.boot or 1000)
-    gen_y = gencheck_results(out, items, boot=a.boot)
     report = {"n_items": len(items), "n_verification_unreadable": n_ver_skipped, "calibration": cal, "n0": n0,
               "unsteered": {"switch_loc": loc0, "slope": s0, "label_mass": float(base["mass"].mean())},
               "arms": res, "comparisons": comps, "primary": primary, "cells": cells, "strength_stability": stability,

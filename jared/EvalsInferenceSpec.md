@@ -1,6 +1,6 @@
 # Evaluation inference: primary tests, transfer summary, where effects sit, strength stability
 
-**Status:** decided 2026-12-02: the recommended option everywhere (D0-A, D1-A, D2-A, D3-A, D4-B, D5-A). Built on
+**Status:** decided 2026-12-02: D0-A, D1-C (amended the same day to Augusto's two-null rule, see D1), D2-A, D3-A, D4-B, D5-A. Built on
 branch `eval-inference`; what changed and what was checked: `EvalsInferenceChanges_2026-12-02.md`. Touches `../evaluation/analyze.py`,
 `../evaluation/transfer_eval.py`, and (D4 option B) `replay_eval.py`'s calibrate / `screen.py`'s sweep.
 Everything except D4-A is CPU post-processing of files the runs already write.
@@ -47,6 +47,15 @@ Every report marks one test per method as primary and labels everything else **e
 - **C:** require every eligible family to pass (intersection–union, i.e. max p). This needs no correction across
   families and is the most conservative. Max p is already in the transfer table, but nothing treats it as the test.
 - **Trade-off:** A and C protect against "beats the easy null only". B is easiest to explain. C costs the most power.
+- **Amended 2026-12-02: C, as Augusto proposed** (`evaluation_design/README.md` §11.1; `main_experiment/RULES_DRAFT.md`
+  C1 has the same two-family rule). A depended on the draws to pick the family, and the two families rule out different
+  things: covariance asks whether any direction of that size would do it, the shuffled refit whether the CAA recipe
+  would do it without the horizon labels. The required families are fixed (covariance and `shuffled:<method>`; a curve:
+  its shuffled curves), p = the larger rank p, and the method must also beat the **reward control** (paired
+  meaning difference, interval above 0) and clear a **minimum effect** (meaning interval's lower end; the bar is
+  to agree with Augusto, 0 until then). Read on **generation** where the generation check ran both families, else on
+  the replay (provisional with thinking on). Cost: shuffled refits and the reward arm in every run; each family needs
+  K ≥ 20m − 1 for m methods.
 
 ### D2. The multiplicity correction and K
 Over the primary tests only, m = methods × types; the confirm run alone has m = 1.

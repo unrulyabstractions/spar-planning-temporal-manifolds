@@ -219,7 +219,8 @@ def group_summary(out: Path, items: list[dict], keep, y0, mass0, n_unreadable: i
                       "accuracy": float(np.mean([(y > 0) == (c == "far") for y, c in scored])) if scored else None,
                       "switch_loc": analyze.fit_switch(logr, analyze.sigmoid(y0[keep]))[0] if switch else None},
         "arms": {name: {k: v for k, v in r.items() if k in ("x", "kind", "family", "meaning", "odd_mean", "even_mean",
-                                                             "delta_log10_H", "label_mass_plus", "label_mass_minus", "ci")}
+                                                             "delta_log10_H", "label_mass_plus", "label_mass_minus", "ci",
+                                                             "vs_reward")}
                  for name, r in res.items() if r["family"] in analyze.REPORTED},
         "comparisons": analyze.compare_to_nulls(res, STATS),
     }
@@ -277,10 +278,11 @@ def type_summary(type_out: Path, bank_dir: Path, boot: int = 0) -> dict:
     return groups
 
 
-def transfer_primary(types: dict) -> list[dict]:
-    """The primary test of every method on every type's own prompts (analyze.strictest_test), Holm-corrected across
-    all of them (types × methods). A method with no eligible null family on a type is listed, untested."""
-    tested, untested = [], []
+def transfer_primary(types: dict, min_effect: float = analyze.MIN_EFFECT) -> list[dict]:
+    """The primary test of every method on every type's own prompts (analyze.required_null_test, then analyze.decide:
+    both null families, the reward control, the minimum effect), Holm-corrected across all of them (types × methods).
+    Replay readout only. A method missing a required null family on a type is listed, untested."""
+    tested, arms, untested = [], {}, []
     for t, groups in types.items():
         s = groups.get("prompts")
         if s is None:
@@ -288,12 +290,13 @@ def transfer_primary(types: dict) -> list[dict]:
         for name, a in s["arms"].items():
             if a["family"] != "method":
                 continue
-            test = analyze.strictest_test(s["comparisons"].get(name, {}))
-            if test is None:
-                untested.append({"type": t, "arm": name, "family": None, "reason": "no eligible null family"})
+            test = analyze.required_null_test(name, a["kind"], s["comparisons"].get(name, {}))
+            if test["family"] is None:
+                untested.append({"type": t, "arm": name, "readout": "replay", **test})
             else:
-                tested.append({"type": t, "arm": name, **test})
-    return analyze.holm_records(tested) + untested
+                tested.append({"type": t, "arm": name, "readout": "replay", "provisional": False, **test})
+                arms[t, name] = a
+    return [analyze.decide(r, arms[r["type"], r["arm"]], min_effect) for r in analyze.holm_records(tested)] + untested
 
 
 def forest_svg(rows: list[tuple[str, float, list | None, str]], title: str) -> str:
@@ -352,19 +355,13 @@ def report_md(rep: dict) -> str:
         (f"{t} ({expect[t]})" if t in expect else t, g, s) for t, groups in rep["types"].items() for g, s in groups.items()]
     L += ["", "## Primary tests: transfer (types × methods)", "", analyze.PRIMARY_NOTE.replace(
               "the tests listed", "every method on every type's own prompts"), "",
-          "| type | method | null family | K | meaning | null p95 | p | Holm p (m) | passes | K enough (needs) |",
-          "|---|---|---|---|---|---|---|---|---|---|"]
-    for t in rep["primary"]:
-        if t["family"] is None:
-            L.append(f"| {t['type']} | {t['arm']} | – ({t['reason']}) | | | | | | not tested | |")
-        else:
-            L.append(f"| {t['type']} | {t['arm']} | {t['family']} | {t['K']} | {fmt(t['stat'])} | "
-                     f"{fmt(t['null_p95_abs'], '.3f')} | {fmt(t['p'], '.3f')} | {fmt(t['p_holm'], '.3f')} ({t['m']}) | "
-                     f"{'yes' if t['passes'] else 'no'} | {'yes' if t['k_enough'] else 'no'} ({t['k_needed']}) |")
+          "| type | method " + analyze.PRIMARY_HEADER, "|---" * 10 + "|"]
+    L += [f"| {t['type']} | {t['arm']} |" + analyze.primary_cells(t) for t in rep["primary"]]
     if rep["t0_primary"]:
         L.append("")
         L.append("T0 verification grid (its own family of tests, as in report.md): " + "; ".join(
-            f"{name}: p {fmt(t['p'], '.3f')}, Holm p {fmt(t['p_holm'], '.3f')} vs {t['family']}" if t["family"]
+            f"{name}: p {fmt(t['p'], '.3f')}, Holm p {fmt(t['p_holm'], '.3f')} vs {t['family']}, "
+            f"{'passes' if t['passes'] else 'does not pass'}" if t["family"]
             else f"{name}: not tested ({t['reason']})" for name, t in rep["t0_primary"].items()))
     L += ["", "## Summary", "",
           f"meaning and odd with pair-bootstrap 95% intervals ({rep['boot']} resamples)." if rep["boot"]

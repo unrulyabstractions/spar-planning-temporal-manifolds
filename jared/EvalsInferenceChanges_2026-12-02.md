@@ -174,3 +174,31 @@ What the new sections say there. These are quick runs (K = 19, bf16), plumbing r
    for health.
 7. **Primary = methods only.** The `choice` positive control is not primary. `diagnose.py` section E still checks that
    it beats every null.
+
+## Addendum, later on 2026-12-02: Augusto's work merged, his pass rule adopted
+
+Branch `worktree-augusto-merge` = `origin/merge-full` (another session's integration: `jared-merge`'s experiments,
+the voted defaults, Augusto's PR 28 `d128531`) + local `jared` + Augusto's `main_experiment/` (`264a607`, from
+`origin/main-exp-analysis`, no conflicts).
+
+**Merge conflicts** (`analyze.py`, `nulls.py`, `transfer_eval.py`): `merge-full`'s side kept everywhere (Augusto's PI p
+with rank p's sidedness, so items 2 and 3 above are settled; `--write-span` with no default). One fix on top:
+`merge-full` had dropped the "no horizon" H/D bin, which crashes on the no-horizon twins; restored, with a test. That
+bug is still on `merge-full`.
+
+**Pass rule changed** (spec D1 amended to C, Augusto's `evaluation_design` §11.1). A method passes only if:
+1. its meaning beats both covariance and its own label-shuffled refits (p = the larger rank p, Holm across methods);
+2. the pair-bootstrap interval of meaning(method) − meaning(reward) is above 0;
+3. its meaning interval's lower end exceeds `--min-effect` (0 until agreed with Augusto).
+It reads generation when the generation check ran both null families on the method, else the replay (provisional with
+thinking on). `transfer_eval` uses the same rule on the replay. `replay_eval`'s generation check now labels `reward`
+and `choice` as controls (it labelled them methods); `analyze` corrects old traces the same way.
+
+**Tests:** 287 pass. Three old assertions encoded the replaced rule ("primary family = isotropic") and now assert the
+new one; 7 new tests; 4 mutations (min p for max p, reward labelled a method, difference sign flipped, min-effect
+ignored) each fail a test. `write_out` (test_transfer_eval) gained optional `null_families` and `controls`; its
+defaults are unchanged.
+
+**On the real runs** (Qwen3-8B, Gemma copies): both methods now read "not tested (not run: shuffled:…)": neither quick
+run has shuffled refits or the reward arm, so nothing in them can pass the new rule. The transfer report was checked on
+fixtures only (no real transfer output in the current layout).

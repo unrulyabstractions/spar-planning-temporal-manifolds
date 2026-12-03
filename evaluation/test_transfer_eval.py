@@ -196,8 +196,9 @@ def test_replay_stage_on_the_transfer_split(tmp_path, monkeypatch):
 K = 19
 
 
-def write_out(out: Path, items, effects: dict, split: str):
-    """A replay_eval output directory: items, the unsteered pass and arm arrays with y(±x) = y0 ± effect."""
+def write_out(out: Path, items, effects: dict, split: str, null_families=("isotropic",), controls=()):
+    """A replay_eval output directory: items, the unsteered pass and arm arrays with y(±x) = y0 ± effect. Each null
+    family has K draws with effects 0.01, 0.02, ...; controls (e.g. reward) take their effect from `effects` (else 0)."""
     (out / "arms").mkdir(parents=True)
     rv.write_jsonl_atomic(out / "items.jsonl", [dict(it, split=split) for it in items])
     rv.write_jsonl_atomic(out / "skipped.jsonl", [])
@@ -205,12 +206,14 @@ def write_out(out: Path, items, effects: dict, split: str):
     y0 = 6 * logr
     np.savez(out / "arms" / "_none.npz", y=y0, mass=np.full(len(items), 0.8))
     arms = [{"arm": "caa", "family": "method", "kind": "push", "x": 0.3}]
-    arms += [{"arm": f"isotropic[{i}]", "family": "isotropic", "kind": "push", "x": 0.3, "row": i} for i in range(K)]
+    arms += [{"arm": c, "family": "control", "kind": "push", "x": 0.3} for c in controls]
+    arms += [{"arm": f"{fam}[{i}]", "family": fam, "kind": "push", "x": 0.3, "row": i}
+             for fam in null_families for i in range(K)]
     with open(out / "arms.jsonl", "w") as f:
         for a in arms:
             f.write(json.dumps(a) + "\n")
     for a in arms:
-        e = effects.get(a["arm"], 0.01 * (int(a["arm"][10:-1]) + 1) if a["family"] == "isotropic" else 0.0)
+        e = effects.get(a["arm"], 0.01 * (a["row"] + 1) if "row" in a else 0.0)
         e = e(items) if callable(e) else e
         np.savez(out / "arms" / (hashlib.sha1(a["arm"].encode()).hexdigest()[:12] + ".npz"),
                  y_plus=y0 + e, y_minus=y0 - e, mass_plus=np.full(len(items), 0.7), mass_minus=np.full(len(items), 0.75))
