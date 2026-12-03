@@ -238,3 +238,9 @@ def test_transfer_report_twins_primary_and_forest(tmp_path):
     md = (out / "transfer_report.md").read_text()
     assert "## Primary tests: transfer" in md and "## Prompts − twins" in md
     assert "![caa: meaning per type](transfer_effects_caa.svg)" in md
+
+
+def test_hd_bin_puts_no_horizon_twins_in_their_own_bin():
+    # no-horizon twins (15e5cce) carry h_over_far_delay = None; merge-full's resolution had dropped this case
+    assert analyze.hd_bin(None) == "no horizon"
+    assert [analyze.hd_bin(h) for h in (0.3, 1.0, 3.0)] == ["H/D < 1/2", "1/2 <= H/D <= 2", "H/D > 2"]
