@@ -99,14 +99,15 @@ class Runner:
     def chat_ids(self, text: str) -> list[int]:
         return self.tok(self.chat_text(text), add_special_tokens=False)["input_ids"]
 
-    def batches(self, items: list[dict], which: list[int]):
-        """Indices grouped by label style (the opening differs), then cut into batches."""
+    def batches(self, items: list[dict], which: list[int], batch: Optional[int] = None):
+        """Indices grouped by label style (the opening differs), then cut into batches (of self.batch, or `batch`)."""
+        batch = batch or self.batch
         by_style: dict[str, list[int]] = {}
         for n in which:
             by_style.setdefault(style_of(items[n]), []).append(n)
         for style, ns in by_style.items():
-            for k in range(0, len(ns), self.batch):
-                yield style, ns[k:k + self.batch]
+            for k in range(0, len(ns), batch):
+                yield style, ns[k:k + batch]
 
     @torch.no_grad()
     def forward(self, texts: list[str], style: str, far_labels: list[str], labels: list[list[str]],
@@ -153,6 +154,29 @@ class Runner:
         y = [float(logits[i, ids_[far]] - logits[i, ids_[next(q for q in labs if q != far)]])
              for i, (far, labs) in enumerate(zip(far_labels, labels))]
         return y, acts_out
+
+    @torch.no_grad()
+    def logprobs_from(self, texts: list[str], style: str, starts: list[int], edit=None, x=1.0, layer=None,
+                      positions=None, rows=None) -> tuple[list[torch.Tensor], list[list[int]]]:
+        """One padded pass over model input + opening, as `forward` runs it, keeping the next-token
+        log-probabilities from token starts[i] (counted without padding) to the end: per row [tokens, vocabulary],
+        float32 on the model's output device, the last row being the answer slot. Also the token ids after
+        starts[i], per row. For the damage measures (steer/damage.py). The whole sequence's logits are held at
+        once, so use small batches."""
+        opening = self.openings[style]
+        seqs = [self.chat_ids(t) + opening for t in texts]
+        T = max(map(len, seqs))
+        pad = self.tok.pad_token_id
+        ids = torch.tensor([[pad] * (T - len(s)) + s for s in seqs], device=self.lcm.input_device)
+        am = torch.tensor([[0] * (T - len(s)) + [1] * len(s) for s in seqs], device=self.lcm.input_device)
+        if edit is None:
+            logits = self.model(input_ids=ids, attention_mask=am, use_cache=False).logits
+        else:
+            with steering(self.model, edit, x, layer, positions, rows=rows, prompt_len=T - len(opening)):
+                logits = self.model(input_ids=ids, attention_mask=am, use_cache=False).logits
+        self.n_passes += len(texts)
+        out = [torch.log_softmax(logits[i, T - len(s) + st:].float(), -1) for i, (s, st) in enumerate(zip(seqs, starts))]
+        return out, [s[st + 1:] for s, st in zip(seqs, starts)]
 
     @torch.no_grad()
     def activations(self, texts: list[str], token_indices: list[list[int]], layers: list[int]) -> torch.Tensor:

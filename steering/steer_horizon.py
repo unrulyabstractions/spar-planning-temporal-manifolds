@@ -61,6 +61,9 @@ Stages. Each readout row carries the tag in brackets in its "exp" field:
                  With --directions, --controls also adds dirto_NAME for the fitted horizon directions (caa,
                  caa_near_only, probe, probe_adj at this layer): a step along the direction, towards the target,
                  with moveto's length prompt by prompt. A direction points to longer horizons as fitted.
+                 --damage N measures, on about N prompts and at the rule layer, how far each edit leaves the
+                 model's predictions after the edited token from those of the text rewrite to the same target
+                 (damage.jsonl; steer/damage.py), for --damage-arms among the arms the run has.
                  Layers: --site-layers; the layer where `replace` follows the target best on the items' selection
                  half is recorded as rule_layer. That choice uses the items: to keep all items for scoring, give
                  one layer.
@@ -70,7 +73,7 @@ Stages. Each readout row carries the tag in brackets in its "exp" field:
 
 Files under --out: items.jsonl; generation.jsonl (rows {"arm", "layer", "replies"}); readout.jsonl (rows {"exp",
 "arm", "layer", "x", "where", "y"}, y one per item in items.jsonl order, null where the item has no such donor);
-rewrites[_TAG].jsonl and centroids[_TAG].npz; meta.json (--meta-out). Everything is flushed as it is written.
+rewrites[_TAG].jsonl and centroids[_TAG].npz; damage.jsonl (--damage); meta.json (--meta-out). Everything is flushed as it is written.
 
 --directions is an .npz of vectors named "<site>/L<layer>/<name>" (sites prompt_end and horizon_last; names choice,
 caa, caa_near_only, probe, probe_adj) with a .json beside it giving "typical_norm" per "<site>/L<layer>".
@@ -91,6 +94,7 @@ import torch
 from pbank.local_model import LocalChatModel, log
 from pbank.provenance import utc_now
 from pbank.records import read_jsonl
+from steer import damage
 from steer.centroids import Centroids, random_units
 from steer.directions import random_directions
 from steer.donors import DONORS, SHIFT, donor_horizon
@@ -104,6 +108,8 @@ from steer.readout import Runner, as_list, far_share, from_prompt_end, read_open
 HERE = Path(__file__).resolve().parent
 STAGES = ("patch", "generate", "choice", "pilot", "sweep", "centroids", "chord")
 PATCH_ARMS = ("mirror", "same", "shiftp", "shiftm")
+DAMAGE_ARMS = ("own", "replace", "moveto", "lineto_m", "fitline", "randto0", "shufto0",
+               "dirto_caa", "dirto_caa_near_only", "dirto_probe", "dirto_probe_adj")
 FITTED_ARMS = ("caa", "caa_near_only", "probe", "probe_adj")     # the horizon directions of fit_site_directions.py
 
 
@@ -285,6 +291,13 @@ class Session:
     @staticmethod
     def along(edit, layer: int, positions_for):
         return lambda x: (lambda ns: {"edit": edit, "x": x, "layer": layer, "positions": positions_for(ns), "rows": None})
+
+
+def spread_pairs(items: list[dict], n: int) -> list[int]:
+    """About n item indices: ceil(n / 2) whole pairs, evenly spaced over the pairs in the items' order."""
+    pairs = list(dict.fromkeys(it["pair_id"] for it in items))
+    pick = {pairs[int(q)] for q in np.linspace(0, len(pairs) - 1, min(len(pairs), math.ceil(n / 2))).round()}
+    return [k for k, it in enumerate(items) if it["pair_id"] in pick]
 
 
 # ---- stages --------------------------------------------------------------------------------------------------------
@@ -501,12 +514,19 @@ def stage_centroids(S: Session) -> None:
     shifts = (0.1, -0.1, 0.2, -0.2, 0.3, -0.3)
     K = len(targets)
     follow_sel = {}
+    edits = {}                                 # (arm, layer, target) -> its edit, for --damage
     for li, layer in enumerate(lay):
         c = centroids(li)
         beta = c.slope()
         b_norm = float(np.linalg.norm(beta))
         subspace = lambda n: RowEdit("subspace", torch.from_numpy(c.basis(n).astype(np.float32)))
-        arm = lambda name, x, edit, vecs: S.run_arm(E, name, layer, x, "last", all_n, S.at_last(edit, layer, vecs))
+
+        def arm(name, x, edit, vecs, layer=layer):
+            make = S.at_last(edit, layer, vecs)
+            if a.damage and name in a.damage_arms and x in targets:
+                edits[(name, layer, x)] = make           # kept for the damage measures at the rule layer
+            return S.run_arm(E, name, layer, x, "last", all_n, make)
+
         norms = {f"curve:{dl:+.1f}": float(np.linalg.norm(c.shift(own_l, dl), axis=1).mean()) for dl in shifts}
         norms.update({f"line:{dl:+.1f}": float((np.abs(c.clip(own_l + dl) - own_l) * b_norm).mean()) for dl in shifts})
         adjacent = np.linalg.norm(np.diff(c.points, axis=0), axis=1)
@@ -589,11 +609,8 @@ def stage_centroids(S: Session) -> None:
     c = centroids(lay.index(l9))
     row_of = lambda name, x: next(r for r in S.rows_of(E) if r["arm"] == name and r["layer"] == l9 and r["x"] == x)
     if a.extra_arms or a.gen_check:           # generation check of the centroid replacement at the rule layer
-        gen_n = all_n
-        if a.gen_check:                       # on whole pairs spread over the items, and of the text rewrites too
-            pairs = list(dict.fromkeys(it["pair_id"] for it in items))
-            pick = {pairs[int(q)] for q in np.linspace(0, len(pairs) - 1, min(len(pairs), math.ceil(a.gen_check / 2))).round()}
-            gen_n = [n for n in all_n if items[n]["pair_id"] in pick]
+        # with --gen-check: on whole pairs spread over the items, and of the text rewrites too
+        gen_n = spread_pairs(items, a.gen_check) if a.gen_check else all_n
         check = meta["generation_check"] = {"prompts": [items[n]["uid"] for n in gen_n], "arms": {}}
         for t in [q for q in (0.4, 0.8, 1.2, 1.6, 2.0) if q in targets] or targets[1::3]:
             k = targets.index(t)
@@ -612,12 +629,71 @@ def stage_centroids(S: Session) -> None:
         check["all_arms"] = tot
         log(f"centroids: generation check on {len(gen_n)} prompts, {len(check['arms'])} arms: generated choice equals the "
             f"readout's sign on {tot['agree']} of {tot['parsed']} parsed replies ({tot['n']} generated)")
+    if a.damage:
+        measure_damage(S, E, l9, targets, rew, edits, meta)
     for kind in ("curve", "line") if E == "9" else ():
         for dl in (0.2, -0.2):
             if (f"9:{kind}:{dl:+.1f}", l9) not in S.gens:
                 vecs = c.shift(own_l, dl) if kind == "curve" else c.line_step(own_l + dl, own_l)
                 S.generate_arm(f"9:{kind}:{dl:+.1f}", l9, all_n, S.at_last(add, l9, vecs), row_of(kind, dl))
     log(f"centroids done; {run.rate()}")
+
+
+def measure_damage(S: Session, E: str, layer: int, targets: list[float], rew: list, edits: dict, meta: dict) -> None:
+    """The damage measures (steer/damage.py) of the arms in `edits` at `layer`, on about --damage prompts and every
+    target: rows in damage.jsonl like the readout's, {"exp", "arm", "layer", "where", "x"} and one list per measure
+    in items order, null for prompts not measured or whose rewrite has other tokens after the horizon."""
+    a, run, items = S.args, S.run, S.items
+    path = S.out / "damage.jsonl"
+    arms = sorted({name for name, q, _ in edits if q == layer})
+    have = {(r["exp"], r["arm"], r["layer"], r["x"]) for r in read_jsonl(path)}
+    todo = [(name, t) for name in arms for t in targets if (E, name, layer, t) not in have]
+    which = spread_pairs(items, a.damage)
+    if not todo:
+        log(f"centroids: damage rows of {len(arms)} arms already in {path.name}")
+        return
+    todo_arms = sorted({name for name, _ in todo})
+    vals = {key: {m: {} for m in damage.KEYS} for key in todo}
+    unaligned = 0
+    last = lambda n: items[n]["token_indices"][-1]
+    for style, ns in run.batches(items, which, a.damage_batch):
+        labels = list(run.label_ids[style].values())
+        none, tail_none = run.logprobs_from([items[n]["text"] for n in ns], style, [last(n) for n in ns])
+        for k, t in enumerate(targets):
+            if not any(q == t for _, q in todo):
+                continue
+            text, tail_text = run.logprobs_from([rew[k][n]["text"] for n in ns], style, [rew[k][n]["last"] for n in ns])
+            ok = [damage.same_tail(x, y) for x, y in zip(tail_none, tail_text)]
+            unaligned += len(ok) - sum(ok)
+            for name in todo_arms:
+                if (name, t) not in vals:
+                    continue
+                edit, _ = run.logprobs_from([items[n]["text"] for n in ns], style, [last(n) for n in ns], **edits[(name, layer, t)](ns))
+                for i, n in enumerate(ns):
+                    if ok[i]:
+                        for m, v in damage.scalars(none[i], text[i], edit[i], labels).items():
+                            vals[(name, t)][m][n] = v
+                del edit
+            del text
+        del none
+        log(f"  damage: {len(vals[todo[0]]['kl_text'])} of {len(which)} prompts; {run.rate()}")
+    for (name, t), v in vals.items():
+        write_row(path, {"exp": E, "arm": name, "layer": layer, "where": "last", "x": t, **{m: as_list(v[m], S.N) for m in damage.KEYS}})
+    summary = {}
+    for name in todo_arms:
+        get = lambda m: np.array([q for t in targets if (name, t) in vals for q in vals[(name, t)][m].values()], float)
+        unit = float(np.median(get("kl_text_ref")))
+        summary[name] = {"kl_text_median_over_ref_median": float(np.median(get("kl_text")) / unit),
+                         "kl_text_p90_over_ref_median": float(np.quantile(get("kl_text"), 0.9) / unit),
+                         "kl_unedited_mean": float(get("kl_unedited").mean()), "kl_text_ref_median": unit,
+                         "unhealthy_share": float((get("health") < 0.95).mean()), "n": int(len(get("kl_text")))}
+        log(f"  damage {name}: kl_text median {summary[name]['kl_text_median_over_ref_median']:.3f} and 90th percentile "
+            f"{summary[name]['kl_text_p90_over_ref_median']:.3f} of the rewrite's own median change ({unit:.4f} nats); "
+            f"health < 0.95 on {summary[name]['unhealthy_share']:.3f} of {summary[name]['n']}")
+    meta["damage"] = {"layer": layer, "prompts": [items[n]["uid"] for n in which], "arms": summary,
+                      "rewrites_with_other_tokens_after_the_horizon": unaligned}
+    log(f"centroids: damage of {len(todo_arms)} arms on {len(which)} prompts x {len(targets)} targets written; "
+        f"{unaligned} (prompt, target) rewrites left out, other tokens after the horizon; {run.rate()}")
 
 
 def other_split_activations(S: Session, targets: list[float], lay: list[int]) -> torch.Tensor:
@@ -774,6 +850,12 @@ def main() -> None:
                         "(whole pairs spread over the items), and record how often the generated choice has the "
                         "readout's sign, with the unedited prompts'. Without it --extra-arms generates `replace` "
                         "on every prompt")
+    p.add_argument("--damage", type=int,
+                   help="centroids: measure the damage of the edits at the rule layer on about N prompts (whole "
+                        "pairs spread over the items) and every target; writes damage.jsonl")
+    p.add_argument("--damage-arms", nargs="+", default=list(DAMAGE_ARMS), help="centroids: the arms --damage measures")
+    p.add_argument("--damage-batch", type=int, default=8,
+                   help="centroids: prompts per damage pass (the logits of every position are held at once)")
     p.add_argument("--centroid-bank", type=Path,
                    help="centroids: the bank directory --centroid-split is read from (default: --bank). For a test "
                         "bank that has no split to spare; needs --centroid-split")

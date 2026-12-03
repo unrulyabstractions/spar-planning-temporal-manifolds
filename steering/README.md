@@ -279,13 +279,27 @@ uv run python steer_horizon.py --model google/gemma-4-31B-it --out results/gemma
 - **Which prompts build the centroids.** By default the selection half of the items (odd pair numbers), which
   leaves the other half to score on. `--centroid-split extraction` builds them from the bank's extraction prompts
   instead, rewritten to the same targets: no item contributes to the vectors it is edited with, and all 200 can
-  be scored. `--n-controls` and `--n-shuffles` set how many random and shuffled controls are run; with K controls
-  the smallest possible p-value is 1/(K+1).
+  be scored. `--centroid-bank` reads that split from another bank directory (a test bank with no split to spare).
+  A centroid prompt with the same text as an item apart from the horizon is left out and listed in the meta.
+  `--n-controls` and `--n-shuffles` set how many random and shuffled controls are run; with K controls the
+  smallest possible p-value is 1/(K+1).
+- **Fitted directions as arms.** With `--directions` and `--controls`, `dirto_caa`, `dirto_probe` and the other
+  fitted horizon directions are stepped towards each target with `moveto`'s length, so they are scored like the
+  centroid arms.
+- **Generation check.** `--gen-check N` generates `replace` and the text rewrites at five targets on about N
+  prompts and records in the meta how often the generated choice has the readout's sign (`generation_check`).
+- **Damage.** `--damage N` measures, on about N prompts, how far each edit leaves the model's predictions after
+  the edited token from those of the text rewrite to the same target (`damage.jsonl`; `steer/damage.py`): `kl_text`
+  (the damage), `kl_unedited` (the total change), `kl_text_ref` (what the rewrite itself changes), and the
+  probability left on the two labels.
+- **Scoring.** `main_experiment/report_card.py` (branch `main-exp-analysis`) reads `items.jsonl` and
+  `readout.jsonl`. Its unedited readout is the row `unsteered:meta_exp<tag>`, which this script names after
+  `--meta-out`: pass `--meta-out meta_exp<tag>.json`.
 - **Gates inside the run.** A self-patch must leave the readout unchanged; replacing by a vector must equal adding
   the difference; replacing a subspace by the prompt's own activation must change nothing. A batch of one is
   compared with the padded batch.
 - **Output** (`--out`): `items.jsonl`, `generation.jsonl`, `readout.jsonl` (one row per arm, one `y` per item),
-  `rewrites*.jsonl`, `centroids*.npz`, `meta*.json`. A stopped run resumes: rows already written are skipped.
+  `rewrites*.jsonl`, `centroids*.npz`, `damage.jsonl`, `meta*.json`. A stopped run resumes: rows already written are skipped.
 - **Where it came from.** The script is `evidence/gpu_run.py` of the branch `completion-plan-evidence`, moved
   onto `steer/`. Readout rows keep that script's tags in their `exp` field (`3`, `5`, `7`, `8`, `9`, `12`) and
   the meta keeps its keys, so that branch's recorded results and scoring read the same. `tools/compare_runs.py A B`
@@ -411,6 +425,7 @@ fits/<run>/<name>/L38_label/fit_uids.jsonl     per fitted prompt: uid, regime, h
 | `steer/centroids.py` | centroids per target horizon at one site; the vectors for replace / move / line / control edits |
 | `steer/donors.py` | donor horizons for a donor patch: where they lie, and writing one in a given number of tokens |
 | `steer/items.py` | bank prompts as items for horizon-site experiments: wordings, the horizon's tokens, donor prompts |
+| `steer/damage.py` | damage of an edit on the prompt itself: KL of the predictions after the edited token against the text rewrite's |
 | `steer/readout.py` | the thinking-off readout (label logit difference after the reply's opening), with edits and capture; generation under the same edits |
 | `steer/hooks.py` | `steering(...)`: apply an edit during generation; `replay_logits(...)`: the replay readout |
 | `steer/methods.py` | the bundle format: `write_bundle`, `load`, `Method.refit` |
@@ -418,6 +433,7 @@ fits/<run>/<name>/L38_label/fit_uids.jsonl     per fitted prompt: uid, regime, h
 | `tools/check_hook.py` | gate before steering a model: zero edit exact, roles right, strong edit has an effect |
 | `tools/upload_hf.py`, `tools/upload_gcs.py` | publish outputs (dry run by default; checksummed, verified, never overwrite) |
 | `tools/compare_fits.py` | compare two fit output trees exactly (arrays bit for bit), e.g. before and after a refactor |
+| `steer_horizon_think.py` | the thinking-on donor patch run: sampled replies under a patch at the horizon's tokens |
 | `fit_site_directions.py` | fit CAA, probe and choice directions at the horizon's tokens from thinking-off activations: the `--directions` file of `steer_horizon.py` |
 | `tools/compare_runs.py` | compare two `steer_horizon.py` output directories row by row (a refactor, or a rerun on another machine) |
 | `tools/vast_smoke.sh` | the pipeline on a rented GPU box, one gated stage at a time (code version, setup, weights, tests, hook, horizon site, baseline, extract at all layers and sites, label audit, then shared draws, fit, bundle and method gate at the label and prelabel sites, checksums) |
@@ -449,6 +465,8 @@ fits/<run>/<name>/L38_label/fit_uids.jsonl     per fitted prompt: uid, regime, h
   the 200 verification prompts' horizons decode back and every donor prompt differs from its recipient only at the
   horizon's tokens;
 - the readout on a tiny Qwen3: equal to an unpadded pass by the definition, capture, a self-patch changing nothing,
-  replace equal to add-the-difference; `read_openings` on the Qwen3.5 tokenizer.
+  replace equal to add-the-difference; `read_openings` on the Qwen3.5 tokenizer;
+- the damage measures: the stored numbers against their definitions, the log-probability pass equal to the readout
+  pass at the answer slot, a patch of the prompt's own activation giving zero, nothing changing before the site.
 
 Tests that need a cached model or a GPU skip without one.
