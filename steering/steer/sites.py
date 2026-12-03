@@ -131,3 +131,17 @@ def locate_horizon(tok, chat: str, text: str, horizon: str) -> HorizonSite:
     ids = [enc["input_ids"][k] for k in idx]
     return HorizonSite(char_start=start, char_end=end, token_indices=idx, token_ids=ids,
                        tokens=[tok.decode([i]) for i in ids], n_input_tokens=len(enc["input_ids"]))
+
+
+def locate_span(tok, chat: str, text: str, start: int, end: int) -> tuple[list[int], str, int]:
+    """Token indices in `chat` (the model input) overlapping characters [start, end) of the prompt `text`, their
+    decoded string, and the input's token count. The same rule as locate_horizon, for a span given by the caller:
+    a prompt in another wording (steer/items.py), or a prompt whose horizon has been rewritten."""
+    if chat.count(text) != 1:
+        raise ValueError(f"the prompt text appears {chat.count(text)} times in the model input, not once")
+    base = chat.index(text)
+    enc = tok(chat, add_special_tokens=False, return_offsets_mapping=True)
+    idx = [k for k, (a, b) in enumerate(enc["offset_mapping"]) if a < base + end and b > base + start]
+    if not idx or idx != list(range(idx[0], idx[-1] + 1)):
+        raise ValueError(f"the span's tokens are not one contiguous run: {idx}")
+    return idx, tok.decode([enc["input_ids"][k] for k in idx]), len(enc["input_ids"])
