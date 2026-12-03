@@ -387,22 +387,105 @@ def test_trend_and_probe_are_ranked_methods():
 
 def test_prediction_interval_p_by_hand():
     import nulls
-    # K = 3 nulls: mean 0.2, sd 0.1 (ddof 1); stat 0.5: z = 0.3 / (0.1 sqrt(4/3)) = 2.598076; for t with 2 df,
-    # P(T > z) = (1 - z / sqrt(2 + z^2)) / 2 = (1 - 2.598076 / 2.958040) / 2 = 0.060845
+    # K = 3 nulls: mean 0.2, sd 0.1 (ddof 1), scale 0.1 sqrt(4/3); t with 2 df, P(T > z) = (1 - z / sqrt(2 + z^2)) / 2.
+    # P(|N| >= 0.5) = P(N >= 0.5) + P(N <= -0.5): z = 0.3 / scale = 2.598076 -> 0.060845 (the old one-sided p), and
+    # z = 0.7 / scale = 6.062178 -> (1 - 6.062178 / 6.225049) / 2 = 0.013074
     null = np.array([0.1, 0.2, 0.3])
-    assert nulls.prediction_interval_p(0.5, null) == pytest.approx(0.060845, abs=1e-6)
+    assert nulls.prediction_interval_p(0.5, null) == pytest.approx(0.060845 + 0.013074, abs=1e-6)
     assert nulls.rank_p(0.5, null) == pytest.approx(0.25)            # rank p cannot go below 1 / (K + 1)
-    assert nulls.prediction_interval_p(0.2, null) == pytest.approx(0.5)
+    assert nulls.prediction_interval_p(0.2, null) == pytest.approx(0.5 + 0.037090, abs=1e-6)
+    assert nulls.prediction_interval_p(-0.5, null) == 1.0 == nulls.rank_p(-0.5, null)   # stat <= 0: p = 1 in both
     assert np.isnan(nulls.prediction_interval_p(0.5, np.array([0.1])))
+    assert np.isnan(nulls.prediction_interval_p(0.5, np.array([0.1]), symmetric=True))
+
+
+def test_prediction_interval_p_symmetric_on_the_11_29_numbers():
+    """2026-11-29 report, CAA@horizon +2.73 vs covariance nulls -1.96, -0.18, -2.75: rank p 0.50 (one null is bigger in
+    size), but the signed one-sided PI p was 0.051. Random directions' sign is arbitrary, so the symmetric PI p takes
+    the nulls as centred at 0: s^2 = mean(null^2) = 3.812168, z = 2.73 / s = 1.398224, two-sided with t on 3 df
+    (F(t) = 1/2 + (atan(t/sqrt3) + (t/sqrt3) / (1 + t^2/3)) / pi): 0.256485."""
+    import nulls
+    from scipy import stats
+    stat, null = 2.73, np.array([-1.96, -0.18, -2.75])
+    assert nulls.rank_p(stat, null) == pytest.approx(0.5)
+    assert nulls.prediction_interval_p(stat, null, symmetric=True) == pytest.approx(0.256485, abs=1e-6)
+    # the review's check: the null set symmetrised by hand (each draw and its negative) in the old one-sided formula
+    # gives 0.145; the old formula on the signed draws gave the 0.051 the report printed
+    sym = np.r_[null, -null]
+    one_sided = lambda s, n: stats.t.sf((s - n.mean()) / (n.std(ddof=1) * np.sqrt(1 + 1 / len(n))), len(n) - 1)
+    assert one_sided(stat, sym) == pytest.approx(0.145, abs=1e-3) and one_sided(stat, null) == pytest.approx(0.0515, abs=1e-3)
+    # two-sided, like rank p's |null|: a large negative stat is not evidence (p = 1), and a +stat and a -stat null agree
+    assert nulls.prediction_interval_p(-stat, null, symmetric=True) == 1.0
+    assert nulls.prediction_interval_p(stat, -null, symmetric=True) == nulls.prediction_interval_p(stat, null, symmetric=True)
 
 
 def test_prediction_interval_p_sits_beside_rank_p():
-    def arm(name, family, meaning):
-        return {"arm": name, "family": family, "kind": "push", "meaning": meaning, "delta_log10_H": meaning}
-    res = {a["arm"]: a for a in [arm("caa", "method", 0.5), *(arm(f"covariance[{i}]", "covariance", m)
-                                                              for i, m in enumerate([0.1, 0.2, 0.3]))]}
-    cell = analyze.compare_to_nulls(res)["caa"]["covariance"]["meaning"]
-    assert cell["K"] == 3 and cell["p"] == 0.25 and cell["p_pi"] == pytest.approx(0.060845, abs=1e-6)
+    """compare_to_nulls passes PI p the sidedness rank p has: |null| always, and centred at 0 for the sign-free random
+    directions (SIGN_FREE, n6), a fitted mean for nulls whose sign is not arbitrary (patch-null, sf-null, shuffled)."""
+    import nulls
+
+    def arm(name, family, meaning, kind="push", k=None):
+        return {"arm": name, "family": family, "kind": kind, "k": k, "meaning": meaning, "delta_log10_H": meaning}
+    draws = [-1.96, -0.18, -2.75]
+    res = {a["arm"]: a for a in [arm("caa", "method", 2.73), arm("patch:dpc4", "patch", 2.73, "patch", 4),
+                                 *(arm(f"{fam}[{i}]", fam, m) for fam in ("covariance", "isotropic", "real_diff",
+                                                                          "n6:caa", "shuffled:caa")
+                                   for i, m in enumerate(draws)),
+                                 *(arm(f"patch-null:k4[{i}]", "patch-null:k4", m, "patch", 4) for i, m in enumerate(draws))]}
+    comps = analyze.compare_to_nulls(res)
+    for fam in ("covariance", "isotropic", "real_diff", "n6:caa"):
+        cell = comps["caa"][fam]["meaning"]
+        assert cell["K"] == 3 and cell["p"] == 0.5
+        assert cell["p_pi"] == pytest.approx(nulls.prediction_interval_p(2.73, np.array(draws), symmetric=True))
+    for name, fam in (("caa", "shuffled:caa"), ("patch:dpc4", "patch-null:k4")):
+        cell = comps[name][fam]["meaning"]
+        assert cell["p"] == 0.5 and cell["p_pi"] == pytest.approx(nulls.prediction_interval_p(2.73, np.array(draws)))
+
+
+def test_gencheck_results_rank_sf_against_its_own_nulls_only(tmp_path):
+    """The families a precision-card run writes (2026-12-02 review, finding 1): sf and sentence arms were pooled as
+    null families for caa, and sf was never ranked against its sf-null draws. Now sf is ranked against the sf-null
+    family of its own mode, k and rungs only (with a bootstrap CI), sentence arms are reported but not ranked, and the
+    push arm sees only its push nulls."""
+    items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i,
+              "split": "verification"} for i in range(4)]
+
+    def write(name, odd, family, kind, k=None, x=1.0, ys=None):
+        for sign in ("+", "-"):
+            y = ys if ys is not None else [odd + 0.1 * i for i in range(4)]
+            rows = [{"uid": f"u{i}", "y": v if sign == "+" else -v, "family": family, "kind": kind, "k": k,
+                     "span": "horizon", "x": x if sign == "+" else -x} for i, v in enumerate(y)]
+            re_.write_jsonl_atomic(tmp_path / "gencheck" / f"{name}{sign}.jsonl", rows)
+
+    (tmp_path / "gencheck").mkdir()
+    re_.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl", [{"uid": f"u{i}", "y": 0.0, "span": "horizon"}
+                                                                  for i in range(4)])
+    write("caa@horizon", 2.0, "method", "push")
+    for i, m in enumerate([0.3, -0.5, 0.2]):
+        write(f"covariance[{i}]@horizon", m, "covariance", "push")
+    write("sf:shift:dpc4@horizon", 1.5, "sf", "patch", k=4)
+    write("sf:shift:dpc4@horizon=2", 3.0, "sf", "patch", k=4, x=2.0)
+    write("sf:set:dpc4@horizon", 1.0, "sf", "patch", k=4)
+    for i, m in enumerate([-0.69, 0.65, 0.1, -0.2, 0.3, 0.0]):
+        write(f"sf-null:shift:k4[{i}]@horizon", m, "sf-null:shift:k4", "patch", k=4)
+    for i, m in enumerate([0.4, -0.1]):
+        write(f"sf-null:set:k4[{i}]@horizon", m, "sf-null:set:k4", "patch", k=4)
+    write("sf-null:shift:k8[0]@horizon", 9.0, "sf-null:shift:k8", "patch", k=8)
+    write("prompt:shift@horizon", 1.2, "sentence", "prompt")
+    write("prompt:set@horizon", 0.9, "sentence", "prompt")
+    got = analyze.gencheck_results(tmp_path, items, boot=50)
+    comps = got["comparisons"]
+    assert set(comps["caa@horizon"]) == {"covariance"} and comps["caa@horizon"]["covariance"]["meaning"]["K"] == 3
+    assert set(comps["sf:shift:dpc4@horizon"]) == {"sf-null:shift:k4"}
+    cell = comps["sf:shift:dpc4@horizon"]["sf-null:shift:k4"]["meaning"]
+    assert cell["K"] == 6 and cell["p"] == pytest.approx(1 / 7) and cell["stat"] == pytest.approx(1.5 + 0.15)
+    assert set(comps["sf:set:dpc4@horizon"]) == {"sf-null:set:k4"} and \
+        comps["sf:set:dpc4@horizon"]["sf-null:set:k4"]["meaning"]["K"] == 2
+    assert comps["sf:shift:dpc4@horizon=2"] == {}          # no nulls were run at 2 rungs: no comparison, not the 1-rung ones
+    assert not any(n.startswith(("prompt:", "sf-null:", "covariance")) for n in comps)   # reported, or nulls: not ranked
+    arms = got["arms"]
+    assert arms["sf:shift:dpc4@horizon"]["ci"]["meaning"] is not None and arms["prompt:shift@horizon"]["ci"]
+    assert "ci" not in arms["sf-null:shift:k4[0]@horizon"] and "ci" not in arms["covariance[0]@horizon"]
 
 
 def test_gen_arm_entries():
