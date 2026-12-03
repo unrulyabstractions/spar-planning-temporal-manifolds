@@ -290,8 +290,11 @@ uv run python steer_horizon.py --model google/gemma-4-31B-it --out results/gemma
   onto `steer/`. Readout rows keep that script's tags in their `exp` field (`3`, `5`, `7`, `8`, `9`, `12`) and
   the meta keeps its keys, so that branch's recorded results and scoring read the same. `tools/compare_runs.py A B`
   compares two output directories row by row.
-- **Not here yet:** the scoring of these outputs, the script that fits the `--directions` file, and the
-  thinking-on run. They are still on that branch.
+- **The `--directions` file** comes from `fit_site_directions.py` (CPU): CAA, probe and choice directions fitted
+  at the horizon's tokens from a thinking-off extraction run's activations, on the bank's extraction prompts.
+  It is `evidence/exp1_directions.py` of the same branch.
+- **Not here:** the scoring of these outputs. The scripts that produced the recorded numbers are still on that
+  branch.
 
 ## Handing a method over: bundles
 
@@ -415,6 +418,7 @@ fits/<run>/<name>/L38_label/fit_uids.jsonl     per fitted prompt: uid, regime, h
 | `tools/check_hook.py` | gate before steering a model: zero edit exact, roles right, strong edit has an effect |
 | `tools/upload_hf.py`, `tools/upload_gcs.py` | publish outputs (dry run by default; checksummed, verified, never overwrite) |
 | `tools/compare_fits.py` | compare two fit output trees exactly (arrays bit for bit), e.g. before and after a refactor |
+| `fit_site_directions.py` | fit CAA, probe and choice directions at the horizon's tokens from thinking-off activations: the `--directions` file of `steer_horizon.py` |
 | `tools/compare_runs.py` | compare two `steer_horizon.py` output directories row by row (a refactor, or a rerun on another machine) |
 | `tools/vast_smoke.sh` | the pipeline on a rented GPU box, one gated stage at a time (code version, setup, weights, tests, hook, horizon site, baseline, extract at all layers and sites, label audit, then shared draws, fit, bundle and method gate at the label and prelabel sites, checksums) |
 
