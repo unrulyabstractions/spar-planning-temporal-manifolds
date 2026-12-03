@@ -56,6 +56,9 @@ Stages. Each readout row carries the tag in brackets in its "exp" field:
                  `replace`. --controls LAYERS adds, for moveto: lineto_m (the line's direction with moveto's length,
                  prompt by prompt), randtoJ (random directions with that length), shuftoJ (shuffled curves);
                  --n-controls of each (default 9). --n-shuffles sets the number of shuffleNN curves (default 19).
+                 With --directions, --controls also adds dirto_NAME for the fitted horizon directions (caa,
+                 caa_near_only, probe, probe_adj at this layer): a step along the direction, towards the target,
+                 with moveto's length prompt by prompt. A direction points to longer horizons as fitted.
                  Layers: --site-layers; the layer where `replace` follows the target best on the items' selection
                  half is recorded as rule_layer. That choice uses the items: to keep all items for scoring, give
                  one layer.
@@ -99,6 +102,7 @@ from steer.readout import Runner, as_list, far_share, from_prompt_end, read_open
 HERE = Path(__file__).resolve().parent
 STAGES = ("patch", "generate", "choice", "pilot", "sweep", "centroids", "chord")
 PATCH_ARMS = ("mirror", "same", "shiftp", "shiftm")
+FITTED_ARMS = ("caa", "caa_near_only", "probe", "probe_adj")     # the horizon directions of fit_site_directions.py
 
 
 class Session:
@@ -533,6 +537,17 @@ def stage_centroids(S: Session) -> None:
                     arm(f"randto{j}", t, add, rand[j])
                     arm(f"shufto{j}", t, add, shuffled[j].move(k, own_l))
             m["moveto_mean_norm_by_target"] = sizes
+            fitted = {} if S.dirs is None else {name: S.dirs[key].astype(np.float64) for name in FITTED_ARMS
+                                                if (key := f"horizon_last/L{layer:02d}/{name}") in S.dirs}
+            if fitted:                      # fitted directions with moveto's length, towards the target
+                units_f = np.stack([v / np.linalg.norm(v) for v in fitted.values()])
+                m["fitted_direction_cosine_with_line"] = {name: float(u @ beta / b_norm) for name, u in zip(fitted, units_f)}
+                for k, t in enumerate(targets):
+                    steps = c.scaled(k, own_l, units_f)
+                    for j, name in enumerate(fitted):
+                        arm(f"dirto_{name}", t, add, steps[j])
+                log(f"  centroids: fitted directions at layer {layer} done ({', '.join(fitted)}); cosines with the "
+                    f"line {m['fitted_direction_cosine_with_line']}; {run.rate()}")
             m["lineto_mean_norm"] = float(np.mean([abs(t - own_l).mean() for t in targets]) * b_norm)
             log(f"  centroids: controls at layer {layer} done: mean curve displacement norm {np.mean(list(sizes.values())):.1f}, "
                 f"mean least-squares line displacement norm {m['lineto_mean_norm']:.1f}; {run.rate()}")
@@ -689,7 +704,9 @@ def main() -> None:
                    help="bank directory; its verification split is used")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--stages", nargs="+", choices=STAGES, default=["patch", "generate"])
-    p.add_argument("--directions", type=Path, help="fitted directions (.npz, with a .json beside it): stages choice, pilot, sweep")
+    p.add_argument("--directions", type=Path,
+                   help="fitted directions (.npz, with a .json beside it): stages choice, pilot, sweep; and the "
+                        "dirto arms of centroids --controls")
     p.add_argument("--batch", type=int, default=50, help="prompts per readout pass")
     p.add_argument("--gen-batch", type=int, default=32)
     p.add_argument("--max-new", type=int, default=80)
