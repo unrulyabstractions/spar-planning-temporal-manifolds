@@ -174,8 +174,18 @@ for evaluation, built so that it shares no prompt and no item with `t0_s0`:
   items test the same boundary points with new prompts.
 - **Ties.** 5 extraction prompts have a horizon exactly equal to a delay (flagged `horizon_equals_a_delay`,
   counted as paying off, as everywhere in this bank). Leave them out when an exact tie should not be scored.
-- **Checker.** This bank has not been checked yet. To check it, run `generate.py` again on the same `--out`
-  with the command above and `--checker anthropic:claude-haiku-5-5`.
+- **Checker.** `checks/subagent__claude-haiku-5-5.jsonl` is not the API checker. Haiku 5.5 ran as Claude Code
+  subagents, because the session had no API key. Each subagent read `CHECKER_INSTRUCTIONS` and then 100
+  prompts together, and wrote one JSON report per prompt without running code. `pbank.checker.interpret`
+  scored the reports. The `.meta.json` records the procedure.
+  - **Answers.** All 300 agree with the generator. The stated horizon, the option labels and the options
+    within the horizon also match on every prompt.
+  - **Problems.** It flagged none. `t0_s0`'s API Haiku check flagged 18% of verification prompts and
+    25–37% of scorable extraction prompts, mostly for template-wide reasons ("greatest benefit" could mean
+    discounted value; an oddly precise horizon). A reader that sees 100 prompts from one template seems to
+    stop flagging what they share, so these problem flags are not comparable with `t0_s0`'s.
+  - **For flags comparable with `t0_s0`.** Run `generate.py` again on the same `--out`, with the command
+    above and `--checker anthropic:claude-haiku-5-5`.
 
 `tests/test_t0.py::test_committed_bank_rebuilds_from_its_manifest` rebuilds both committed banks from their
 manifests. It fails if either bank or the overlap guarantee changes.
