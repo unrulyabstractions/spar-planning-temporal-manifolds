@@ -53,7 +53,9 @@ Stages. Each readout row carries the tag in brackets in its "exp" field:
                  log10(horizon / far delay) from -0.5 to 0.5, or with --absolute 25 values of log10(years) from
                  -0.2 to 2.2. --extra-arms adds leave-one-out centroids (loo, loo2), straight-line replacements
                  (fitline, chord, lineto), other subspace sizes (sub1, sub2, sub8) and a generation check of
-                 `replace`. --controls LAYERS adds, for moveto: lineto_m (the line's direction with moveto's length,
+                 `replace` on every prompt. --gen-check N runs that check on about N prompts instead, with the text
+                 rewrites at the same targets, and records the agreement with the readout in the meta.
+                 --controls LAYERS adds, for moveto: lineto_m (the line's direction with moveto's length,
                  prompt by prompt), randtoJ (random directions with that length), shuftoJ (shuffled curves);
                  --n-controls of each (default 9). --n-shuffles sets the number of shuffleNN curves (default 19).
                  With --directions, --controls also adds dirto_NAME for the fitted horizon directions (caa,
@@ -218,9 +220,10 @@ class Session:
         self.gens[(arm, layer)] = {"arm": arm, "layer": layer, "replies": as_list(g, self.N)}
         write_row(self.gen_path, self.gens[(arm, layer)])
 
-    def generate_arm(self, arm: str, layer: int, which: list[int], make_edit, row: dict) -> dict:
-        """Generate under an edit, save, and log how often the generated choice has the sign of readout row `row`."""
-        g = self.run.generate(self.items, which, self.args.max_new, self.args.gen_batch, make_edit=make_edit)
+    def generate_arm(self, arm: str, layer, which: list[int], make_edit, row: dict, text_of=None) -> dict:
+        """Generate under an edit (or, with text_of, another text), save, and log how often the generated choice has
+        the sign of readout row `row`."""
+        g = self.run.generate(self.items, which, self.args.max_new, self.args.gen_batch, make_edit=make_edit, text_of=text_of)
         self.save_generation(arm, layer, g)
         both = [n for n in which if g[n]["choice"]]
         same = sum((row["y"][n] > 0) == (g[n]["choice"] == "far") for n in both)
@@ -228,6 +231,15 @@ class Session:
             f"readout's sign on {same} of {len(both)}; far share generated "
             f"{np.mean([g[n]['choice'] == 'far' for n in both]):.3f}")
         return g
+
+    def generation_agreement(self, arm: str, layer, row: dict, which: list[int]) -> dict:
+        """For a saved generation, among the items `which`: prompts generated, replies with a parsed choice, and
+        how many of those choose the side readout row `row` has."""
+        replies = self.gens[(arm, layer)]["replies"]
+        ran = [n for n in which if replies[n] is not None]
+        parsed = [n for n in ran if replies[n]["choice"]]
+        return {"n": len(ran), "parsed": len(parsed),
+                "agree": sum((row["y"][n] > 0) == (replies[n]["choice"] == "far") for n in parsed)}
 
     def write_meta(self) -> None:
         (self.out / self.args.meta_out).write_text(json.dumps(self.meta, indent=1) + "\n")
@@ -576,10 +588,30 @@ def stage_centroids(S: Session) -> None:
     meta["rule_layer"] = l9
     c = centroids(lay.index(l9))
     row_of = lambda name, x: next(r for r in S.rows_of(E) if r["arm"] == name and r["layer"] == l9 and r["x"] == x)
-    if a.extra_arms:                          # generation check of the centroid replacement at the rule layer
+    if a.extra_arms or a.gen_check:           # generation check of the centroid replacement at the rule layer
+        gen_n = all_n
+        if a.gen_check:                       # on whole pairs spread over the items, and of the text rewrites too
+            pairs = list(dict.fromkeys(it["pair_id"] for it in items))
+            pick = {pairs[int(q)] for q in np.linspace(0, len(pairs) - 1, min(len(pairs), math.ceil(a.gen_check / 2))).round()}
+            gen_n = [n for n in all_n if items[n]["pair_id"] in pick]
+        check = meta["generation_check"] = {"prompts": [items[n]["uid"] for n in gen_n], "arms": {}}
         for t in [q for q in (0.4, 0.8, 1.2, 1.6, 2.0) if q in targets] or targets[1::3]:
-            if (f"{E}:replace:{t:+.1f}", l9) not in S.gens:
-                S.generate_arm(f"{E}:replace:{t:+.1f}", l9, all_n, S.at_last(patch, l9, c.points[targets.index(t)]), row_of("replace", t))
+            k = targets.index(t)
+            name = f"{E}:replace:{t:+.1f}"
+            if (name, l9) not in S.gens:
+                S.generate_arm(name, l9, gen_n, S.at_last(patch, l9, c.points[k]), row_of("replace", t))
+            check["arms"][name] = S.generation_agreement(name, l9, row_of("replace", t), gen_n)
+            if a.gen_check:
+                name, row = f"{E}:text:{t:+.1f}", next(r for r in S.rows_of(E) if r["arm"] == "text" and r["x"] == t)
+                if (name, None) not in S.gens:
+                    S.generate_arm(name, None, gen_n, None, row, text_of=lambda n, k=k: rew[k][n]["text"])
+                check["arms"][name] = S.generation_agreement(name, None, row, gen_n)
+        if a.gen_check:
+            check["arms"]["unsteered"] = S.generation_agreement("unsteered", None, {"y": as_list(S.y0, N)}, gen_n)
+        tot = {key: sum(v[key] for v in check["arms"].values()) for key in ("n", "parsed", "agree")}
+        check["all_arms"] = tot
+        log(f"centroids: generation check on {len(gen_n)} prompts, {len(check['arms'])} arms: generated choice equals the "
+            f"readout's sign on {tot['agree']} of {tot['parsed']} parsed replies ({tot['n']} generated)")
     for kind in ("curve", "line") if E == "9" else ():
         for dl in (0.2, -0.2):
             if (f"9:{kind}:{dl:+.1f}", l9) not in S.gens:
@@ -737,6 +769,11 @@ def main() -> None:
     p.add_argument("--centroid-split", default="selection",
                    help="centroids: the prompts the centroids are averaged over: 'selection' (the selection half of "
                         "the items) or a split of the bank other than the items', e.g. extraction")
+    p.add_argument("--gen-check", type=int,
+                   help="centroids: generate `replace` and the text rewrites at five targets on about N prompts "
+                        "(whole pairs spread over the items), and record how often the generated choice has the "
+                        "readout's sign, with the unedited prompts'. Without it --extra-arms generates `replace` "
+                        "on every prompt")
     p.add_argument("--centroid-bank", type=Path,
                    help="centroids: the bank directory --centroid-split is read from (default: --bank). For a test "
                         "bank that has no split to spare; needs --centroid-split")
