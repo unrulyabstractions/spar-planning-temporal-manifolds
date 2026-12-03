@@ -1,6 +1,9 @@
 # Evaluation inference changes: review before sharing (2026-12-02)
 
-Branch `eval-inference`, from `jared` @ c2eedbf, then merged with `jared` @ 7df8b92 and fast-forwarded into local `jared` (no PR yet). Spec and decisions: `EvalsInferenceSpec.md` (recommended option
+Branch `eval-inference`, from `jared` @ c2eedbf. `jared` moved twice while this was built (7df8b92, then 15e5cce:
+the sign-noise peak rule, the qwen8b-steering merge with the prediction-interval p and generation-check readout).
+Both were merged into the branch, conflicts resolved as described under "Merges" below, and the result was
+fast-forwarded into local `jared`. No PR yet. Spec and decisions: `EvalsInferenceSpec.md` (recommended option
 everywhere). This file lists every change, what was checked, what the new sections show on the two runs we have, and
 what to look at before this goes to Augusto.
 
@@ -86,7 +89,8 @@ New:
   twin difference reversed) each fail a new test. Dropping the option-order stratification in the strength bootstrap
   is not caught; it only matters when the two orders have very different item counts.
 
-**Result:** `pytest -q` in `evaluation/`: **161 passed** (150 on `jared` @ 7df8b92 + 11 new), mp env, ~16 s.
+**Result:** `pytest -q` in `evaluation/`: **234 passed** (223 on `jared` @ 15e5cce, checked on its own tree, + 11
+new), mp env, ~30 s.
 
 ### Docs
 - `evaluation/README.md`: the three analyze additions under the runner section, the transfer additions under the
@@ -95,7 +99,8 @@ New:
 
 ## Checked on the real runs (CPU, copies, the original results untouched)
 
-Old code (c2eedbf) and new code on copies of `results/qwen8b_quick_20261125/Qwen3-8B__t0_s0__think` and
+First old code (c2eedbf) against new code, then again after the merges: `jared` @ 15e5cce against the merged
+branch, on copies of `results/qwen8b_quick_20261125/Qwen3-8B__t0_s0__think` and
 `results/gemma_quick_20261124/gemma-4-31B-it__t0_s0`, both `report` and the `quick_system_prompt` transfer report:
 - Every key `report.json` had before is identical: arms, comparisons, calibration, n0, gencheck, n6, agreement. The
   same holds for `transfer_report.json` with the new `ci` fields removed. `frozen.from` differs only because the copies
@@ -120,6 +125,23 @@ What the new sections say there. These are quick runs (K = 19, bf16), plumbing r
 - **Prompts − twins:** not shown on real data. The only transfer set that has been run (`quick_system_prompt`) has
   no twins. The pilot (`pilot_3types`) has them.
 
+## Merges
+
+- **7df8b92** (sign-noise `peak` rule, 23de16c): no conflicts. One integration fix, item 1 below.
+- **15e5cce** (qwen8b-steering merge): conflicts in `analyze.py`, `nulls.py` and `transfer_eval.py`, all of them two
+  independent additions at the same place. Resolved by keeping both sides:
+  - `analyze.py`: their `switch_stats()` and their "no switch point without a stated horizon" guard, inside my
+    `arm_stats(..., switch=True)` (which keeps `odd_part` and `pair_index`). Their `gencheck_results` and
+    `comparison_rows`, and my primary, cells and stability functions, are all kept. `main` writes all new keys of both
+    (`gencheck_y` and `primary`, `cells`, `strength_stability`) and uses their `comparison_rows` for the null table,
+    whose title now says "exploratory, uncorrected" and keeps their PI p column.
+  - Their no-horizon twins can have `h_over_far_delay` None, so `hd_bin` now gives those items a "no horizon" cell
+    instead of failing.
+  - `nulls.py`: both `holm` and their `prediction_interval_p`. `transfer_eval.py`: both `--boot` and their `--write-span`,
+    `--patch*` and `--tf32` options.
+  - After the merge: 234 tests pass, and the comparison on the real runs above was repeated against 15e5cce with the
+    same result.
+
 ## Before sharing: things to decide or know
 
 1. **Merged with the sign-noise work (done).** While this was being built, `jared` gained 23de16c ("calib-rule peak
@@ -132,18 +154,23 @@ What the new sections say there. These are quick runs (K = 19, bf16), plumbing r
    a sign, about 2.5% of the time on the negative side. If the standard error is ignored, the test fails (checked).
    Worth knowing when reading the stability numbers: at SIGN_Z = 2, a pure-noise first x will now and then decide the
    sign.
-2. **`rank_p` is one-sided in an unusual way (unchanged here).** It compares the method's *signed* statistic with the
+2. **Which p the primary test uses.** 15e5cce added `p_pi`, a one-sided prediction-interval p on *signed* effects
+   (t with K − 1 df), next to the rank p in every comparison. That is option D2-C of the spec. It can go below
+   1/(K + 1) if the null draws are roughly normal. The primary test here still uses the rank p, as decided. Switching
+   it to `p_pi` would ease the K problem (item 4) and settle the sign question (next item), at the cost of assuming
+   normal nulls. That is one line in `strictest_test` and worth deciding before the full transfer run.
+3. **`rank_p` is one-sided in an unusual way (unchanged here).** It compares the method's *signed* statistic with the
    *absolute* null draws, so a method that steers strongly toward "near" gets p = 1. Qwen3-8B's curve-snap
    (meaning −0.35, interval excluding 0) would be "not significant" whatever K is. The design doc (§6.4) doesn't fix
    the direction. Either pre-register the sign (one-sided, signed null) or use |stat| (two-sided).
-3. **Curve methods have no primary test** in these runs, because no shuffled-refit family was run (`--arms caa
+4. **Curve methods have no primary test** in these runs, because no shuffled-refit family was run (`--arms caa
    curve-snap covariance`). Push nulls are correctly not applied to curves. To test a curve, run `shuffled:<curve>`.
-4. **K for the full transfer set.** With 19 types × 2 methods, m = 38, and Holm needs K ≥ 759 for any rejection. At
+5. **K for the full transfer set.** With 19 types × 2 methods, m = 38, and Holm needs K ≥ 759 for any rejection. At
    K = 19 the full run can't pass a single primary test, and the report says so in the "K enough" column. Either
    raise K for the confirm-stage methods only, or pre-register fewer transfer tests (e.g. the screen winner alone,
    m = 19, K ≥ 379).
-5. **Not done from the spec:** strength stability for `screen.py`'s choice (the screen does not save per-item sweep
+6. **Not done from the spec:** strength stability for `screen.py`'s choice (the screen does not save per-item sweep
    values; the current confirm path uses it). Cells in the transfer report (T0 only for now). Bootstrapping label mass
    for health.
-6. **Primary = methods only.** The `choice` positive control is not primary. `diagnose.py` section E still checks that
+7. **Primary = methods only.** The `choice` positive control is not primary. `diagnose.py` section E still checks that
    it beats every null.

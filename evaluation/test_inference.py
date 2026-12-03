@@ -184,7 +184,7 @@ def test_report_card_has_primary_cells_and_stability_sections(tmp_path):
     assert rep["primary"]["caa"]["k_needed"] == 19 and rep["primary"]["caa"]["k_enough"]   # m = 1
     assert rep["strength_stability"] is None and set(rep["cells"]) == {"caa"}
     md = (tmp_path / "report.md").read_text()
-    assert "## Primary tests" in md and "exploratory (rank p, uncorrected" in md
+    assert "## Primary tests" in md and "## Against the nulls: exploratory, uncorrected" in md
     assert "## Where the effect sits" in md and "calibration_items.npz not found" in md
 
 

@@ -418,8 +418,11 @@ def primary_tests(res: dict, comps: dict, alpha: float = ALPHA) -> dict:
 CELL_MIN_PAIRS = 5      # a cell's sign is flagged only with at least this many pairs (10 items)
 
 
-def hd_bin(h_over_d: float) -> str:
-    """The H/D bins of the plateaus: near clearly correct, near the boundary, far clearly correct."""
+def hd_bin(h_over_d: float | None) -> str:
+    """The H/D bins of the plateaus: near clearly correct, near the boundary, far clearly correct; a prompt with no
+    stated horizon (no-horizon twins) has its own bin."""
+    if h_over_d is None:
+        return "no horizon"
     return "H/D < 1/2" if h_over_d < 0.5 else ("H/D > 2" if h_over_d > 2 else "1/2 <= H/D <= 2")
 
 

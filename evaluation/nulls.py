@@ -16,6 +16,7 @@ Statistic:
   odd_even(effect_plus, effect_minus)         odd = (E(+k) - E(-k)) / 2, even = (E(+k) + E(-k)) / 2
   rank_p(stat, null)                          (1 + #{|null| >= stat}) / (K + 1)
   prediction_interval_p(stat, null, symmetric) P(|a new null| >= stat) from a t fit to the K null effects
+  holm(p)                                     Holm step-down adjusted p-values (family-wise error over the tests given)
 """
 
 from __future__ import annotations
