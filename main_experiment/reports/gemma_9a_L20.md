@@ -2,6 +2,13 @@
 
 62 high-return prompts (31 pairs); counted (prompt, target) pairs have |effective l| >= 0.2; unedited readout `unsteered:meta_exp9a`; 95% intervals from 2000 bootstrap draws over prompt pairs.
 
+## Validity gates (RULES_DRAFT.md section 1)
+
+| gate | value | rule | verdict |
+|---|---|---|---|
+| G1 behaviour | far share 75.0% (l >= 0.1, n=20) vs 17.9% (l <= -0.1, n=28): gap 57.1 points | >= 50 points | pass |
+| G3 donor patch (L13) | follows the donor on 100.0% (n=42 prompts where donor and prompt read differently) | >= 80% | pass |
+
 ## Arms
 
 | arm | targets | follows target | agrees with text rewrite | logit toward target |
@@ -68,6 +75,20 @@
 | none |  23.0% [  8.9,  39.6] (n=556) |  82.3% [ 71.4,  92.2] (n=586) |
 | randto0 |  22.1% [  6.0,  39.7] (n=556) |  89.9% [ 81.7,  96.7] (n=586) |
 | shufto0 |  54.3% [ 40.5,  67.3] (n=556) |  77.3% [ 67.6,  85.7] (n=586) |
+
+### crossing direction (toward far / toward near)
+
+| arm | target makes far fit (answer should become far) | target makes far miss (answer should become near) |
+|---|---|---|
+| replace |  94.4% [ 86.2,  99.7] (n=376) |  82.8% [ 66.5,  94.1] (n=180) |
+| moveto |  93.4% [ 84.7,  99.4] (n=376) |  82.2% [ 65.7,  93.3] (n=180) |
+| own |  93.4% [ 85.2,  99.1] (n=376) |  80.6% [ 63.6,  92.3] (n=180) |
+| text |  93.6% [ 85.8,  99.3] (n=376) |  98.3% [ 96.2, 100.0] (n=180) |
+| lineto_m |  89.4% [ 78.6,  97.1] (n=376) |  60.0% [ 27.1,  79.9] (n=180) |
+| fitline |  87.8% [ 80.1,  94.3] (n=376) |  57.8% [ 28.4,  76.9] (n=180) |
+| none |  18.1% [  2.2,  38.2] (n=376) |  33.3% [  8.1,  58.3] (n=180) |
+| randto0 |  22.6% [  2.9,  47.3] (n=376) |  21.1% [  0.0,  50.0] (n=180) |
+| shufto0 |  55.1% [ 35.5,  73.4] (n=376) |  52.8% [ 31.6,  70.4] (n=180) |
 
 ### option order (near first / far first)
 

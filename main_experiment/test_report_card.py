@@ -109,3 +109,74 @@ def test_reproduces_alans_layer20_numbers():
     assert d.est == pytest.approx(0.055, abs=1e-3) and 0.02 < d.lo < 0.04 and 0.07 < d.hi < 0.095
     cross = out["splits"]["crossing / same-side"]
     assert cross["replace"][0].est == pytest.approx(0.906, abs=6e-4) and cross["replace"][0].n == 556
+
+
+def test_crossing_direction_split(tmp_path):
+    d = make_run(tmp_path, n_pairs=40, arms={"replace": perfect})
+    out = rc.score(rc.Run(d, "9a", 20), arms=("replace",), comparators=("none",), B=50)
+    dir_ = out["splits"]["crossing direction (toward far / toward near)"]["replace"]
+    assert dir_[0].est == 1.0 and dir_[1].est == 1.0 and dir_[0].n > 0 and dir_[1].n > 0
+    # unedited readout follows the prompt's own side, so it never follows a crossing in either direction
+    none = out["splits"]["crossing direction (toward far / toward near)"]["none"]
+    assert none[0].est == 0.0 and none[1].est == 0.0
+
+
+def test_crossing_direction_catches_a_one_way_arm(tmp_path):
+    d = make_run(tmp_path, n_pairs=40, arms={"replace": lambda eff, rng: np.full_like(eff, 4.0)})
+    out = rc.score(rc.Run(d, "9a", 20), arms=("replace",), comparators=("none",), B=50)
+    toward_far, toward_near = out["splits"]["crossing direction (toward far / toward near)"]["replace"]
+    assert toward_far.est == 1.0 and toward_near.est == 0.0
+
+
+def _add(d, rows=(), meta=None, exp="9a"):
+    with open(d / "readout.jsonl", "a") as f:
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+    if meta is not None:
+        (d / f"meta_exp{exp}.json").write_text(json.dumps(meta))
+
+
+def test_gates_from_rows_and_meta(tmp_path):
+    d = make_run(tmp_path, n_pairs=40, arms={"replace": perfect})
+    run0 = rc.Run(d, "9a", 20, subset="all")
+    y0 = run0.y0
+    donor = -y0                                     # mirror donors read the other way
+    patch = donor.copy()
+    patch[:4] = y0[:4]                              # 4 of 80 prompts don't follow the donor: 95%
+    meta = {"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": {
+                "unsteered": {"n": 60, "parsed": 60, "agree": 60}, "9a:replace:+1.0": {"n": 60, "parsed": 58, "agree": 56}}},
+            "exp9a": {"centroid_bank": "t0_s0", "n_centroid_prompts": 464,
+                      "centroid_prompts_left_out_same_text_as_an_item": ["x1", "x2"]}}
+    _add(d, [{"exp": "0", "arm": "donor_prompt:mirror", "layer": None, "where": "", "x": 0.0, "y": list(map(float, donor))},
+             {"exp": "3", "arm": "mirror", "layer": 13, "where": "all", "x": 1.0, "y": list(map(float, patch))}], meta)
+    g = rc.gates(rc.Run(d, "9a", 20, subset="all"))
+    assert g["G1"]["gap"] == pytest.approx(1.0) and g["G1"]["pass"]
+    assert g["G2"]["parsed"] == 118 and g["G2"]["agree"] == 116 and g["G2"]["n_prompts"] == 60 and g["G2"]["pass"]
+    assert g["G3"]["n_valid"] == 80 and g["G3"]["follows_donor"] == pytest.approx(0.95) and g["G3"]["pass"]
+    assert g["G4"]["left_out_same_text"] == 2
+    md = rc.to_markdown(rc.score(rc.Run(d, "9a", 20, subset="all"), arms=("replace",), comparators=("none",), B=20))
+    assert "G3 donor patch (L13)" in md and "G2 readout = choice" in md
+
+
+def test_gates_absent_without_the_files(tmp_path):
+    d = make_run(tmp_path, n_pairs=10, arms={"replace": perfect})
+    g = rc.gates(rc.Run(d, "9a", 20))
+    assert set(g) == {"G1"}
+
+
+def test_drop_pairs_and_shared_pairs(tmp_path):
+    d = make_run(tmp_path, n_pairs=10, arms={"replace": perfect})
+    run = rc.Run(d, "9a", 20, subset="all", drop_pairs=["v000", "v001", "nope"])
+    assert run.dropped == ["v000", "v001"] and run.keep.sum() == 16
+    out = rc.score(run, arms=("replace",), comparators=("none",), B=20)
+    assert out["n_pairs"] == 8 and "2 pairs left out" in rc.to_markdown(out)
+
+    def bank(name, recs):
+        p = tmp_path / name
+        p.mkdir()
+        (p / "prompts.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+        return p
+    rec = lambda pid, h, dfar, split="verification": {"pair_id": pid, "split": split, "horizon_years": h,
+                                                      "far": {"delay_years": dfar}}
+    test = bank("test", [rec("v001", 10.71, 30.0), rec("v002", 5.0, 30.0), rec("v003", 2.0, 10.0)])
+    other = bank("other", [rec("v009", 10.71, 30.0), rec("v010", 2.0, 20.0), rec("x1", 5.0, 30.0, "extraction")])
+    assert rc.shared_pairs(test, other) == ["v001"]

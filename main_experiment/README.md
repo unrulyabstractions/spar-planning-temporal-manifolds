@@ -9,17 +9,20 @@ it, drop the folder or the branch `main-exp-analysis`; nothing else depends on i
 
 | File | What it does |
 |---|---|
-| `report_card.py` | Scores replacement edits from a run directory: follows share, agreement with the text rewrite, logit toward the target, paired differences, null ranks, confound splits, each with a 95% pair-bootstrap interval |
+| `report_card.py` | Scores replacement edits from a run directory: follows share, agreement with the text rewrite, logit toward the target, paired differences, null ranks, confound splits (incl. crossings by direction), each with a 95% pair-bootstrap interval; the validity gates G1-G4 it can read from the run's files (G2 and G4 from `meta_exp<E>.json`, G3 from the patch stage's rows); `--drop-pairs` / `--drop-shared` for the robustness card |
 | `sample_size.py` | How many fresh prompts the run needs (resampling Alan's pairs) and what it costs (his measured throughput) |
 | `RULES_DRAFT.md` | Draft rules written before the run: gates, claims C1-C6 with bars, what's always reported. Blanks for Alan |
 | `DAMAGE_SPEC.md`, `damage.py` | Damage measured on the task prompts (the current N6 uses neutral texts, where the " years" site does not exist); damage-matched null |
 | `fetch_alan_data.sh` | Copies Alan's result files from his branch into `data/alan/` (git-ignored) |
 | `reports/` | Outputs on Alan's data: `gemma_9a_L20.md` (+ L26, prose, Qwen3-32B), `sample_size.md` |
-| `test_*.py` | 13 tests; one reproduces Alan's layer-20 numbers when `data/alan/` is present |
+| `test_*.py` | 18 tests; one reproduces Alan's layer-20 numbers when `data/alan/` is present |
 
 ```bash
 ./fetch_alan_data.sh
 python report_card.py data/alan/gpu_nothink --exp 9a --layer 20 --out reports/gemma_9a_L20
+# Friday's run (fresh bank: score every prompt), and the robustness card without the pairs whose (H, D) occurs in t0_s0
+python report_card.py results/<T> --exp <T> --layer 20 --subset all --out reports/main_<T>
+python report_card.py results/<T> --exp <T> --layer 20 --subset all --drop-shared ../prompt_bank/data/t0_eval_s1 ../prompt_bank/data/t0_s0 --out reports/main_<T>_robust
 python sample_size.py data/alan/gpu_nothink --out reports/sample_size.md
 python -m pytest -q .
 ```

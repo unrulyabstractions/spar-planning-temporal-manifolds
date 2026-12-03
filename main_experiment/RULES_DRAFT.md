@@ -27,7 +27,7 @@ Alan's earlier data are in `reports/gemma_9a_L20.md` ("Today" below); the sample
 | Headline arm | `replace` (the centroid written in place of the activation). `moveto` is run and reported; `replace` carries the claims (Alan, 2026-12-02) |
 | Multiple claims | no correction across C1-C6: each claim has its own bar, fixed here. Said so in the report |
 | Run command | `steering/steer_horizon.py` on main (PR #29, commit 20b6314), below. **[OPEN-3]** directions file, damage N, who launches, which machine |
-| Scoring | `report_card.py results/<T> --exp <T> --layer 20 --subset all` |
+| Scoring | `report_card.py results/<T> --exp <T> --layer 20 --subset all --out reports/main_<T>`; robustness card (§3): the same plus `--drop-shared ../prompt_bank/data/t0_eval_s1 ../prompt_bank/data/t0_s0`. The card also prints the gates G1-G4 it can read from the run's files |
 
 ```
 python -u steer_horizon.py --model google/gemma-4-31B-it --bank ../prompt_bank/data/t0_eval_s1 \
@@ -146,6 +146,7 @@ Only a gate failure (G1-G4), before scoring. Any later change is reported as a d
 - Headline arm `replace`; C4 bar 3 points (Alan's answers).
 - Test bank named (`t0_eval_s1`): 200 test prompts, 70 high-return pairs (v1 assumed ~100); expected widths updated.
 - Analysis subset written as `--subset all`.
+- `report_card.py` now also reports crossings by direction, the gates G1-G4 (G2 with `parsed/n`), and a robustness card (`--drop-shared`).
 - Fitting data and G4: the centroid filter, and the fitted directions as comparators with the 7-prompt overlap.
 - C1: note on null sizing, [OPEN-2].
 - C3: scope of the push check (long horizons only).
