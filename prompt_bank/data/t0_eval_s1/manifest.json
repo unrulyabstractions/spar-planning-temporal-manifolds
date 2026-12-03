@@ -1,0 +1,77 @@
+{
+  "tier": "T0",
+  "prompts_sha256": "c9ac3094871f89dfe4c4aa2a6c179847b6b77c93a29378caa3f77f07d14ea64e",
+  "created_utc": "2026-12-03T00:22:30Z",
+  "code_commit": "8a83c130b4e238ce968ebf84c8b1b7202686ac58",
+  "extraction_config": {
+    "seed": 1,
+    "n_with_horizon": 100,
+    "n_null": 0,
+    "null_twins": true,
+    "rewrite_tolerance": 0.02,
+    "rewrite_max_value": 1000,
+    "scorable_only": true
+  },
+  "verification_config": {
+    "seed": 1,
+    "n_items": 100,
+    "ratio_span": 2.8,
+    "decimals": 2
+  },
+  "excluded_bank": {
+    "path": "data/t0_s0",
+    "prompts_sha256": "75901a42a31fc674e490561cfccca428199f5196eaa6bef79c34aa4af60d32d9"
+  },
+  "counts": {
+    "extraction": {
+      "prompts": 100,
+      "regime": {
+        "near_only": 58,
+        "both": 42
+      },
+      "horizon_unit": {
+        "months": 29,
+        "years": 30,
+        "weeks": 10,
+        "days": 24,
+        "hours": 7
+      },
+      "rewritten": 55,
+      "horizon_equals_a_delay": 5,
+      "phrasing_id": {
+        "2": 29,
+        "1": 25,
+        "0": 27,
+        "3": 19
+      },
+      "labels": {
+        "1)/2)": 51,
+        "a)/b)": 49
+      },
+      "near_first": 44
+    },
+    "verification": {
+      "prompts": 200,
+      "regime": {
+        "near_only": 100,
+        "both": 100
+      },
+      "horizon_unit": {
+        "years": 200
+      },
+      "rewritten": 0,
+      "horizon_equals_a_delay": 0,
+      "phrasing_id": {
+        "0": 46,
+        "1": 56,
+        "3": 42,
+        "2": 56
+      },
+      "labels": {
+        "1)/2)": 90,
+        "a)/b)": 110
+      },
+      "near_first": 100
+    }
+  }
+}
