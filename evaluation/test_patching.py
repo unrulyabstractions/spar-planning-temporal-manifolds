@@ -289,7 +289,7 @@ def test_patch_needs_a_horizon_span(tok, model):
 
 def test_patch_arms_are_ranked_only_against_their_own_null_bases():
     def arm(name, family, kind="push", k=None, meaning=1.0):
-        return {"arm": name, "family": family, "kind": kind, "k": k, "meaning": meaning, "delta_log10_H": 0.1}
+        return {"arm": name, "family": family, "kind": kind, "k": k, "x": 1.0, "meaning": meaning, "delta_log10_H": 0.1}
     res = {a["arm"]: a for a in [
         arm("trend", "method"), arm("covariance[0]", "covariance", meaning=0.5),
         arm("patch:full", "patch", "patch"), arm("patch:trend", "patch", "patch", k=1),
@@ -558,7 +558,8 @@ def test_parse_gen_arm_reads_complement_patches_and_shuffled_refits():
 
 def test_a_span_suffixed_curve_arm_is_ranked_against_its_shuffled_refits():
     def arm(name, family, kind, meaning):
-        return {"arm": name, "family": family, "kind": kind, "k": None, "meaning": meaning, "delta_log10_H": float("nan")}
+        return {"arm": name, "family": family, "kind": kind, "k": None, "x": 1.0, "meaning": meaning,
+                "delta_log10_H": float("nan")}
     res = {a["arm"]: a for a in [
         arm("curve-displace@from_horizon_on", "method", "target", 1.0),
         arm("shuffled:curve-displace[0]@from_horizon_on", "shuffled:curve-displace", "target", 0.2),

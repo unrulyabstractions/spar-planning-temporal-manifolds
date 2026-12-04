@@ -53,6 +53,11 @@ SIGN_FREE = ("isotropic", "covariance", "real_diff", "in_span")
 CONTROL_ARMS = ("reward", "choice")
 
 
+def method_name(arm: str) -> str:
+    """A generation arm's name without its write span and strength: caa@horizon=1.6 -> caa."""
+    return arm.split("=")[0].split("@")[0]
+
+
 def read_jsonl(p):
     with open(p) as f:
         return [json.loads(l) for l in f if l.strip()]
@@ -271,7 +276,10 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
     """Each ranked arm (RANKED, not curve-snap@0) against every null family of its kind, per statistic; an N6 family
     only against the method whose damage it matches. A subspace patch only against the null bases of its own dimension
     (patch-null:k<k>), which no other arm is ranked against; the text and full patches have no null. Likewise a
-    source-free edit (sf:<mode>:dpc<k>) only against its own recipe's random bases (sf-null:<mode>:k<k>)."""
+    source-free edit (sf:<mode>:dpc<k>) only against its own recipe's random bases (sf-null:<mode>:k<k>).
+    Every family is ranked only on its draws at the arm's strength x (a generation arm can override it, caa@horizon=1.6,
+    and a family can be run at two strengths); with none there, no comparison. N6 is the exception: its draws are
+    matched on the method's damage, at a strength of their own."""
     fams = {}
     for r in res.values():
         if r["family"] not in REPORTED:
@@ -290,19 +298,22 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
                 if fam != f"patch-null:k{r.get('k')}":
                     continue
             elif fam.startswith("sf-null:"):
-                if fam != f"sf-null:{name.split('@')[0].split(':')[1]}:k{r.get('k')}":
+                if fam != f"sf-null:{method_name(name).split(':')[1]}:k{r.get('k')}":
                     continue                       # same mode and dimension: sf:shift:dpc4 vs sf-null:shift:k4
-                rows = [q for q in rows if q["x"] == r["x"]]   # and rungs: sf:...@horizon=2 vs nulls run at =2 only
             elif fam.startswith("n6:"):
                 if fam != f"n6:{name}":
                     continue                       # N6 is matched to one method's damage: only that method
             else:
                 # a generation arm's name carries its span ("curve-displace@from_horizon_on"); its shuffled refits'
                 # family does not, and compare_to_nulls is called on one span's arms at a time
-                if fam.startswith("shuffled:") and fam != f"shuffled:{name.split('@')[0]}":
+                if fam.startswith("shuffled:") and fam != f"shuffled:{method_name(name)}":
                     continue
                 if (r["kind"] == "target") != (rows[0]["kind"] == "target"):
                     continue                       # push methods vs push nulls; curves vs shuffled curves
+            if not fam.startswith("n6:"):
+                rows = [q for q in rows if q["x"] == r["x"]]   # same strength: sf at 2 rungs vs nulls at 2 only
+                if not rows:
+                    continue
             for stat in stats:
                 null = np.array([q.get(stat, np.nan) for q in rows], float)
                 null = null[np.isfinite(null)]
@@ -349,7 +360,7 @@ def gencheck_results(out: Path, items, boot: int = 0, natural_only: bool = False
         y0, rec = np.array([noop[u] for u in uids]), {"y_plus": np.array([plus[u] for u in uids]),
                                                       "y_minus": np.array([minus[u] for u in uids])}
         arm = {k: rows[0][k] for k in ("family", "kind", "k", "span", "x")}
-        if base.split("@")[0] in CONTROL_ARMS:
+        if method_name(base) in CONTROL_ARMS:
             arm["family"] = "control"        # traces written before replay_eval labelled gencheck controls "method"
         if not sub:                          # natural_only on an arm whose every trace was forced: nothing to score
             res[base] = {"arm": base, **arm, "n_items": 0}
@@ -361,9 +372,10 @@ def gencheck_results(out: Path, items, boot: int = 0, natural_only: bool = False
     for span in {r["span"] for r in res.values()}:
         in_span = {n: r for n, r in res.items() if r["span"] == span}
         comps.update(compare_to_nulls(in_span))
-        # vs_reward within the span, on the items where the method's and the reward's +-x traces were all parsed
-        reward = next((n for n, r in in_span.items() if n.split("@")[0] == REWARD_ARM), None)
+        # vs_reward within the span and at the method's strength, on the items where the method's and the reward's
+        # +-x traces were all parsed
         for name, r in in_span.items():
+            reward = next((n for n, q in in_span.items() if method_name(n) == REWARD_ARM and q["x"] == r["x"]), None)
             if reward is None or r["family"] != "method" or not r["n_items"]:
                 continue
             arrays = (*per_uid[name], *per_uid[reward])
@@ -410,8 +422,8 @@ def strictest_test(arm_comps: dict, stat: str = PRIMARY_STAT) -> dict | None:
 def required_families(name: str, kind: str) -> tuple[str, ...]:
     """The null families a method must beat (evaluation_design section 11.1): a push method the covariance draws (N2)
     and its own label-shuffled refits (N4); a curve its shuffled-horizon curves (no push null is ranked against a
-    curve). A generation arm's name may carry its span (caa@horizon); its refits' family does not."""
-    base = name.split("@")[0]
+    curve). A generation arm's name may carry its span and strength (caa@horizon=1.6); its refits' family does not."""
+    base = method_name(name)
     return (f"shuffled:{base}",) if kind == "target" else ("covariance", f"shuffled:{base}")
 
 
@@ -504,7 +516,9 @@ def primary_tests(res: dict, comps: dict, gen: dict | None = None, alpha: float 
             t = required_null_test(name, res[name]["kind"], comps.get(name, {}))
             readout, arm = "replay", res[name]
         if t["family"] is None:
-            untested[name] = {"family": None, "readout": readout, "reason": t["reason"]}
+            # nulls are ranked at the arm's strength only, so a family run at another one counts as not run
+            untested[name] = {"family": None, "readout": readout,
+                              "reason": t["reason"] + ("" if arm["x"] is None else f" at x = {arm['x']:g}")}
             continue
         tested.append({"arm": name, "readout": readout, "provisional": readout == "replay" and bool(thinking), **t})
         arms[name] = arm

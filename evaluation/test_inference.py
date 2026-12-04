@@ -88,7 +88,7 @@ def test_decide_needs_nulls_reward_and_min_effect():
 
 
 def test_primary_tests_only_methods_holm_and_untested_listed():
-    res = {"caa": {"family": "method", "kind": "push"}, "curve": {"family": "method", "kind": "target"},
+    res = {"caa": {"family": "method", "kind": "push", "x": 0.4}, "curve": {"family": "method", "kind": "target", "x": 1.0},
            "choice": {"family": "control", "kind": "push"}, "covariance[0]": {"family": "covariance", "kind": "push"}}
     both = {"covariance": comp(1.0, 0.01, 99, 0.5), "shuffled:caa": comp(1.0, 0.02, 99, 0.5)}
     comps = {"caa": both, "curve": {}, "choice": both}
@@ -96,7 +96,7 @@ def test_primary_tests_only_methods_holm_and_untested_listed():
     assert set(prim) == {"caa", "curve"}                                  # controls are not primary
     assert prim["caa"]["m"] == 1 and prim["caa"]["p"] == 0.02 and prim["caa"]["p_holm"] == pytest.approx(0.02)
     assert prim["caa"]["readout"] == "replay" and not prim["caa"]["provisional"]
-    assert prim["curve"] == {"family": None, "readout": "replay", "reason": "not run: shuffled:curve"}
+    assert prim["curve"] == {"family": None, "readout": "replay", "reason": "not run: shuffled:curve at x = 1"}
 
 
 def test_primary_tests_read_generation_when_it_ran_both_null_families():

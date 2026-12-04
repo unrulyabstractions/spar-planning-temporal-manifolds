@@ -1221,6 +1221,22 @@ def parse_gen_arm(entry: str, md: dict, cal: dict, default_span: str):
     return label, spec, kind, float(x_text) if x_text else x, span
 
 
+def check_gen_strengths(arms: list[tuple], out: Path) -> None:
+    """Refuse --gen-arms that would put two strengths under one name. A push arm's label leaves out its =x
+    (caa@horizon=1.6 writes caa@horizon), and the stage skips an arm whose traces exist, so caa@horizon and
+    caa@horizon=1.6 in one call, or a rerun at a new strength into the same --out, would read the first strength's
+    traces as the second's. arms: (label, spec, kind, x, span) per signed arm; out: the gencheck directory."""
+    seen = {}
+    for name, _, _, x, _ in arms:
+        if name in seen:
+            raise ValueError(f"--gen-arms: {name} at x = {seen[name]} and at x = {x}; run the second into another --out")
+        seen[name] = x
+        done = read_jsonl(out / f"{name}.jsonl") if (out / f"{name}.jsonl").exists() else []
+        if done and done[0].get("x", x) != x:          # files from before rows carried x: no check
+            raise ValueError(f"{out / name}.jsonl was generated at x = {done[0]['x']}, not {x}; "
+                             "use another --out or move it away")
+
+
 def force_close(M, texts: list[str], ids: list[list[int]], end_think: int | None, close: list[int],
                 thinking: bool, edit_block=lambda rows: nullcontext(), chunk: int | None = None) -> list[bool]:
     """Greedy traces can loop until the token cap, and dropping them biases y. So, as exp20 (model_io._generate_rows)
@@ -1363,6 +1379,7 @@ def stage_gencheck(args, M, settings, cal: dict, rep: Replayer) -> None:
             arms += [(f"{label}+", spec, kind, x, span)]
             if not spec.get("single"):
                 arms += [(f"{label}-", spec, kind, -x, span)]
+    check_gen_strengths(arms, out)
     delta_spans = {patching.PATCH_SPANS.get(span, span) for _, spec, _, _, span in arms
                    if spec is not None and (spec.get("basis") == "meandelta" or DPC_RE.match(spec.get("basis", ""))
                                             or spec["family"] == "sf")}
