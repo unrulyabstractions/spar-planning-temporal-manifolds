@@ -143,14 +143,16 @@ def test_gates_from_rows_and_meta(tmp_path):
     patch = donor.copy()
     patch[:4] = y0[:4]                              # 4 of 80 prompts don't follow the donor: 95%
     meta = {"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": {
-                "unsteered": {"n": 60, "parsed": 60, "agree": 60}, "9a:replace:+1.0": {"n": 60, "parsed": 58, "agree": 56}}},
+                "unsteered": {"n": 60, "parsed": 60, "agree": 60}, "9a:text:+1.0": {"n": 60, "parsed": 60, "agree": 60},
+                "9a:replace:+1.0": {"n": 60, "parsed": 58, "agree": 56}}},
             "exp9a": {"centroid_bank": "t0_s0", "n_centroid_prompts": 464,
                       "centroid_prompts_left_out_same_text_as_an_item": ["x1", "x2"]}}
     _add(d, [{"exp": "0", "arm": "donor_prompt:mirror", "layer": None, "where": "", "x": 0.0, "y": list(map(float, donor))},
              {"exp": "3", "arm": "mirror", "layer": 13, "where": "all", "x": 1.0, "y": list(map(float, patch))}], meta)
     g = rc.gates(rc.Run(d, "9a", 20, subset="all"))
     assert g["G1"]["gap"] == pytest.approx(1.0) and g["G1"]["pass"]
-    assert g["G2"]["parsed"] == 118 and g["G2"]["agree"] == 116 and g["G2"]["n_prompts"] == 60 and g["G2"]["pass"]
+    assert g["G2"]["parsed"] == 178 and g["G2"]["agree"] == 176 and g["G2"]["n_prompts"] == 60 and g["G2"]["pass"]
+    assert g["G2"]["by_arm"]["replace"]["agree"] == 56 and not g["G2"]["missing_arms"]
     assert g["G3"]["n_valid"] == 80 and g["G3"]["follows_donor"] == pytest.approx(0.95) and g["G3"]["pass"]
     assert g["G4"]["left_out_same_text"] == 2
     md = rc.to_markdown(rc.score(rc.Run(d, "9a", 20, subset="all"), arms=("replace",), comparators=("none",), B=20))
@@ -180,3 +182,23 @@ def test_drop_pairs_and_shared_pairs(tmp_path):
     test = bank("test", [rec("v001", 10.71, 30.0), rec("v002", 5.0, 30.0), rec("v003", 2.0, 10.0)])
     other = bank("other", [rec("v009", 10.71, 30.0), rec("v010", 2.0, 20.0), rec("x1", 5.0, 30.0, "extraction")])
     assert rc.shared_pairs(test, other) == ["v001"]
+
+
+def test_g2_is_per_arm_not_pooled(tmp_path):
+    """Pooled over the 11 checked arms the agreement passes 95%, but replace alone is at 91.7%: G2 fails."""
+    d = make_run(tmp_path, n_pairs=40, arms={"replace": perfect})
+    arms = {"unsteered": {"n": 60, "parsed": 60, "agree": 60}}
+    for t in ("+0.4", "+0.8", "+1.2", "+1.6", "+2.0"):
+        arms[f"9a:text:{t}"] = {"n": 60, "parsed": 60, "agree": 60}
+        arms[f"9a:replace:{t}"] = {"n": 60, "parsed": 60, "agree": 55}
+    _add(d, meta={"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": arms}})
+    g = rc.gates(rc.Run(d, "9a", 20, subset="all"))["G2"]
+    print(f"pooled {g['agree']}/{g['parsed']} = {g['agree_share']:.3f}; replace {g['by_arm']['replace']['agree_share']:.3f}")
+    assert g["agree_share"] >= 0.95 and g["by_arm"]["replace"]["agree_share"] == pytest.approx(55 / 60)
+    assert g["by_arm"]["text"]["pass"] and g["by_arm"]["unsteered"]["pass"] and not g["by_arm"]["replace"]["pass"]
+    assert not g["pass"]
+    # an arm the rule needs but the check did not run fails the gate too
+    del arms["unsteered"]
+    _add(d, meta={"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": arms}})
+    g = rc.gates(rc.Run(d, "9a", 20, subset="all"))["G2"]
+    assert g["missing_arms"] == ["unsteered"] and not g["pass"]

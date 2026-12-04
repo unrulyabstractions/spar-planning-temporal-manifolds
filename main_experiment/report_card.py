@@ -48,6 +48,7 @@ SPLIT_COLS = {
     "far share when the target says far fits (low-return / high-return)": ("low-return prompts (should stay low)",
                                                                            "high-return prompts"),
 }
+G2_ARMS = ("unsteered", "text", "replace")      # the generation check's arms that gate G2, each on its own
 NULL_FAMILIES = {"random (size-matched)": r"randto\d+", "shuffled curve": r"shufto\d+"}
 DEFAULT_ARMS = ("replace", "moveto")
 DEFAULT_COMPARATORS = ("none", "own", "text", "lineto_m", "fitline", "lineto", "sub1", "sub4")
@@ -384,8 +385,22 @@ def gates(run: Run, g3_layer: int = 13) -> dict:
         g["G2"] = {"arms": arms, **tot, "n_prompts": len(check.get("prompts", [])),
                    "parsed_share": tot["parsed"] / tot["n"] if tot["n"] else float("nan"),
                    "agree_share": tot["agree"] / tot["parsed"] if tot["parsed"] else float("nan")}
-        g["G2"]["pass"] = bool(g["G2"]["n_prompts"] >= 60 and g["G2"]["agree_share"] >= 0.95
-                               and g["G2"]["parsed_share"] >= 0.90)
+        # the rule is per arm (none, text, replace), each pooled over its targets: a pooled share over all the
+        # checked arms could hide one arm below the bar behind the others
+        fam: dict = {}
+        for name, v in arms.items():
+            f = name.split(":")[1] if ":" in name else name          # "9a:replace:+1.0" -> "replace"
+            s = fam.setdefault(f, {"n": 0, "parsed": 0, "agree": 0})
+            for k in s:
+                s[k] += v[k]
+        for s in fam.values():
+            s["parsed_share"] = s["parsed"] / s["n"] if s["n"] else float("nan")
+            s["agree_share"] = s["agree"] / s["parsed"] if s["parsed"] else float("nan")
+            s["pass"] = bool(s["agree_share"] >= 0.95 and s["parsed_share"] >= 0.90)
+        g["G2"]["by_arm"] = fam
+        g["G2"]["missing_arms"] = [f for f in G2_ARMS if f not in fam]
+        g["G2"]["pass"] = bool(g["G2"]["n_prompts"] >= 60 and not g["G2"]["missing_arms"]
+                               and all(fam[f]["pass"] for f in G2_ARMS))
     yp, yd = run.patch.get(("mirror", g3_layer, "all", 1.0)), run.donor.get("mirror")
     if yp is not None and yd is not None:
         valid = run.half & np.isfinite(yp) & np.isfinite(yd) & ((yd > 0) != (run.y0 > 0))
@@ -419,9 +434,11 @@ def to_markdown(out: dict) -> str:
                      f">= 50 points | {ok(x['pass'])} |")
         if "G2" in g:
             x = g["G2"]
-            L.append(f"| G2 readout = choice | {x['agree']}/{x['parsed']} parsed replies agree "
-                     f"({100 * x['agree_share']:.1f}%); {x['parsed']}/{x['n']} parsed ({100 * x['parsed_share']:.1f}%); "
-                     f"{x['n_prompts']} prompts | >= 60 prompts, >= 95% agree, >= 90% parse (OPEN-4) | {ok(x['pass'])} |")
+            per = "; ".join(f"{f} {v['agree']}/{v['parsed']} agree ({100 * v['agree_share']:.1f}%), "
+                            f"{v['parsed']}/{v['n']} parsed ({100 * v['parsed_share']:.1f}%)" for f, v in x["by_arm"].items())
+            miss = f"; missing: {', '.join(x['missing_arms'])}" if x["missing_arms"] else ""
+            L.append(f"| G2 readout = choice | {per}{miss}; {x['n_prompts']} prompts | >= 60 prompts; each of "
+                     f"{', '.join(G2_ARMS)}: >= 95% agree, >= 90% parse (OPEN-4) | {ok(x['pass'])} |")
         if "G3" in g:
             x = g["G3"]
             L.append(f"| G3 donor patch (L{x['layer']}) | follows the donor on {100 * x['follows_donor']:.1f}% "
