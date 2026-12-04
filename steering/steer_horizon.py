@@ -57,7 +57,11 @@ Stages. Each readout row carries the tag in brackets in its "exp" field:
                  rewrites at the same targets, and records the agreement with the readout in the meta.
                  --controls LAYERS adds, for moveto: lineto_m (the line's direction with moveto's length,
                  prompt by prompt), randtoJ (random directions with that length), shuftoJ (shuffled curves);
-                 --n-controls of each (default 9). --n-shuffles sets the number of shuffleNN curves (default 19).
+                 and for replace: randrepJ (the same random directions with the length of replace's step,
+                 |centroid - the prompt's own activation|, prompt by prompt), shufrepJ (replace by the shuffled
+                 curves' centroid at the target); --n-controls of each (default 9). The mean step of replace and
+                 of moveto per target is in the meta (replace_mean_norm_by_target, moveto_mean_norm_by_target).
+                 --n-shuffles sets the number of shuffleNN curves (default 19).
                  With --directions, --controls also adds dirto_NAME for the fitted horizon directions (caa,
                  caa_near_only, probe, probe_adj at this layer): a step along the direction, towards the target,
                  with moveto's length prompt by prompt. A direction points to longer horizons as fitted.
@@ -537,6 +541,17 @@ def stage_centroids(S: Session) -> None:
         log(f"  centroids layer {layer}: centroid norm {m['centroid_norm']:.1f}; variance on PCs "
             f"{[round(float(v), 3) for v in c.variance_share()[:4]]}; |beta| per decade {b_norm:.2f}; "
             f"adjacent centroid distances {[round(float(v), 2) for v in adjacent]}")
+        # the size of each edit's step from the prompt's own activation at the edited token, mean over prompts
+        own_acts = np.stack([S.acts0[n][layer, len(items[n]["token_indices"]) - 1].double().numpy() for n in all_n])
+        m["replace_mean_norm_by_target"] = {t: float(np.linalg.norm(c.points[k][None] - own_acts, axis=1).mean())
+                                            for k, t in enumerate(targets)}
+        m["moveto_mean_norm_by_target"] = {t: float(np.linalg.norm(c.move(k, own_l), axis=1).mean())
+                                           for k, t in enumerate(targets)}
+        rep_mean = np.mean(list(m["replace_mean_norm_by_target"].values()))
+        move_mean = np.mean(list(m["moveto_mean_norm_by_target"].values()))
+        log(f"  centroids layer {layer}: mean step from the prompt's own activation, over prompts and targets: replace "
+            f"{rep_mean:.1f}, moveto {move_mean:.1f} (ratio {rep_mean / move_mean:.2f}); by target, replace "
+            f"{[round(v, 1) for v in m['replace_mean_norm_by_target'].values()]}")
         sub4 = subspace(4)
         for k, t in enumerate(targets):
             arm("own", t, patch, acts9[k, :, li].numpy())
@@ -560,7 +575,7 @@ def stage_centroids(S: Session) -> None:
             rng = np.random.default_rng(20261130)
             units = random_units(a.n_controls, c.points.shape[1], rng)
             shuffled = [c.shuffled(rng) for _ in range(a.n_controls)]
-            sizes = {}
+            sizes, shufrep_sizes = {}, {}
             for k, t in enumerate(targets):
                 sizes[t] = float(np.abs(c.signed_move_length(k, own_l)).mean())
                 arm("lineto_m", t, add, c.matched_line_step(k, own_l))
@@ -568,7 +583,20 @@ def stage_centroids(S: Session) -> None:
                 for j in range(a.n_controls):
                     arm(f"randto{j}", t, add, rand[j])
                     arm(f"shufto{j}", t, add, shuffled[j].move(k, own_l))
-            m["moveto_mean_norm_by_target"] = sizes
+            assert all(abs(sizes[t] - m["moveto_mean_norm_by_target"][t]) < 1e-6 * max(1.0, sizes[t]) for t in targets)
+            # the controls for replace: the same random directions with replace's step length, and replacing by
+            # the shuffled curves' centroids (the same shuffles as shufto)
+            for k, t in enumerate(targets):
+                rand = c.scaled(k, own_l, units, lengths=c.signed_replace_length(k, own_l, own_acts))
+                for j in range(a.n_controls):
+                    arm(f"randrep{j}", t, add, rand[j])
+                    arm(f"shufrep{j}", t, patch, shuffled[j].points[k])
+                shufrep_sizes[t] = float(np.mean([np.linalg.norm(cs.points[k][None] - own_acts, axis=1).mean()
+                                                  for cs in shuffled]))
+            m["shufrep_mean_norm_by_target"] = shufrep_sizes
+            log(f"  centroids: replace's controls at layer {layer} done: mean step of randrepJ {rep_mean:.1f} (replace's, "
+                f"except where the target is the prompt's own place), of shufrepJ {np.mean(list(shufrep_sizes.values())):.1f}; "
+                f"{run.rate()}")
             fitted = {} if S.dirs is None else {name: S.dirs[key].astype(np.float64) for name in FITTED_ARMS
                                                 if (key := f"horizon_last/L{layer:02d}/{name}") in S.dirs}
             if fitted:                      # fitted directions with moveto's length, towards the target

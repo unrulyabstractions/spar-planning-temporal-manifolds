@@ -9,6 +9,7 @@ captured activations into the per-prompt vectors that steer.edits.PatchEdit and 
     c.move(k, own)                                    displace: RowEdit("add") with vec = c.points[k] - c.at(own)
     c.line_step(t, own)                               the same move along the least-squares line through the centroids
     c.matched_line_step(k, own)                       ... rescaled to the length of c.move(k, own), prompt by prompt
+    c.signed_replace_length(k, own, acts)             |c.points[k] - acts|: the length of replace's step, prompt by prompt
     c.basis(n)                                        RowEdit("subspace", basis): replace only the top-n coordinates
 
 `own` is each prompt's own place on the target axis (the same quantity the targets are in); every method clamps it
@@ -17,7 +18,7 @@ text, or an estimate from the prompt's activation (c.nearest). Targets are in wh
 far option's delay); this module only requires that they increase.
 
 Controls with the same interface: shuffled(rng) permutes which centroid belongs to which target; scaled gives
-other directions (random_units) the length of the move, prompt by prompt; leave_out(k) is the centroid at target k
+other directions (random_units) the length of the move (or of replace's step), prompt by prompt; leave_out(k) is the centroid at target k
 rebuilt from its neighbours.
 """
 
@@ -113,11 +114,25 @@ class Centroids:
         b = self.slope()
         return self.signed_move_length(k, own)[:, None] * (b / np.linalg.norm(b))[None]
 
-    def scaled(self, k: int, own, units: np.ndarray) -> np.ndarray:
+    def signed_replace_length(self, k: int, own, acts) -> np.ndarray:
+        """|points[k] - acts| per prompt, the length of the step that writing centroid k in place of each prompt's
+        own activation (acts [len(own), d]) takes, signed like signed_move_length: [len(own)]. Unlike the move, it
+        includes the prompt's distance from the curve, so it is not zero when the target is the prompt's own place;
+        the sign is, so a step built from it is zero there too (as moveto's controls are)."""
+        own = self._own(own)
+        acts = np.asarray(acts, dtype=np.float64)
+        if acts.shape != (len(own), self.points.shape[1]):
+            raise ValueError(f"acts {acts.shape} is not [len(own), d] = [{len(own)}, {self.points.shape[1]}]")
+        return np.linalg.norm(self.points[k][None] - acts, axis=1) * np.sign(self.targets[k] - own)
+
+    def scaled(self, k: int, own, units: np.ndarray, lengths=None) -> np.ndarray:
         """Each unit direction (units [n, d]) scaled like matched_line_step: [n, len(own), d]. With random_units
-        these are the random controls for move(k, own); the same units can be used at every target."""
+        these are the random controls for move(k, own); the same units can be used at every target. lengths
+        ([len(own)], signed) replaces move's signed length, e.g. signed_replace_length for the controls of
+        replacing by centroid k."""
         units = np.asarray(units, dtype=np.float64)
-        return self.signed_move_length(k, own)[None, :, None] * units[:, None, :]
+        lengths = self.signed_move_length(k, own) if lengths is None else np.asarray(lengths, dtype=np.float64)
+        return lengths[None, :, None] * units[:, None, :]
 
     # -- other views of the same centroids -----------------------------------------------------------------------
 

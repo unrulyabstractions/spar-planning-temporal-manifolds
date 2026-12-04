@@ -129,3 +129,30 @@ def test_nearest_reads_a_prompts_place_from_its_activation():
     acts = c.points[[2, 5, 8]] + 0.01 * rng.standard_normal((3, D))
     print(f"nearest targets {c.nearest(acts).tolist()} for centroids 2, 5, 8 plus noise")
     assert np.array_equal(c.nearest(acts), c.targets[[2, 5, 8]])
+
+
+def test_replace_sized_controls_have_replaces_length_and_leave_moveto_controls_unchanged():
+    c = arc()
+    own = np.array([0.1, 0.6, 1.9, c.targets[7]])
+    rng = np.random.default_rng(4)
+    acts = c.at(own) + 0.7 * rng.standard_normal((len(own), D))         # each prompt a little off the curve
+    k = 7
+    L = c.signed_replace_length(k, own, acts)
+    print(f"replace step lengths {np.abs(L).round(3).tolist()}; move lengths "
+          f"{np.linalg.norm(c.move(k, own), axis=1).round(3).tolist()}")
+    # the length is that of the step replace takes: from the prompt's activation to centroid k
+    assert np.allclose(np.abs(L[:3]), np.linalg.norm(c.points[k][None] - acts[:3], axis=1), atol=1e-12)
+    # it is the move plus the prompt's offset from its own place on the curve (which can point either way, so
+    # replace's step is not always the longer one)
+    assert np.allclose(c.points[k][None] - acts, c.move(k, own) + (c.at(own) - acts), atol=1e-12)
+    # signed by the direction of travel; zero where the target is the prompt's own place (as for moveto's controls)
+    assert np.array_equal(np.sign(L), np.sign(c.targets[k] - own))
+    units = random_units(5, D, np.random.default_rng(0))
+    r = c.scaled(k, own, units, lengths=L)
+    assert r.shape == (5, len(own), D)
+    assert np.allclose(np.linalg.norm(r, axis=2), np.abs(L)[None], atol=1e-12)
+    assert np.allclose(r[2, 1], L[1] * units[2])
+    # without lengths, scaled is unchanged: the moveto-sized controls
+    assert np.array_equal(c.scaled(k, own, units), c.signed_move_length(k, own)[None, :, None] * units[:, None, :])
+    with pytest.raises(ValueError):
+        c.signed_replace_length(k, own, acts[:2])
