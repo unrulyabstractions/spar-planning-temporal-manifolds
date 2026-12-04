@@ -133,6 +133,33 @@ def test_gencheck_reward_is_a_control_and_gives_vs_reward(tmp_path):
     assert got["caa"]["vs_reward"]["ci"] == pytest.approx([0.75, 0.75])
 
 
+
+def test_gencheck_pairs_the_reward_at_the_method_strength(tmp_path):
+    """PR 28 review: an arm with an =x override (caa@horizon=1.6) is compared with the reward run at that x only, and a
+    method with no nulls at its x is listed as not run at that x."""
+    items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i}
+             for i in range(4)]
+
+    def write(name, effect, family, x, span):
+        for sign, s in (("+", 1), ("-", -1)):
+            rows = [{"uid": f"u{i}", "y": s * (effect + 0.1 * i), "family": family, "kind": "push", "k": None,
+                     "span": span, "x": s * x} for i in range(4)]
+            rv.write_jsonl_atomic(tmp_path / "gencheck" / f"{name}{sign}.jsonl", rows)
+
+    (tmp_path / "gencheck").mkdir()
+    rv.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl", [{"uid": f"u{i}", "y": 0.0} for i in range(4)])
+    write("caa@horizon", 2.0, "method", 1.6, "horizon")
+    write("reward@horizon", 0.5, "control", 1.6, "horizon")
+    write("covariance[0]@horizon", 0.1, "covariance", 1.6, "horizon")
+    write("shuffled:caa[0]@horizon", 0.1, "shuffled:caa", 0.4, "horizon")   # at the calibrated strength only
+    write("caa", 2.0, "method", 1.6, "from_horizon")
+    write("reward", 0.5, "control", 0.4, "from_horizon")
+    got = analyze.gencheck_results(tmp_path, items, boot=20)
+    assert got["arms"]["caa@horizon"]["vs_reward"]["diff"] == pytest.approx(1.5)
+    assert "vs_reward" not in got["arms"]["caa"]                         # its reward ran at 0.4, not 1.6
+    prim = analyze.primary_tests({}, {}, got)
+    assert prim["caa@horizon"] == {"family": None, "readout": "generation", "reason": "not run: shuffled:caa at x = 1.6"}
+
 # ------------------------------------------------------------------ cells
 
 def cell_items():

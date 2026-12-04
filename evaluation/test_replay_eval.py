@@ -559,10 +559,9 @@ def test_gencheck_results_rank_against_nulls_of_the_same_span(tmp_path):
     assert horizon["K"] == 1 and np.isnan(horizon["p_pi"])
 
 
-def test_gencheck_results_rank_and_pair_the_reward_at_the_arm_strength(tmp_path):
+def test_gencheck_results_rank_at_the_arm_strength(tmp_path):
     """PR 28 review: a push arm with an =x override (caa@horizon=1.6) was ranked against nulls run at the calibrated
-    strength, and a family run at two strengths was pooled. Now only the draws at the arm's x count, and the reward
-    control is paired at that x too."""
+    strength, and a family run at two strengths was pooled. Now only the draws at the arm's x count."""
     items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i}
              for i in range(4)]
 
@@ -575,20 +574,13 @@ def test_gencheck_results_rank_and_pair_the_reward_at_the_arm_strength(tmp_path)
     (tmp_path / "gencheck").mkdir()
     re_.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl", [{"uid": f"u{i}", "y": 0.0} for i in range(4)])
     write("caa@horizon", 2.0, "method", 1.6, "horizon")
-    write("reward@horizon", 0.5, "control", 1.6, "horizon")
     for i, (m, x) in enumerate([(0.1, 0.4), (0.2, 0.4), (0.3, 0.4), (3.0, 1.6), (-0.4, 1.6)]):
         write(f"covariance[{i}]@horizon", m, "covariance", x, "horizon")     # one family, run at two strengths
     write("shuffled:caa[0]@horizon", 0.1, "shuffled:caa", 0.4, "horizon")   # at the calibrated strength only
-    write("caa", 2.0, "method", 1.6, "from_horizon")
-    write("reward", 0.5, "control", 0.4, "from_horizon")
-    got = analyze.gencheck_results(tmp_path, items, boot=20)
+    got = analyze.gencheck_results(tmp_path, items)
     cov = got["comparisons"]["caa@horizon"]["covariance"]["meaning"]
     assert cov["K"] == 2 and cov["p"] == pytest.approx(2 / 3)           # the 3.0 draw at 1.6 beats it; 0.4 draws unseen
     assert "shuffled:caa" not in got["comparisons"]["caa@horizon"]
-    assert got["arms"]["caa@horizon"]["vs_reward"]["diff"] == pytest.approx(1.5)
-    assert "vs_reward" not in got["arms"]["caa"]                         # its reward ran at 0.4, not 1.6
-    prim = analyze.primary_tests({}, {}, got)
-    assert prim["caa@horizon"] == {"family": None, "readout": "generation", "reason": "not run: shuffled:caa at x = 1.6"}
 
 
 def test_check_gen_strengths_refuses_two_strengths_under_one_name(tmp_path):
