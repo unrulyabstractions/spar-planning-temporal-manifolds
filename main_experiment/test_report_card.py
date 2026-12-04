@@ -202,3 +202,15 @@ def test_g2_is_per_arm_not_pooled(tmp_path):
     _add(d, meta={"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": arms}})
     g = rc.gates(rc.Run(d, "9a", 20, subset="all"))["G2"]
     assert g["missing_arms"] == ["unsteered"] and not g["pass"]
+
+
+def test_replace_sized_null_families_are_ranked(tmp_path):
+    coin = lambda eff, rng: rng.standard_normal(eff.shape)
+    d = make_run(tmp_path, n_pairs=40, arms={"replace": perfect, **{f"randrep{j}": coin for j in range(19)},
+                                             **{f"shufrep{j}": coin for j in range(19)}})
+    out = rc.score(rc.Run(d, "9a", 20, subset="all"), arms=("replace",), comparators=("none",), B=20)
+    print(sorted(out["nulls"]))
+    for fam in ("random (replace-sized)", "shuffled curve (replace form)"):
+        r = out["nulls"][f"replace vs {fam}"]
+        assert r["K"] == 19 and r["p"] == pytest.approx(0.05)
+    assert not any("size-matched" in k for k in out["nulls"])        # no randtoJ arms in this run

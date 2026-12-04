@@ -38,7 +38,8 @@ The same files Alan's `gpu_run.py` writes, so the report card works on his data 
 - `readout.jsonl`, one row per (exp, arm, layer, where, x): `y` = list of logit(far) - logit(near), aligned with
   items. For target arms, x = log10(target horizon in years). Unedited rows: `exp "0"`, `arm "unsteered"` (or
   `unsteered:meta_exp<E>` for the process that ran experiment E). Text rewrites: `layer null`, `where ""`.
-  Nulls are found by name: `randto<k>` (size-matched random) and `shufto<k>` (shuffled curves).
+  Nulls are found by name: `randto<k>` (random, sized to moveto's step), `shufto<k>` (shuffled curves, moveto form),
+  `randrep<k>` (random, sized to replace's step) and `shufrep<k>` (replace by a shuffled curve's centroid).
 - Optional `damage.jsonl` (see `DAMAGE_SPEC.md`).
 
 ## Checked against Alan's numbers

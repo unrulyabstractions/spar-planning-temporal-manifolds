@@ -49,7 +49,8 @@ SPLIT_COLS = {
                                                                            "high-return prompts"),
 }
 G2_ARMS = ("unsteered", "text", "replace")      # the generation check's arms that gate G2, each on its own
-NULL_FAMILIES = {"random (size-matched)": r"randto\d+", "shuffled curve": r"shufto\d+"}
+NULL_FAMILIES = {"random (size-matched)": r"randto\d+", "shuffled curve": r"shufto\d+",          # sized to moveto
+                 "random (replace-sized)": r"randrep\d+", "shuffled curve (replace form)": r"shufrep\d+"}  # replace's
 DEFAULT_ARMS = ("replace", "moveto")
 DEFAULT_COMPARATORS = ("none", "own", "text", "lineto_m", "fitline", "lineto", "sub1", "sub4")
 
