@@ -142,11 +142,13 @@ def test_gates_from_rows_and_meta(tmp_path):
     donor = -y0                                     # mirror donors read the other way
     patch = donor.copy()
     patch[:4] = y0[:4]                              # 4 of 80 prompts don't follow the donor: 95%
-    meta = {"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": {
-                "unsteered": {"n": 60, "parsed": 60, "agree": 60}, "9a:text:+1.0": {"n": 60, "parsed": 60, "agree": 60},
-                "9a:replace:+1.0": {"n": 60, "parsed": 58, "agree": 56}}},
-            "exp9a": {"centroid_bank": "t0_s0", "n_centroid_prompts": 464,
-                      "centroid_prompts_left_out_same_text_as_an_item": ["x1", "x2"]}}
+    # the layout steer_horizon.py writes: the check inside the experiment's section
+    meta = {"exp9a": {"centroid_bank": "t0_s0", "n_centroid_prompts": 464,
+                      "centroid_prompts_left_out_same_text_as_an_item": ["x1", "x2"],
+                      "generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": {
+                          "unsteered": {"n": 60, "parsed": 60, "agree": 60},
+                          "9a:text:+1.0": {"n": 60, "parsed": 60, "agree": 60},
+                          "9a:replace:+1.0": {"n": 60, "parsed": 58, "agree": 56}}}}}
     _add(d, [{"exp": "0", "arm": "donor_prompt:mirror", "layer": None, "where": "", "x": 0.0, "y": list(map(float, donor))},
              {"exp": "3", "arm": "mirror", "layer": 13, "where": "all", "x": 1.0, "y": list(map(float, patch))}], meta)
     g = rc.gates(rc.Run(d, "9a", 20, subset="all"))
@@ -163,6 +165,9 @@ def test_gates_absent_without_the_files(tmp_path):
     d = make_run(tmp_path, n_pairs=10, arms={"replace": perfect})
     g = rc.gates(rc.Run(d, "9a", 20))
     assert set(g) == {"G1"}
+    md = rc.to_markdown(rc.score(rc.Run(d, "9a", 20), arms=("replace",), comparators=("none",), B=20))
+    for k in ("G2", "G3", "G4"):
+        assert f"| {k} | not found in the run's files | | MISSING |" in md
 
 
 def test_drop_pairs_and_shared_pairs(tmp_path):

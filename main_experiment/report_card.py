@@ -379,7 +379,8 @@ def gates(run: Run, g3_layer: int = 13) -> dict:
         gap = float(far0[up].mean() - far0[down].mean())
         g["G1"] = {"far_share_l_ge_0.1": float(far0[up].mean()), "far_share_l_le_-0.1": float(far0[down].mean()),
                    "n": [int(up.sum()), int(down.sum())], "gap": gap, "pass": gap >= 0.50}
-    check = run.meta.get("generation_check")
+    # steer_horizon.py writes the check in the experiment's section of the meta (meta["exp9a"]["generation_check"])
+    check = run.meta.get(f"exp{run.exp}", {}).get("generation_check") or run.meta.get("generation_check")
     if check:
         arms = check["arms"]
         tot = {k: sum(v[k] for v in arms.values()) for k in ("n", "parsed", "agree")}
@@ -444,6 +445,9 @@ def to_markdown(out: dict) -> str:
             x = g["G3"]
             L.append(f"| G3 donor patch (L{x['layer']}) | follows the donor on {100 * x['follows_donor']:.1f}% "
                      f"(n={x['n_valid']} prompts where donor and prompt read differently) | >= 80% | {ok(x['pass'])} |")
+        for k in ("G1", "G2", "G3", "G4"):
+            if k not in g:          # say so: a gate the files do not allow must not look like one that passed
+                L.append(f"| {k} | not found in the run's files | | MISSING |")
         if "G4" in g:
             x = g["G4"]
             L.append(f"| G4 fitting data | {x['n_centroid_prompts']} centroid prompts from `{x['centroid_bank']}`; "
