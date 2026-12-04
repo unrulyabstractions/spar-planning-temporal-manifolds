@@ -425,7 +425,7 @@ def test_prediction_interval_p_sits_beside_rank_p():
     import nulls
 
     def arm(name, family, meaning, kind="push", k=None):
-        return {"arm": name, "family": family, "kind": kind, "k": k, "meaning": meaning, "delta_log10_H": meaning}
+        return {"arm": name, "family": family, "kind": kind, "k": k, "x": 1.0, "meaning": meaning, "delta_log10_H": meaning}
     draws = [-1.96, -0.18, -2.75]
     res = {a["arm"]: a for a in [arm("caa", "method", 2.73), arm("patch:dpc4", "patch", 2.73, "patch", 4),
                                  *(arm(f"{fam}[{i}]", fam, m) for fam in ("covariance", "isotropic", "real_diff",
@@ -530,6 +530,43 @@ def test_gencheck_results_rank_against_nulls_of_the_same_span(tmp_path):
     assert got["comparisons"]["caa"]["covariance"]["meaning"]["K"] == 3        # its own span's nulls, not the horizon one
     horizon = got["comparisons"]["caa@horizon"]["covariance"]["meaning"]
     assert horizon["K"] == 1 and np.isnan(horizon["p_pi"])
+
+
+def test_gencheck_results_rank_at_the_arm_strength(tmp_path):
+    """PR 28 review: a push arm with an =x override (caa@horizon=1.6) was ranked against nulls run at the calibrated
+    strength, and a family run at two strengths was pooled. Now only the draws at the arm's x count."""
+    items = [{"uid": f"u{i}", "pair_id": i // 2, "near_first": bool(i % 2), "h_over_far_delay": 1.0 + i}
+             for i in range(4)]
+
+    def write(name, effect, family, x, span):
+        for sign, s in (("+", 1), ("-", -1)):
+            rows = [{"uid": f"u{i}", "y": s * (effect + 0.1 * i), "family": family, "kind": "push", "k": None,
+                     "span": span, "x": s * x} for i in range(4)]
+            re_.write_jsonl_atomic(tmp_path / "gencheck" / f"{name}{sign}.jsonl", rows)
+
+    (tmp_path / "gencheck").mkdir()
+    re_.write_jsonl_atomic(tmp_path / "gencheck" / "none.jsonl", [{"uid": f"u{i}", "y": 0.0} for i in range(4)])
+    write("caa@horizon", 2.0, "method", 1.6, "horizon")
+    for i, (m, x) in enumerate([(0.1, 0.4), (0.2, 0.4), (0.3, 0.4), (3.0, 1.6), (-0.4, 1.6)]):
+        write(f"covariance[{i}]@horizon", m, "covariance", x, "horizon")     # one family, run at two strengths
+    write("shuffled:caa[0]@horizon", 0.1, "shuffled:caa", 0.4, "horizon")   # at the calibrated strength only
+    got = analyze.gencheck_results(tmp_path, items)
+    cov = got["comparisons"]["caa@horizon"]["covariance"]["meaning"]
+    assert cov["K"] == 2 and cov["p"] == pytest.approx(2 / 3)           # the 3.0 draw at 1.6 beats it; 0.4 draws unseen
+    assert "shuffled:caa" not in got["comparisons"]["caa@horizon"]
+
+
+def test_check_gen_strengths_refuses_two_strengths_under_one_name(tmp_path):
+    arm = lambda name, x: (name, {"family": "method"}, "push", x, "horizon")
+    re_.check_gen_strengths([arm("caa@horizon+", 0.4), arm("caa@horizon-", -0.4)], tmp_path)
+    with pytest.raises(ValueError, match="at x = 0.4 and at x = 1.6"):     # caa@horizon and caa@horizon=1.6
+        re_.check_gen_strengths([arm("caa@horizon+", 0.4), arm("caa@horizon+", 1.6)], tmp_path)
+    re_.write_jsonl_atomic(tmp_path / "caa@horizon+.jsonl", [{"uid": "u0", "x": 0.4}])
+    re_.check_gen_strengths([arm("caa@horizon+", 0.4)], tmp_path)          # a resume at the same strength
+    with pytest.raises(ValueError, match="generated at x = 0.4, not 1.6"):  # a rerun at a new one
+        re_.check_gen_strengths([arm("caa@horizon+", 1.6)], tmp_path)
+    re_.write_jsonl_atomic(tmp_path / "none.jsonl", [{"uid": "u0"}])        # older rows without x: not checked
+    re_.check_gen_strengths([arm("none", 0.0)], tmp_path)
 
 
 def test_gencheck_results_natural_only_drops_items_forced_in_either_sign_or_the_noop(tmp_path):
