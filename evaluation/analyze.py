@@ -43,6 +43,11 @@ RANKED = ("method", "control", "comparison", "patch", "sf")
 SIGN_FREE = ("isotropic", "covariance", "real_diff", "in_span")
 
 
+def method_name(arm: str) -> str:
+    """A generation arm's name without its write span and strength: caa@horizon=1.6 -> caa."""
+    return arm.split("=")[0].split("@")[0]
+
+
 def read_jsonl(p):
     with open(p) as f:
         return [json.loads(l) for l in f if l.strip()]
@@ -224,7 +229,10 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
     """Each ranked arm (RANKED, not curve-snap@0) against every null family of its kind, per statistic; an N6 family
     only against the method whose damage it matches. A subspace patch only against the null bases of its own dimension
     (patch-null:k<k>), which no other arm is ranked against; the text and full patches have no null. Likewise a
-    source-free edit (sf:<mode>:dpc<k>) only against its own recipe's random bases (sf-null:<mode>:k<k>)."""
+    source-free edit (sf:<mode>:dpc<k>) only against its own recipe's random bases (sf-null:<mode>:k<k>).
+    Every family is ranked only on its draws at the arm's strength x (a generation arm can override it, caa@horizon=1.6,
+    and a family can be run at two strengths); with none there, no comparison. N6 is the exception: its draws are
+    matched on the method's damage, at a strength of their own."""
     fams = {}
     for r in res.values():
         if r["family"] not in REPORTED:
@@ -243,19 +251,22 @@ def compare_to_nulls(res: dict, stats=("meaning", "delta_log10_H")) -> dict:
                 if fam != f"patch-null:k{r.get('k')}":
                     continue
             elif fam.startswith("sf-null:"):
-                if fam != f"sf-null:{name.split('@')[0].split(':')[1]}:k{r.get('k')}":
+                if fam != f"sf-null:{method_name(name).split(':')[1]}:k{r.get('k')}":
                     continue                       # same mode and dimension: sf:shift:dpc4 vs sf-null:shift:k4
-                rows = [q for q in rows if q["x"] == r["x"]]   # and rungs: sf:...@horizon=2 vs nulls run at =2 only
             elif fam.startswith("n6:"):
                 if fam != f"n6:{name}":
                     continue                       # N6 is matched to one method's damage: only that method
             else:
                 # a generation arm's name carries its span ("curve-displace@from_horizon_on"); its shuffled refits'
                 # family does not, and compare_to_nulls is called on one span's arms at a time
-                if fam.startswith("shuffled:") and fam != f"shuffled:{name.split('@')[0]}":
+                if fam.startswith("shuffled:") and fam != f"shuffled:{method_name(name)}":
                     continue
                 if (r["kind"] == "target") != (rows[0]["kind"] == "target"):
                     continue                       # push methods vs push nulls; curves vs shuffled curves
+            if not fam.startswith("n6:"):
+                rows = [q for q in rows if q["x"] == r["x"]]   # same strength: sf at 2 rungs vs nulls at 2 only
+                if not rows:
+                    continue
             for stat in stats:
                 null = np.array([q.get(stat, np.nan) for q in rows], float)
                 null = null[np.isfinite(null)]
