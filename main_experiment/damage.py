@@ -97,6 +97,10 @@ def summary(run_dir, exp: str, layer: int | None = None, keep=None) -> dict:
     for arm, d in by_arm.items():
         kt, ref, h = (np.concatenate(d[k]) for k in ("kl_text", "kl_text_ref", "health"))
         unit = float(np.nanmedian(ref)) or float("nan")
+        # over the measured entries only: (nan < HEALTH_MIN) is False, so nanmean would count an unmeasured prompt
+        # (null in damage.jsonl, e.g. one outside --damage N) as healthy
+        h = h[np.isfinite(h)]
         out[arm] = {"kl_text_median": float(np.nanmedian(kt)) / unit, "kl_text_p90": float(np.nanquantile(kt, 0.9)) / unit,
-                    "unhealthy_share": float(np.nanmean(h < HEALTH_MIN)), "n": int(np.isfinite(kt).sum())}
+                    "unhealthy_share": float((h < HEALTH_MIN).mean()) if len(h) else float("nan"),
+                    "n": int(np.isfinite(kt).sum())}
     return out

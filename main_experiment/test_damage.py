@@ -63,3 +63,15 @@ def test_summary(tmp_path):
     (tmp_path / "damage.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     s = dm.summary(tmp_path, "9a", 20)["replace"]
     assert s["kl_text_median"] == pytest.approx(0.1) and s["unhealthy_share"] == pytest.approx(0.25) and s["n"] == 3
+
+
+def test_summary_unhealthy_share_ignores_unmeasured_prompts(tmp_path):
+    """steer_horizon.py writes null for every measure of a prompt outside --damage N: 2 of 5 prompts measured, both
+    unhealthy, is an unhealthy share of 1.0, not 2/5."""
+    row = {"exp": "9a", "arm": "replace", "layer": 20, "where": "last", "x": 0.5,
+           "kl_text": [0.3, 0.4, None, None, None], "kl_text_ref": [1.0, 1.0, None, None, None],
+           "health": [0.5, 0.6, None, None, None]}
+    (tmp_path / "damage.jsonl").write_text(json.dumps(row) + "\n")
+    s = dm.summary(tmp_path, "9a", 20)["replace"]
+    print(f"unhealthy share {s['unhealthy_share']} over n={s['n']}")
+    assert s["unhealthy_share"] == pytest.approx(1.0) and s["n"] == 2
