@@ -142,15 +142,19 @@ def test_gates_from_rows_and_meta(tmp_path):
     donor = -y0                                     # mirror donors read the other way
     patch = donor.copy()
     patch[:4] = y0[:4]                              # 4 of 80 prompts don't follow the donor: 95%
-    meta = {"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": {
-                "unsteered": {"n": 60, "parsed": 60, "agree": 60}, "9a:replace:+1.0": {"n": 60, "parsed": 58, "agree": 56}}},
-            "exp9a": {"centroid_bank": "t0_s0", "n_centroid_prompts": 464,
-                      "centroid_prompts_left_out_same_text_as_an_item": ["x1", "x2"]}}
+    # the layout steer_horizon.py writes: the check inside the experiment's section
+    meta = {"exp9a": {"centroid_bank": "t0_s0", "n_centroid_prompts": 464,
+                      "centroid_prompts_left_out_same_text_as_an_item": ["x1", "x2"],
+                      "generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": {
+                          "unsteered": {"n": 60, "parsed": 60, "agree": 60},
+                          "9a:text:+1.0": {"n": 60, "parsed": 60, "agree": 60},
+                          "9a:replace:+1.0": {"n": 60, "parsed": 58, "agree": 56}}}}}
     _add(d, [{"exp": "0", "arm": "donor_prompt:mirror", "layer": None, "where": "", "x": 0.0, "y": list(map(float, donor))},
              {"exp": "3", "arm": "mirror", "layer": 13, "where": "all", "x": 1.0, "y": list(map(float, patch))}], meta)
     g = rc.gates(rc.Run(d, "9a", 20, subset="all"))
     assert g["G1"]["gap"] == pytest.approx(1.0) and g["G1"]["pass"]
-    assert g["G2"]["parsed"] == 118 and g["G2"]["agree"] == 116 and g["G2"]["n_prompts"] == 60 and g["G2"]["pass"]
+    assert g["G2"]["parsed"] == 178 and g["G2"]["agree"] == 176 and g["G2"]["n_prompts"] == 60 and g["G2"]["pass"]
+    assert g["G2"]["by_arm"]["replace"]["agree"] == 56 and not g["G2"]["missing_arms"]
     assert g["G3"]["n_valid"] == 80 and g["G3"]["follows_donor"] == pytest.approx(0.95) and g["G3"]["pass"]
     assert g["G4"]["left_out_same_text"] == 2
     md = rc.to_markdown(rc.score(rc.Run(d, "9a", 20, subset="all"), arms=("replace",), comparators=("none",), B=20))
@@ -161,6 +165,9 @@ def test_gates_absent_without_the_files(tmp_path):
     d = make_run(tmp_path, n_pairs=10, arms={"replace": perfect})
     g = rc.gates(rc.Run(d, "9a", 20))
     assert set(g) == {"G1"}
+    md = rc.to_markdown(rc.score(rc.Run(d, "9a", 20), arms=("replace",), comparators=("none",), B=20))
+    for k in ("G2", "G3", "G4"):
+        assert f"| {k} | not found in the run's files | | MISSING |" in md
 
 
 def test_drop_pairs_and_shared_pairs(tmp_path):
@@ -180,3 +187,52 @@ def test_drop_pairs_and_shared_pairs(tmp_path):
     test = bank("test", [rec("v001", 10.71, 30.0), rec("v002", 5.0, 30.0), rec("v003", 2.0, 10.0)])
     other = bank("other", [rec("v009", 10.71, 30.0), rec("v010", 2.0, 20.0), rec("x1", 5.0, 30.0, "extraction")])
     assert rc.shared_pairs(test, other) == ["v001"]
+
+
+def test_g2_is_per_arm_not_pooled(tmp_path):
+    """Pooled over the 11 checked arms the agreement passes 95%, but replace alone is at 91.7%: G2 fails."""
+    d = make_run(tmp_path, n_pairs=40, arms={"replace": perfect})
+    arms = {"unsteered": {"n": 60, "parsed": 60, "agree": 60}}
+    for t in ("+0.4", "+0.8", "+1.2", "+1.6", "+2.0"):
+        arms[f"9a:text:{t}"] = {"n": 60, "parsed": 60, "agree": 60}
+        arms[f"9a:replace:{t}"] = {"n": 60, "parsed": 60, "agree": 55}
+    _add(d, meta={"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": arms}})
+    g = rc.gates(rc.Run(d, "9a", 20, subset="all"))["G2"]
+    print(f"pooled {g['agree']}/{g['parsed']} = {g['agree_share']:.3f}; replace {g['by_arm']['replace']['agree_share']:.3f}")
+    assert g["agree_share"] >= 0.95 and g["by_arm"]["replace"]["agree_share"] == pytest.approx(55 / 60)
+    assert g["by_arm"]["text"]["pass"] and g["by_arm"]["unsteered"]["pass"] and not g["by_arm"]["replace"]["pass"]
+    assert not g["pass"]
+    # an arm the rule needs but the check did not run fails the gate too
+    del arms["unsteered"]
+    _add(d, meta={"generation_check": {"prompts": [f"u{k}" for k in range(60)], "arms": arms}})
+    g = rc.gates(rc.Run(d, "9a", 20, subset="all"))["G2"]
+    assert g["missing_arms"] == ["unsteered"] and not g["pass"]
+
+
+def test_replace_sized_null_families_are_ranked(tmp_path):
+    coin = lambda eff, rng: rng.standard_normal(eff.shape)
+    d = make_run(tmp_path, n_pairs=40, arms={"replace": perfect, **{f"randrep{j}": coin for j in range(19)},
+                                             **{f"shufrep{j}": coin for j in range(19)}})
+    out = rc.score(rc.Run(d, "9a", 20, subset="all"), arms=("replace",), comparators=("none",), B=20)
+    print(sorted(out["nulls"]))
+    for fam in ("random (replace-sized)", "shuffled curve (replace form)"):
+        r = out["nulls"][f"replace vs {fam}"]
+        assert r["K"] == 19 and r["p"] == pytest.approx(0.05)
+    assert not any("size-matched" in k for k in out["nulls"])        # no randtoJ arms in this run
+
+
+def test_near_ties_count_as_misses_on_the_same_pairs(tmp_path):
+    """An arm that always has the right sign but only by 0.5 logit follows on 100% of pairs, and on 0% once a
+    near-tie counts as a miss; the difference and the null rank carry both."""
+    weak = lambda eff, rng: 0.5 * np.sign(eff)
+    coin = lambda eff, rng: 3.0 * rng.choice([-1.0, 1.0], size=eff.shape)
+    d = make_run(tmp_path, n_pairs=30, arms={"replace": perfect, "weak": weak, **{f"randto{j}": coin for j in range(19)}})
+    out = rc.score(rc.Run(d, "9a", 20, subset="all"), arms=("replace", "weak"), comparators=("none",), B=50)
+    w = out["diffs"]["weak - none"]
+    print(f"weak - none: {w['follows'].pts()} | ties as misses {w['ties_as_misses'].pts()}")
+    assert out["arms"]["weak"]["follows"].est == 1.0
+    assert w["ties_as_misses"].est == pytest.approx(w["follows"].est - 1.0, abs=1e-9)   # weak 100% -> 0%; none's |y| > 1
+    r = out["nulls"]["weak vs random (size-matched)"]
+    assert r["p"] == pytest.approx(0.05) and r["arm_ties_as_misses"] == 0.0 and r["p_ties_as_misses"] == 1.0
+    assert out["nulls"]["replace vs random (size-matched)"]["p_ties_as_misses"] == pytest.approx(0.05)
+    assert "as misses" in rc.to_markdown(out)

@@ -8,6 +8,8 @@
 |---|---|---|---|
 | G1 behaviour | far share 75.0% (l >= 0.1, n=20) vs 17.9% (l <= -0.1, n=28): gap 57.1 points | >= 50 points | pass |
 | G3 donor patch (L13) | follows the donor on 100.0% (n=42 prompts where donor and prompt read differently) | >= 80% | pass |
+| G2 | not found in the run's files | | MISSING |
+| G4 | not found in the run's files | | MISSING |
 
 ## Arms
 
@@ -26,39 +28,39 @@
 
 ## Paired differences (points of follows, same targets)
 
-| comparison | targets | difference |
-|---|---|---|
-| replace - none | 25 | +33.6 [+24.4, +42.7] |
-| replace - own | 25 |  +0.8 [ -0.1,  +1.8] |
-| replace - text | 25 |  -3.3 [ -5.7,  -1.1] |
-| replace - lineto_m | 25 |  +5.4 [ +3.1,  +8.0] |
-| replace - fitline | 25 |  +7.2 [ +4.1, +10.6] |
-| replace - lineto | 25 | +21.4 [+16.4, +26.2] |
-| replace - sub1 | 25 | +18.4 [+14.3, +22.5] |
-| replace - sub4 | 25 |  +8.2 [ +5.5, +10.9] |
-| replace: recovered share of the per-prompt patch | 25 | +1.03 [+1.00, +1.06] |
-| moveto - none | 25 | +33.7 [+24.8, +42.6] |
-| moveto - own | 25 |  +0.9 [ +0.2,  +1.8] |
-| moveto - text | 25 |  -3.2 [ -5.4,  -1.2] |
-| moveto - lineto_m | 25 |  +5.5 [ +3.0,  +8.2] |
-| moveto - fitline | 25 |  +7.3 [ +3.8, +11.2] |
-| moveto - lineto | 25 | +21.5 [+16.4, +26.6] |
-| moveto - sub1 | 25 | +18.4 [+14.1, +23.0] |
-| moveto - sub4 | 25 |  +8.2 [ +5.4, +11.1] |
-| moveto: recovered share of the per-prompt patch | 25 | +1.03 [+1.00, +1.06] |
-| replace - text: (a) low-return far share | 25 |  +3.3 [ +0.0,  +8.3] |
-| replace - text: (b) same-side pairs keeping their side | 25 |  -1.5 [ -4.5,  +0.7] |
-| moveto - text: (a) low-return far share | 25 |  +3.3 [ +0.0, +10.5] |
-| moveto - text: (b) same-side pairs keeping their side | 25 |  -1.0 [ -3.3,  +1.0] |
+| comparison | targets | difference | near-ties (\|y\| < 1) as misses |
+|---|---|---|---|
+| replace - none | 25 | +33.6 [+24.4, +42.7] | +33.6 [+24.4, +42.6] |
+| replace - own | 25 |  +0.8 [ -0.1,  +1.8] |  +0.5 [ -0.3,  +1.2] |
+| replace - text | 25 |  -3.3 [ -5.7,  -1.1] |  -3.7 [ -6.1,  -1.7] |
+| replace - lineto_m | 25 |  +5.4 [ +3.1,  +8.0] |  +5.7 [ +2.7,  +9.0] |
+| replace - fitline | 25 |  +7.2 [ +4.1, +10.6] |  +6.9 [ +3.8, +10.4] |
+| replace - lineto | 25 | +21.4 [+16.4, +26.2] | +21.0 [+16.2, +25.8] |
+| replace - sub1 | 25 | +18.4 [+14.3, +22.5] | +17.8 [+13.9, +22.0] |
+| replace - sub4 | 25 |  +8.2 [ +5.5, +10.9] |  +7.9 [ +5.4, +10.4] |
+| replace: recovered share of the per-prompt patch | 25 | +1.03 [+1.00, +1.06] | - |
+| moveto - none | 25 | +33.7 [+24.8, +42.6] | +33.9 [+24.7, +42.9] |
+| moveto - own | 25 |  +0.9 [ +0.2,  +1.8] |  +0.8 [ +0.1,  +1.5] |
+| moveto - text | 25 |  -3.2 [ -5.4,  -1.2] |  -3.4 [ -5.6,  -1.4] |
+| moveto - lineto_m | 25 |  +5.5 [ +3.0,  +8.2] |  +6.0 [ +3.0,  +9.3] |
+| moveto - fitline | 25 |  +7.3 [ +3.8, +11.2] |  +7.2 [ +4.0, +10.8] |
+| moveto - lineto | 25 | +21.5 [+16.4, +26.6] | +21.3 [+16.5, +26.2] |
+| moveto - sub1 | 25 | +18.4 [+14.1, +23.0] | +18.1 [+14.0, +22.4] |
+| moveto - sub4 | 25 |  +8.2 [ +5.4, +11.1] |  +8.2 [ +5.5, +10.9] |
+| moveto: recovered share of the per-prompt patch | 25 | +1.03 [+1.00, +1.06] | - |
+| replace - text: (a) low-return far share | 25 |  +3.3 [ +0.0,  +8.3] |  +3.3 [ +0.0,  +8.3] |
+| replace - text: (b) same-side pairs keeping their side | 25 |  -1.5 [ -4.5,  +0.7] |  -1.5 [ -4.1,  +0.4] |
+| moveto - text: (a) low-return far share | 25 |  +3.3 [ +0.0, +10.5] |  +2.5 [ +0.0,  +6.4] |
+| moveto - text: (b) same-side pairs keeping their side | 25 |  -1.0 [ -3.3,  +1.0] |  -1.4 [ -3.8,  +0.6] |
 
 ## Null ranks (follows)
 
-| arm vs null family | K | arm | null max | null median | p (floor) |
-|---|---|---|---|---|---|
-| replace vs random (size-matched) | 9 | 87.1% | 57.1% | 53.7% | 0.10 (0.10) |
-| moveto vs random (size-matched) | 9 | 87.2% | 57.1% | 53.7% | 0.10 (0.10) |
-| replace vs shuffled curve | 9 | 87.1% | 66.5% | 55.1% | 0.10 (0.10) |
-| moveto vs shuffled curve | 9 | 87.2% | 66.5% | 55.1% | 0.10 (0.10) |
+| arm vs null family | K | arm | null max | null median | p (floor) | near-ties as misses: arm, null max, p |
+|---|---|---|---|---|---|---|
+| replace vs random (size-matched) | 9 | 87.1% | 57.1% | 53.7% | 0.10 (0.10) | 86.1%, 55.0%, 0.10 |
+| moveto vs random (size-matched) | 9 | 87.2% | 57.1% | 53.7% | 0.10 (0.10) | 86.4%, 55.0%, 0.10 |
+| replace vs shuffled curve | 9 | 87.1% | 66.5% | 55.1% | 0.10 (0.10) | 86.1%, 65.6%, 0.10 |
+| moveto vs shuffled curve | 9 | 87.2% | 66.5% | 55.1% | 0.10 (0.10) | 86.4%, 65.6%, 0.10 |
 
 ## Confound splits
 
@@ -134,14 +136,14 @@
 
 ### near-ties (|y| < 1 logit)
 
-| arm | share of pairs | follows without them |
+| arm | share of pairs | follows, near-ties counted as misses |
 |---|---|---|
-| replace | 1.8% |  87.7% [ 82.3,  92.6] |
-| moveto | 1.8% |  87.9% [ 82.3,  92.9] |
-| own | 2.1% |  87.5% [ 82.0,  92.5] |
-| text | 1.2% |  90.9% [ 85.9,  95.3] |
-| lineto_m | 2.4% |  82.3% [ 76.6,  87.7] |
-| fitline | 1.4% |  80.2% [ 74.5,  85.6] |
-| none | 3.2% |  54.2% [ 47.5,  61.4] |
-| randto0 | 3.0% |  56.8% [ 49.2,  64.7] |
-| shufto0 | 2.0% |  67.0% [ 60.9,  72.5] |
+| replace | 1.8% |  86.1% [ 80.3,  91.3] |
+| moveto | 1.8% |  86.4% [ 80.8,  91.4] |
+| own | 2.1% |  85.6% [ 79.8,  90.9] |
+| text | 1.2% |  89.8% [ 84.7,  94.4] |
+| lineto_m | 2.4% |  80.3% [ 73.8,  86.4] |
+| fitline | 1.4% |  79.1% [ 73.3,  84.5] |
+| none | 3.2% |  52.4% [ 46.0,  59.6] |
+| randto0 | 3.0% |  55.0% [ 47.8,  62.6] |
+| shufto0 | 2.0% |  65.6% [ 59.5,  71.3] |
