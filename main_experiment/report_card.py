@@ -26,6 +26,8 @@ Definitions, per (prompt i, target t) with effective l = t - log10(d_far_i) (> 0
   agree     sign(y) agrees with the text rewrite's sign at the same (i, t)
   toward    (y - y_unedited) * sign(effective l), in logits (saturates near +-20; read it as secondary)
 Shares are pooled over counted (i, t) pairs, as in analyze2.py.
+  near-tie  |y| < 1 logit (--tie). The "near-ties as misses" columns count a near-tie as not following (and, for the
+            low-return far share, as not far), so every arm and null is scored on the same counted pairs.
 """
 
 from __future__ import annotations
@@ -203,12 +205,14 @@ class Scorer:
         with np.errstate(invalid="ignore", divide="ignore"):
             return (self.W @ num) / (self.W @ den)
 
-    def follows(self, arm, ts, keep=None, extra=None) -> np.ndarray:
+    def follows(self, arm, ts, keep=None, extra=None, tie: float = 0.0) -> np.ndarray:
+        """tie > 0: a near-tie (|y| < tie) counts as not following. The counted pairs stay the same, so arms and
+        nulls are compared on the same pairs (RULES_DRAFT.md section 3, near-ties)."""
         y = self.run.Y(arm, ts)
         ok = self.counted(ts, keep, y)
         if extra is not None:
             ok &= extra
-        return self.share((y > 0) == (self.eff(ts) > 0), ok)
+        return self.share(((y > 0) == (self.eff(ts) > 0)) & (np.abs(y) >= tie), ok)
 
     def agree_text(self, arm, ts) -> np.ndarray:
         y, yt = self.run.Y(arm, ts), self.run.Y("text", ts)
@@ -238,7 +242,7 @@ def score(run: Run, arms=DEFAULT_ARMS, comparators=DEFAULT_COMPARATORS, B: int =
     present = [a for a in (*arms, *comparators) if a == "none" or run.targets(a)]
     out: dict = {"run": run.dir.name, "exp": run.exp, "layer": run.layer, "y0_arm": run.y0_arm, "margin": margin,
                  "n_prompts": int(run.keep.sum()), "n_pairs": len({run.pair[i] for i in np.flatnonzero(run.keep)}),
-                 "B": B, "dropped_pairs": run.dropped, "gates": gates(run, g3_layer), "arms": {}, "diffs": {},
+                 "B": B, "tie": tie, "dropped_pairs": run.dropped, "gates": gates(run, g3_layer), "arms": {}, "diffs": {},
                  "nulls": {}, "splits": {}}
     full = common(run, *[a for a in arms if a in present])
     for a in present:
@@ -259,7 +263,8 @@ def score(run: Run, arms=DEFAULT_ARMS, comparators=DEFAULT_COMPARATORS, B: int =
             if b not in present:
                 continue
             ts = common(run, a) if b == "none" else common(run, a, b)
-            out["diffs"][f"{a} - {b}"] = {"targets": len(ts), "follows": Stat.of(S.follows(a, ts) - S.follows(b, ts))}
+            out["diffs"][f"{a} - {b}"] = {"targets": len(ts), "follows": Stat.of(S.follows(a, ts) - S.follows(b, ts)),
+                                          "ties_as_misses": Stat.of(S.follows(a, ts, tie=tie) - S.follows(b, ts, tie=tie))}
         if "own" in present:
             ts = common(run, a, "own")
             fa, fo, fn = S.follows(a, ts), S.follows("own", ts), S.follows("none", ts)
@@ -273,21 +278,23 @@ def score(run: Run, arms=DEFAULT_ARMS, comparators=DEFAULT_COMPARATORS, B: int =
         low = run.half & (run.rstar < LOW_RETURN)
         own_l = run.keep & (np.abs(run.l) >= 0.05)
 
-        def far_low(a, ts):
+        def far_low(a, ts, tie=0.0):        # tie > 0: a near-tie does not count as far
             y = run.Y(a, ts)
-            return S.share(y > 0, S.counted(ts, low, y) & (S.eff(ts) > 0))
+            return S.share((y > 0) & (np.abs(y) >= tie), S.counted(ts, low, y) & (S.eff(ts) > 0))
 
-        def keep_side(a, ts):
+        def keep_side(a, ts, tie=0.0):
             cross = (S.eff(ts) > 0) != (run.l[None, :] > 0)
-            return S.follows(a, ts, own_l, ~cross)
+            return S.follows(a, ts, own_l, ~cross, tie=tie)
 
         for a in arms:
             if a in present:
                 ts = common(run, a, "text")
                 out["diffs"][f"{a} - text: (a) low-return far share"] = {
-                    "targets": len(ts), "follows": Stat.of(far_low(a, ts) - far_low("text", ts))}
+                    "targets": len(ts), "follows": Stat.of(far_low(a, ts) - far_low("text", ts)),
+                    "ties_as_misses": Stat.of(far_low(a, ts, tie) - far_low("text", ts, tie))}
                 out["diffs"][f"{a} - text: (b) same-side pairs keeping their side"] = {
-                    "targets": len(ts), "follows": Stat.of(keep_side(a, ts) - keep_side("text", ts))}
+                    "targets": len(ts), "follows": Stat.of(keep_side(a, ts) - keep_side("text", ts)),
+                    "ties_as_misses": Stat.of(keep_side(a, ts, tie) - keep_side("text", ts, tie))}
 
     # null ranks
     for fam, pat in NULL_FAMILIES.items():
@@ -300,10 +307,14 @@ def score(run: Run, arms=DEFAULT_ARMS, comparators=DEFAULT_COMPARATORS, B: int =
             ts = common(run, a, *names)
             fa = S.follows(a, ts)[0]
             fn = np.array([S.follows(n, ts)[0] for n in names])
+            fat = S.follows(a, ts, tie=tie)[0]
+            fnt = np.array([S.follows(n, ts, tie=tie)[0] for n in names])
             out["nulls"][f"{a} vs {fam}"] = {"K": len(names), "arm": float(fa), "null_max": float(fn.max()),
                                              "null_median": float(np.median(fn)),
                                              "p": float((1 + (fn >= fa).sum()) / (len(names) + 1)),
-                                             "p_floor": 1 / (len(names) + 1)}
+                                             "p_floor": 1 / (len(names) + 1),
+                                             "arm_ties_as_misses": float(fat), "null_max_ties_as_misses": float(fnt.max()),
+                                             "p_ties_as_misses": float((1 + (fnt >= fat).sum()) / (len(names) + 1))}
 
     # confound splits, for the headline arms and the main comparators
     show = [a for a in (*arms, "own", "text", "lineto_m", "fitline", "none") if a in present]
@@ -358,14 +369,15 @@ def score(run: Run, arms=DEFAULT_ARMS, comparators=DEFAULT_COMPARATORS, B: int =
         sp.setdefault("far share when the target says far fits (low-return / high-return)", {})[a] = (
             Stat.of(S.share(y > 0, ok), int(ok.sum())), Stat.of(S.share(y > 0, okh), int(okh.sum())))
 
-    # (5) near-ties: share of counted pairs with |y| < tie logits, and follows without them
+    # (5) near-ties: share of counted pairs with |y| < tie logits, and follows with a near-tie counted as not
+    #     following (the same pairs for every arm; the paired differences and null ranks carry the same column)
     for a in show:
         ts = run.targets(a) if a != "none" else full
         y = run.Y(a, ts)
         ok = S.counted(ts, None, y)
         near = np.abs(y) < tie
         sp.setdefault(f"near-ties (|y| < {tie:g} logit)", {})[a] = (
-            float((near & ok).sum() / ok.sum()), Stat.of(S.follows(a, ts, None, ~near)))
+            float((near & ok).sum() / ok.sum()), Stat.of(S.follows(a, ts, tie=tie)))
     return out
 
 
@@ -463,15 +475,19 @@ def to_markdown(out: dict) -> str:
         L.append(f"| {a} | {r['targets']} | {r['follows'].pct()} (n={r['follows'].n}) | "
                  f"{r['agree_text'].pct() if 'agree_text' in r else '-'} | "
                  f"{r['toward_logit'].num() if 'toward_logit' in r else '-'} |")
-    L += ["", "## Paired differences (points of follows, same targets)", "", "| comparison | targets | difference |", "|---|---|---|"]
+    L += ["", "## Paired differences (points of follows, same targets)", "",
+          f"| comparison | targets | difference | near-ties (\\|y\\| < {out['tie']:g}) as misses |", "|---|---|---|---|"]
     for k, r in out["diffs"].items():
-        L.append(f"| {k} | {r['targets']} | {r['ratio'].num() if 'ratio' in r else r['follows'].pts()} |")
+        L.append(f"| {k} | {r['targets']} | {r['ratio'].num() if 'ratio' in r else r['follows'].pts()} | "
+                 f"{r['ties_as_misses'].pts() if 'ties_as_misses' in r else '-'} |")
     if out["nulls"]:
         L += ["", "## Null ranks (follows)", "",
-              "| arm vs null family | K | arm | null max | null median | p (floor) |", "|---|---|---|---|---|---|"]
+              "| arm vs null family | K | arm | null max | null median | p (floor) | near-ties as misses: arm, null max, p |",
+              "|---|---|---|---|---|---|---|"]
         for k, r in out["nulls"].items():
             L.append(f"| {k} | {r['K']} | {100 * r['arm']:.1f}% | {100 * r['null_max']:.1f}% | {100 * r['null_median']:.1f}% | "
-                     f"{r['p']:.2f} ({r['p_floor']:.2f}) |")
+                     f"{r['p']:.2f} ({r['p_floor']:.2f}) | {100 * r['arm_ties_as_misses']:.1f}%, "
+                     f"{100 * r['null_max_ties_as_misses']:.1f}%, {r['p_ties_as_misses']:.2f} |")
     L += ["", "## Confound splits"]
     for name, d in out["splits"].items():
         L += ["", f"### {name}", ""]
@@ -481,7 +497,7 @@ def to_markdown(out: dict) -> str:
             for a, v in d.items():
                 L.append(f"| {a} | " + " | ".join(f"{v[g].pct()} (n={v[g].n})" for g in groups) + " |")
             continue
-        c1, c2 = SPLIT_COLS.get(name, ("share of pairs", "follows without them"))
+        c1, c2 = SPLIT_COLS.get(name, ("share of pairs", "follows, near-ties counted as misses"))
         L += [f"| arm | {c1} | {c2} |", "|---|---|---|"]
         for a, (x, y) in d.items():
             first = f"{100 * x:.1f}%" if isinstance(x, float) else f"{x.pct()}" + (f" (n={x.n})" if x.n else "")

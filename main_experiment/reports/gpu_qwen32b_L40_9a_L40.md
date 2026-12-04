@@ -8,6 +8,8 @@
 |---|---|---|---|
 | G1 behaviour | far share 75.0% (l >= 0.1, n=20) vs 28.6% (l <= -0.1, n=28): gap 46.4 points | >= 50 points | FAIL |
 | G3 donor patch (L13) | follows the donor on 100.0% (n=25 prompts where donor and prompt read differently) | >= 80% | pass |
+| G2 | not found in the run's files | | MISSING |
+| G4 | not found in the run's files | | MISSING |
 
 ## Arms
 
@@ -22,22 +24,22 @@
 
 ## Paired differences (points of follows, same targets)
 
-| comparison | targets | difference |
-|---|---|---|
-| replace - none | 25 | +20.8 [+12.9, +28.5] |
-| replace - own | 25 |  +0.4 [ -0.5,  +1.4] |
-| replace - text | 25 |  -2.4 [ -6.6,  +2.1] |
-| replace - sub4 | 25 |  +3.1 [ +0.8,  +5.9] |
-| replace: recovered share of the per-prompt patch | 25 | +1.02 [+0.98, +1.07] |
-| moveto - none | 25 | +17.4 [+10.2, +24.1] |
-| moveto - own | 25 |  -3.0 [ -5.9,  -0.6] |
-| moveto - text | 25 |  -5.8 [ -9.9,  -2.0] |
-| moveto - sub4 | 25 |  -0.3 [ -1.6,  +1.0] |
-| moveto: recovered share of the per-prompt patch | 25 | +0.85 [+0.72, +0.97] |
-| replace - text: (a) low-return far share | 25 |  -5.8 [-12.5,  -0.8] |
-| replace - text: (b) same-side pairs keeping their side | 25 |  +2.7 [ -1.3,  +8.5] |
-| moveto - text: (a) low-return far share | 25 |  -5.8 [-12.5,  -0.8] |
-| moveto - text: (b) same-side pairs keeping their side | 25 |  +1.9 [ -2.4,  +7.5] |
+| comparison | targets | difference | near-ties (\|y\| < 1) as misses |
+|---|---|---|---|
+| replace - none | 25 | +20.8 [+12.9, +28.5] | +23.5 [+14.8, +33.0] |
+| replace - own | 25 |  +0.4 [ -0.5,  +1.4] |  +1.1 [ -1.0,  +3.7] |
+| replace - text | 25 |  -2.4 [ -6.6,  +2.1] |  -4.9 [ -9.6,  -0.4] |
+| replace - sub4 | 25 |  +3.1 [ +0.8,  +5.9] |  +3.5 [ +1.3,  +5.7] |
+| replace: recovered share of the per-prompt patch | 25 | +1.02 [+0.98, +1.07] | - |
+| moveto - none | 25 | +17.4 [+10.2, +24.1] | +20.0 [+12.5, +28.3] |
+| moveto - own | 25 |  -3.0 [ -5.9,  -0.6] |  -2.4 [ -5.2,  +0.4] |
+| moveto - text | 25 |  -5.8 [ -9.9,  -2.0] |  -8.4 [-13.2,  -3.8] |
+| moveto - sub4 | 25 |  -0.3 [ -1.6,  +1.0] |  +0.0 [ -1.0,  +1.0] |
+| moveto: recovered share of the per-prompt patch | 25 | +0.85 [+0.72, +0.97] | - |
+| replace - text: (a) low-return far share | 25 |  -5.8 [-12.5,  -0.8] |  -2.5 [ -6.8,  +0.0] |
+| replace - text: (b) same-side pairs keeping their side | 25 |  +2.7 [ -1.3,  +8.5] |  +3.2 [ -1.6,  +9.0] |
+| moveto - text: (a) low-return far share | 25 |  -5.8 [-12.5,  -0.8] |  -3.3 [ -9.5,  +0.0] |
+| moveto - text: (b) same-side pairs keeping their side | 25 |  +1.9 [ -2.4,  +7.5] |  -0.2 [ -5.2,  +5.5] |
 
 ## Confound splits
 
@@ -93,10 +95,10 @@
 
 ### near-ties (|y| < 1 logit)
 
-| arm | share of pairs | follows without them |
+| arm | share of pairs | follows, near-ties counted as misses |
 |---|---|---|
-| replace | 11.8% |  70.4% [ 63.7,  77.3] |
-| moveto | 12.8% |  67.2% [ 61.2,  73.5] |
-| own | 12.8% |  69.9% [ 63.1,  76.9] |
-| text | 8.8% |  73.5% [ 67.1,  79.4] |
-| none | 19.5% |  48.0% [ 41.9,  54.7] |
+| replace | 11.8% |  62.1% [ 56.2,  67.8] |
+| moveto | 12.8% |  58.6% [ 53.0,  63.9] |
+| own | 12.8% |  61.0% [ 54.7,  67.1] |
+| text | 8.8% |  67.0% [ 61.6,  72.0] |
+| none | 19.5% |  38.6% [ 31.4,  46.5] |

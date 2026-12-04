@@ -219,3 +219,20 @@ def test_replace_sized_null_families_are_ranked(tmp_path):
         r = out["nulls"][f"replace vs {fam}"]
         assert r["K"] == 19 and r["p"] == pytest.approx(0.05)
     assert not any("size-matched" in k for k in out["nulls"])        # no randtoJ arms in this run
+
+
+def test_near_ties_count_as_misses_on_the_same_pairs(tmp_path):
+    """An arm that always has the right sign but only by 0.5 logit follows on 100% of pairs, and on 0% once a
+    near-tie counts as a miss; the difference and the null rank carry both."""
+    weak = lambda eff, rng: 0.5 * np.sign(eff)
+    coin = lambda eff, rng: 3.0 * rng.choice([-1.0, 1.0], size=eff.shape)
+    d = make_run(tmp_path, n_pairs=30, arms={"replace": perfect, "weak": weak, **{f"randto{j}": coin for j in range(19)}})
+    out = rc.score(rc.Run(d, "9a", 20, subset="all"), arms=("replace", "weak"), comparators=("none",), B=50)
+    w = out["diffs"]["weak - none"]
+    print(f"weak - none: {w['follows'].pts()} | ties as misses {w['ties_as_misses'].pts()}")
+    assert out["arms"]["weak"]["follows"].est == 1.0
+    assert w["ties_as_misses"].est == pytest.approx(w["follows"].est - 1.0, abs=1e-9)   # weak 100% -> 0%; none's |y| > 1
+    r = out["nulls"]["weak vs random (size-matched)"]
+    assert r["p"] == pytest.approx(0.05) and r["arm_ties_as_misses"] == 0.0 and r["p_ties_as_misses"] == 1.0
+    assert out["nulls"]["replace vs random (size-matched)"]["p_ties_as_misses"] == pytest.approx(0.05)
+    assert "as misses" in rc.to_markdown(out)
