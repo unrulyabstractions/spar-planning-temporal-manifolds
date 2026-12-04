@@ -16,6 +16,7 @@ it, drop the folder or the branch `main-exp-analysis`; nothing else depends on i
 | `fetch_alan_data.sh` | Copies Alan's result files from his branch into `data/alan/` (git-ignored) |
 | `reports/` | Outputs on Alan's data: `gemma_9a_L20.md` (+ L26, prose, Qwen3-32B), `sample_size.md` |
 | `test_*.py` | 18 tests; one reproduces Alan's layer-20 numbers when `data/alan/` is present |
+| `explainer/` | Results page of the main run (open `explainer/index.html` in a browser): verdicts, where the horizon is held, curve vs line near the boundary, what the edited model says; `make_figs.py` redraws every figure |
 
 ```bash
 ./fetch_alan_data.sh
