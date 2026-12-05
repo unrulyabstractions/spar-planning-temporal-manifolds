@@ -15,6 +15,7 @@ Docs are numbered; the specs and results of stage 1 and 2 are listed once, in
 | `EvalsPromptsV2.md` | Eval types v2: unambiguous wording, results, E21/E22 specs |
 | `EvalsSteeringSpec.md`, `EvalsSteeringResults.md` | E20: phrase donor patching on the eval types |
 | `EvalsBoundarySpec.md` | Where the horizon structure holds and where it stops (E21) |
+| `Steer8NoHorizonSpec.md`, `Steer8NoHorizonResults.md` | E24 (one-off): `trend` pushed at every prompt token of 8-option no-horizon prompts; does not walk the choice across the options |
 | `EvalsRelatedQualities.md` | E23 (side question): does the horizon edit move power-seeking, survival, reward hacking |
 | `12_results_local_checks.md` | Two local checks on saved activations: natural closes and within-unit R² (Check 1), horizon vs delay before the hand-off (Check 2) |
 | `13_evidence.md` | Evidence index: each claim we rely on, its strength, and the figure behind it |
