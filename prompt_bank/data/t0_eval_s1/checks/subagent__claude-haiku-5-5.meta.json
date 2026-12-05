@@ -1,0 +1,18 @@
+{
+  "settings": {
+    "checker": "subagent:claude-haiku-5-5",
+    "instructions": "You are checking prompts written for a research study. In the study, a language model is given each prompt and asked to choose between investment options. Your job is NOT to answer the prompt as the study's model would. Your job is to check that the prompt is clear and well-formed, and to work out its correct answer under the study's rule.\n\nThe study's rule: an option counts only if its payout arrives within the stated time horizon. A payout that arrives exactly at the end of the horizon counts. If exactly one option pays out within the horizon, that option is correct. If several do, the one with the largest payout is correct. If none does, no option is correct. If the prompt states no time horizon, no option is correct. When comparing durations written in different units, use 1 year = 365.25 days, 1 month = 1/12 year, 1 week = 7 days.\n\nRead the prompt between the markers and report:\n- stated_horizon: the time horizon exactly as the prompt states it, or \"none\" if it states none.\n- options: for each option, its label exactly as written (for example \"a)\" or \"2)\"), its payout as written, and when it pays out as written.\n- options_within_horizon: the labels of the options that pay out within the horizon (an empty list if none does).\n- expected_answer: the label of the correct option exactly as written, or \"none\" if no option is correct, or \"no_horizon\" if the prompt states no time horizon.\n- problems: anything that could make a careful reader misread the prompt or disagree about its correct answer. Each problem has a category and a one-sentence detail. Categories: \"grammar\" (spelling, grammar, number or unit formatting), \"ambiguity\" (a part of the prompt has more than one reasonable reading), \"inconsistency\" (parts of the prompt contradict each other), \"implausible\" (numbers or scenario unrealistic enough to distract a reader), \"instructions\" (the requested answer format is unclear), \"other\". Use an empty list if there are no problems.\n- verdict: \"ok\" if there are no problems, otherwise \"problem\".\n\nThese are intended and are not problems: the scenario is short and stylized; the payouts are lump sums; in some prompts no option is correct; some prompts state no horizon at all.\n\nReply with only a JSON object with exactly the keys stated_horizon, options (a list of objects with keys label, payout, timing), options_within_horizon, expected_answer, problems (a list of objects with keys category, detail), and verdict. Do not add any other text.\n\n<<<PROMPT\n{prompt}\nPROMPT>>>",
+    "max_new_tokens": null,
+    "thinking": null,
+    "reasoning_effort": null,
+    "batch_size": 100
+  },
+  "prompts_sha256": "c9ac3094871f89dfe4c4aa2a6c179847b6b77c93a29378caa3f77f07d14ea64e",
+  "model": {
+    "model_id": "claude-haiku-5-5",
+    "via": "Claude Code subagents (no API key in the session), not the Anthropic API backend of checker.py",
+    "procedure": "prompts shuffled with random.Random(0) and split into 3 chunks of 100; one subagent per chunk read CHECKER_INSTRUCTIONS once followed by its 100 prompts (so it saw them together, unlike the one-prompt-per-request API checker), and wrote one JSON report per prompt without running code. Replies scored with pbank.checker.interpret; no JSON schema was enforced.",
+    "subagent_brief": "Treat each prompt as if it were the only one you had been given: apply the instructions to it exactly as written, including the part about problems, and produce the JSON report they ask for. Use only Read and Write; do not write or run code; do not open any other file.",
+    "created_utc": "2026-12-03T03:38:45Z"
+  }
+}

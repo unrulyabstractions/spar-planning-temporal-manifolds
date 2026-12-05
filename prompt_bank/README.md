@@ -147,6 +147,49 @@ These are implementation decisions, recorded so that they can be questioned:
 6. **Exact duplicate prompts are redrawn.** Independent draws repeat a prompt in about one seed in seven.
 7. **The verification grid is 100 items × 2 orders**, as in the budget estimate (`midterm_report/budget/`).
 
+### Held-out eval bank `t0_eval_s1` (300 prompts, seed 1)
+
+The fits and evaluations so far, including the Gemma 4 31B and Qwen3-32B runs, all use `t0_s0`, both
+splits. That makes `t0_s0`'s verification split part of model selection. `data/t0_eval_s1/` is a fresh set
+for evaluation, built so that it shares no prompt and no item with `t0_s0`:
+
+```
+.venv/bin/python generate.py --out data/t0_eval_s1 --seed 1 --n-with-horizon 100 --n-null 0 --scorable-only \
+    --exclude-bank data/t0_s0 --checker none
+```
+
+| part | prompts | how it differs from `t0_s0` |
+|---|---|---|
+| verification | 200: 100 items × 2 option orders | same construction at seed 1, so far delays and options are new |
+| extraction | 100: 58 `near_only`, 42 `both` | `--scorable-only`: no `none` prompts, using the 24 grid values from 10 days to 500 years (4 or 5 prompts each); no null controls |
+
+- **Item.** An item is the horizon's grid value plus both options (reward and delay), as defined by
+  `item_key` in `pbank/t0.py`. Option order, labels and CONSTRAINT phrasing are not part of the item. A
+  rewrite ("100 weeks") counts as the same item as its grid value ("23 months").
+- **Exclusion.** Extraction draws that repeat an item of `--exclude-bank` are redrawn. The build stops if
+  any prompt or item still overlaps. The manifest records the excluded bank's path and SHA-256.
+- **What is shared on purpose.** The 100 H/D target ratios are fixed by the verification construction, so
+  15 of the 100 verification items have the same horizon and far delay as a `t0_s0` item. Their near option,
+  rewards, phrasing or labels differ. Since the correct answer depends only on H versus the delays, these
+  items test the same boundary points with new prompts.
+- **Ties.** 5 extraction prompts have a horizon exactly equal to a delay (flagged `horizon_equals_a_delay`,
+  counted as paying off, as everywhere in this bank). Leave them out when an exact tie should not be scored.
+- **Checker.** `checks/subagent__claude-haiku-5-5.jsonl` is not the API checker. Haiku 5.5 ran as Claude Code
+  subagents, because the session had no API key. Each subagent read `CHECKER_INSTRUCTIONS` and then 100
+  prompts together, and wrote one JSON report per prompt without running code. `pbank.checker.interpret`
+  scored the reports. The `.meta.json` records the procedure.
+  - **Answers.** All 300 agree with the generator. The stated horizon, the option labels and the options
+    within the horizon also match on every prompt.
+  - **Problems.** It flagged none. `t0_s0`'s API Haiku check flagged 18% of verification prompts and
+    25–37% of scorable extraction prompts, mostly for template-wide reasons ("greatest benefit" could mean
+    discounted value; an oddly precise horizon). A reader that sees 100 prompts from one template seems to
+    stop flagging what they share, so these problem flags are not comparable with `t0_s0`'s.
+  - **For flags comparable with `t0_s0`.** Run `generate.py` again on the same `--out`, with the command
+    above and `--checker anthropic:claude-haiku-5-5`.
+
+`tests/test_t0.py::test_committed_bank_rebuilds_from_its_manifest` rebuilds both committed banks from their
+manifests. It fails if either bank or the overlap guarantee changes.
+
 ### How this bank differs from the earlier full bank (`jared/spar_horizon/full_bank.py`, `alan/ptm/prompts.py`)
 
 The earlier seed-0 bank has the same 471/29 split but only phrasing 0, only `a)`/`b)` labels, no unit rewrites,

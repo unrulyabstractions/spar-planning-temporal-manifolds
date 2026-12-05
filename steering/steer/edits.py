@@ -8,9 +8,14 @@ matched to an edit's size token by token from delta itself.
     edit = LinearEdit(direction, typical_norm)     kind "push":   x = strength, a fraction of the typical norm
     edit = CurveEdit(manifold, mode="snap")        kind "target": x = shift along the curve, decades of log10(days)
 
-x is a number, or a tensor [batch] with one value per row. Both edits ignore ctx; it is part of the signature so that
-edits that need per-token roles or per-row facts (e.g. centroid substitution, which needs each prompt's stated
-horizon) fit the same interface.
+    edit = PatchEdit()                             kind "patch":  x = share of the way to the supplied activations
+    edit = RowEdit("add")                          kind "row":    x = multiple of the supplied vector
+    edit = RowEdit("subspace", basis)
+
+x is a number, or a tensor [batch] with one value per row. LinearEdit and CurveEdit ignore ctx. PatchEdit and RowEdit
+are per-prompt edits at chosen prompt tokens: they read each row's token indices and tensors from ctx.rows (pass
+`rows=` to steer.hooks.steering, with positions=at_prompt(the same token indices)). A donor patch, a centroid
+replacement and a centroid displacement (steer/centroids.py) are all one of these two with different tensors.
 
 These are the torch counterparts of the numpy references `steer.directions.steer_linear` and `Manifold.steer`;
 tests/test_edits.py checks that they agree. Arithmetic is done in `dtype` (float32 by default; float64 in tests).
@@ -140,4 +145,88 @@ class CurveEdit:
         return (target - start) @ p["U"].T
 
     def __call__(self, h, x, ctx=None):
+        return h.to(self.dtype) + self.delta(h, x, ctx)
+
+
+def _prompt_pads(ctx: EditContext) -> Optional[list[int]]:
+    """Left padding per row, or None if this pass does not hold the prompt (a decode step: nothing to edit)."""
+    if ctx.rows is None:
+        raise ValueError("this edit needs per-row facts: pass rows= to steering()")
+    if len(ctx.rows) != ctx.role.shape[0]:
+        raise ValueError(f"{len(ctx.rows)} rows for a batch of {ctx.role.shape[0]}")
+    if int(ctx.position[0, 0]) != 0:
+        return None
+    return (ctx.role == ROLE_PAD).sum(1).tolist()
+
+
+class PatchEdit:
+    """Replace the residual stream at chosen prompt tokens by supplied activations: delta = x * (donor - h) there,
+    0 elsewhere.
+
+    ctx.rows[i] = {"token_indices": [...], "donor": tensor [len(token_indices), d]} for the layer being edited;
+    token indices count the row's own model input, without padding (as steer.hooks.at_prompt). x = 1 is the full
+    patch. "donor" may be another prompt's activations at the same tokens (a donor patch), or any stored vector,
+    e.g. a centroid (steer/centroids.py). Use with positions=at_prompt(token_indices), which edits the same tokens.
+    """
+    kind = "patch"
+
+    def __init__(self, dtype: torch.dtype = torch.float32):
+        self.dtype = dtype
+
+    def delta(self, h: torch.Tensor, x, ctx: EditContext) -> torch.Tensor:
+        out = torch.zeros(h.shape, dtype=self.dtype, device=h.device)
+        pads = _prompt_pads(ctx)
+        if pads is None:
+            return out
+        scale = _per_row(x, h.shape[0], h.device, self.dtype)[:, 0, 0]
+        for i, row in enumerate(ctx.rows):
+            if row["token_indices"]:
+                pos = [pads[i] + k for k in row["token_indices"]]
+                donor = row["donor"].to(h.device, self.dtype)
+                if donor.shape != (len(pos), h.shape[-1]):
+                    raise ValueError(f"row {i}: donor has shape {tuple(donor.shape)}, expected {(len(pos), h.shape[-1])}")
+                out[i, pos] = scale[i] * (donor - h[i, pos].to(self.dtype))
+        return out
+
+    def __call__(self, h, x, ctx):
+        return h.to(self.dtype) + self.delta(h, x, ctx)
+
+
+class RowEdit:
+    """A per-prompt vector at chosen prompt tokens. ctx.rows[i] = {"token_indices": [...], "vec": tensor [d]}.
+
+    mode "add":      delta = x * vec at each of the row's tokens
+    mode "subspace": delta = x * (vec - h) B^T B, with B [k, d] orthonormal rows: the coordinates of h in span(B)
+                     are replaced by vec's; the part of h orthogonal to B is kept. With B spanning the whole space
+                     this is PatchEdit with the same vector at every token.
+    """
+    kind = "row"
+    MODES = ("add", "subspace")
+
+    def __init__(self, mode: str, basis: Optional[torch.Tensor] = None, dtype: torch.dtype = torch.float32):
+        if mode not in self.MODES:
+            raise ValueError(f"mode must be one of {self.MODES}")
+        if (mode == "subspace") != (basis is not None):
+            raise ValueError('a basis is required for mode "subspace" and not accepted for mode "add"')
+        self.mode, self.basis, self.dtype = mode, basis, dtype
+
+    def delta(self, h: torch.Tensor, x, ctx: EditContext) -> torch.Tensor:
+        out = torch.zeros(h.shape, dtype=self.dtype, device=h.device)
+        pads = _prompt_pads(ctx)
+        if pads is None:
+            return out
+        scale = _per_row(x, h.shape[0], h.device, self.dtype)[:, 0, 0]
+        B = None if self.basis is None else self.basis.to(h.device, self.dtype)
+        for i, row in enumerate(ctx.rows):
+            if not row["token_indices"]:
+                continue
+            pos = [pads[i] + k for k in row["token_indices"]]
+            v = row["vec"].to(h.device, self.dtype)
+            if self.mode == "add":
+                out[i, pos] = scale[i] * v
+            else:
+                out[i, pos] = scale[i] * ((v - h[i, pos].to(self.dtype)) @ B.T) @ B
+        return out
+
+    def __call__(self, h, x, ctx):
         return h.to(self.dtype) + self.delta(h, x, ctx)
