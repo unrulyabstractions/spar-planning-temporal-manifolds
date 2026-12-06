@@ -531,3 +531,139 @@ def test_a3_null_matches_random_keys():
     by_keys = [score(random_key(key, rng)) for _ in range(400)]
     by_directions = random_key_rhos(za, log_h, rng, 400)
     assert ks_2samp(by_keys, by_directions).pvalue > 0.01
+
+
+# --- run 5: B1 against many null keys (PlatoKeySpec.md §11) -------------------------------------------------------
+
+def test_run_arms_chunk_size_does_not_change_effects(tiny, items):
+    tok, model = tiny
+    enc = inputs.encode_item(tok, items[0])
+    vectors = np.random.default_rng(0).normal(size=(40, 64)) * 3
+    labels = label_pair(tok, items[0]["near_label"])
+    small, _ = run_arms(model, enc["ids"], enc["key"], 3, vectors, "replace", labels, use_cache=True, chunk=4)
+    large, _ = run_arms(model, enc["ids"], enc["key"], 3, vectors, "replace", labels, use_cache=True, chunk=64)
+    assert small.shape == large.shape == (40,) and np.allclose(small, large, atol=1e-3)
+
+
+def test_null_key_vectors_random_then_shuffled():
+    from plato.rotation import fit_key, map_states, shuffled_key
+    from plato.steer import null_key_vectors
+    rng = np.random.default_rng(0)
+    za = rng.normal(size=(300, 12))
+    zb = za @ np.linalg.qr(rng.normal(size=(16, 12)))[0].T + 0.01 * rng.normal(size=(300, 16))
+    key = fit_key(za, zb)
+    donors = rng.normal(size=(5, 12))
+    vectors = null_key_vectors(key, lambda r: shuffled_key(za, zb, r), donors, 3, np.random.default_rng(1), "cpu")
+    assert vectors.shape == (6, 5, 16) and vectors.dtype == np.float32
+    mapped = map_states(key, donors)
+    cos = [np.mean(np.sum(v * mapped, 1) / np.linalg.norm(v, axis=1) / np.linalg.norm(mapped, axis=1)) for v in vectors]
+    assert max(cos) < 0.9                                          # no null key reproduces the mapping
+    again = null_key_vectors(key, lambda r: shuffled_key(za, zb, r), donors, 3, np.random.default_rng(1), "cpu")
+    assert np.array_equal(vectors, again)                          # seeded
+
+
+def fake_b1(items, mapped_shift, null_shift, k=200, seed=0, key_sd=0.3):
+    """B1.npz and B1_null.npz contents for 236 S items with donors: donor-signed shifts with item noise; every null key
+    gets its own offset around null_shift (standard deviation key_sd)."""
+    rng = np.random.default_rng(seed)
+    donors = [it for it in items if it["set"] == "SD"]
+    ids = np.array([dn["recipient"] for dn in donors])
+    sign = np.array([dn["donor_sign"] for dn in donors])
+    n = len(ids)
+    arms = ["mapped", "random_key", "shuffled_key", "self_swap", "mapped_delta"]
+    signed = np.column_stack([mapped_shift + rng.normal(size=n), null_shift + rng.normal(size=n),
+                              null_shift + rng.normal(size=n), 2 + rng.normal(size=n), rng.normal(size=n)])
+    b1 = {"effects": signed * sign[:, None], "arms": np.array(arms), "ids": ids, "donor_sign": sign}
+    null_signed = null_shift + key_sd * rng.normal(size=(1, 2 * k)) + rng.normal(size=(n, 2 * k))
+    null = {"effects": null_signed * sign[:, None], "ids": ids, "donor_sign": sign,
+            "family": np.array(["random"] * k + ["shuffled"] * k)}
+    return b1, null
+
+
+def fake_rec(items):
+    rows = [it for it in items if it["set"] == "S"]
+    return {"S": {"ids": np.array([it["id"] for it in rows]), "log_h": np.array([it["log_h"] for it in rows])}}
+
+
+def test_b1_key_null_passes_a_key_above_every_null(items):
+    from plato.analyze import b1_key_null
+    b1, null = fake_b1(items, mapped_shift=1.5, null_shift=0.0)
+    res = b1_key_null(b1, null, fake_rec(items))
+    assert res["n"] == 236 and res["passes"]
+    assert res["random"]["p"] < 0.01 and res["shuffled"]["p"] < 0.01 and res["random"]["k"] == 200
+    assert res["moves"]["horizons"] == 48 and res["moves"]["p"] < 0.01
+
+
+def test_b1_key_null_fails_a_key_like_the_nulls(items):
+    from plato.analyze import b1_key_null
+    b1, null = fake_b1(items, mapped_shift=0.0, null_shift=0.0)
+    res = b1_key_null(b1, null, fake_rec(items))
+    assert not res["passes"] and res["random"]["p"] > 0.05
+
+
+def test_b1_key_null_separates_rank_from_moving_the_answer(items):
+    """Run 4's granite text case: every null key pushes away from the donor (-0.65), the mapped key does not move."""
+    from plato.analyze import b1_key_null
+    b1, null = fake_b1(items, mapped_shift=0.0, null_shift=-0.65, key_sd=0.1)
+    res = b1_key_null(b1, null, fake_rec(items))
+    assert res["passes"] and res["moves"]["p"] > 0.01
+
+
+def test_b1_key_null_on_a_tiny_model(tiny, items, tmp_path):
+    import argparse
+    from plato.rotation import fit_key, shuffled_key
+    from plato.steer import b1_key_null
+    tok, model = tiny
+    rng = np.random.default_rng(0)
+    donors = [it for it in items if it["set"] == "SD"][:3]
+    src = {"SD": {"ids": np.array([dn["id"] for dn in donors]), "states": rng.normal(size=(3, len(FRACS), 1, 32))}}
+    za, zb = rng.normal(size=(200, 32)), rng.normal(size=(200, 64))
+    key = fit_key(za, zb)
+    args = argparse.Namespace(null_keys=2, deadline=float("inf"), device="cpu")
+    b1_ids = [dn["recipient"] for dn in donors]
+    b1_key_null(model, tok, src, key, lambda r: shuffled_key(za, zb, r), 0, 3, b1_ids, True, args, tmp_path)
+    z = np.load(tmp_path / "B1_null.npz")
+    assert z["effects"].shape == (3, 4) and list(z["ids"]) == b1_ids
+    assert list(z["family"]) == ["random", "random", "shuffled", "shuffled"]
+    assert list(z["donor_sign"]) == [dn["donor_sign"] for dn in donors]
+    assert np.abs(z["effects"]).max() > 1e-4
+
+
+def run_driver5(tmp_path, out):
+    import os
+    import subprocess
+    import time
+    from pathlib import Path
+    driver = Path(__file__).resolve().parents[1] / "plato" / "box_driver5.sh"
+    env = {**os.environ, "DRY_RUN": "1", "PLATO_OUT": str(out), "PLATO_MODELS": str(tmp_path / "models"),
+           "PLATO_PYTHON": "python", "HF_HOME": str(tmp_path / "hf")}
+    return subprocess.run(["bash", str(driver), str(int(time.time()) + 5 * 3600)], env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def test_box_driver5_dry_run_units_and_resume(tmp_path):
+    out = tmp_path / "plato6"
+    first = run_driver5(tmp_path, out)
+    assert first.returncode == 0, first.stdout + first.stderr
+    dry = [line for line in first.stdout.splitlines() if line.startswith("DRY: ")]
+    extracts = [line.split("--model ")[1].split()[0].split("/")[-1] for line in dry if "-m plato.extract" in line]
+    assert extracts == ["Qwen3-8B", "gemma-4-31B-it", "gemma-2-9b-it", "phi-4", "Mistral-7B-Instruct-v0.3",
+                        "granite-3.3-8b-instruct", "Qwen3-14B"]
+    steers = [line for line in dry if "-m plato.steer" in line]
+    units = [(line.split("--recipient ")[1].split()[0].split("/")[-1], line.split("--key ")[1].split()[0])
+             for line in steers]
+    assert units == [("gemma-4-31B-it", "chat"), ("gemma-2-9b-it", "text"), ("gemma-2-9b-it", "chat"),
+                     ("phi-4", "text"), ("phi-4", "chat"), ("Mistral-7B-Instruct-v0.3", "text"),
+                     ("granite-3.3-8b-instruct", "text"), ("granite-3.3-8b-instruct", "chat"),
+                     ("Qwen3-14B", "text"), ("Qwen3-14B", "chat")]
+    assert all("--b1-only --null-keys 200" in line for line in steers)
+    assert dry[-1].startswith(f"DRY: timeout 1800 python -m plato.analyze {out} --skip-a3")
+    assert not list((tmp_path / "models").iterdir())
+    again = run_driver5(tmp_path, out)
+    assert again.returncode == 0
+    assert [line for line in again.stdout.splitlines() if line.startswith("DRY: ")] == [dry[-1]]
+
+
+@pytest.mark.parametrize("earlier", ["plato4", "plato5"])
+def test_box_driver5_refuses_earlier_results(tmp_path, earlier):
+    assert run_driver5(tmp_path, tmp_path / earlier).returncode == 2

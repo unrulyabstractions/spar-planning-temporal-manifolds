@@ -291,3 +291,46 @@ scales B2-B4, which run 4 does not run.
     cd jared && ~/miniconda3/envs/mp/bin/python -m plato.analyze ~/SPAR/results/plato5/plato5 --skip-a3
 
 (the box runs the same into `analysis_log.txt`). Results go to a "Run 4" section of `PlatoKeyResults.md`.
+
+## 11. Run 5, pre-registered 2026-12-06, before any output: B1 against many keys
+
+Written 2026-12-06, before any run-5 output exists, after a horizon-clustered recheck of runs 3-4 (`PlatoKeyResults.md`,
+Run 4) showed that §5's test compares the mapped key with **one** random and **one** shuffled key, item by item. Its
+236 items share 48 horizons, and one control draw says nothing about how the mapped key ranks among keys. Run 3's
+Gemma 4 chat unit beats its random key on only 28 of 48 horizons (p = 0.2) although it passed item by item (p = 4e-4).
+
+### 11.1 Question and units
+
+Does the mapped key's B1 swap move the recipient towards the donor more than keys that carry no horizon pairing?
+Units (source Qwen3-8B, B1 only, keys chosen exactly as in runs 3-4 with the same seeds):
+
+- gemma-4-31B-it, chat (run 3's headline, 85% of self-swap);
+- run 4's units: gemma-2-9b-it, phi-4, granite-3.3-8b-instruct (text and chat), Mistral-7B-Instruct-v0.3 (text; its
+  chat unit failed §10.4's inclusion and is not rerun), Qwen3-14B (text and chat, within family, reported apart).
+
+### 11.2 Test (`plato/analyze.py:b1_key_null`)
+
+- Statistic: the mapped arm's mean donor-signed shift over the B1 items, as in §5.
+- Nulls, per unit: K = 200 random keys (`rotation.random_key` of the mapped key: same means, a random semi-orthogonal
+  map, the same gain) and K = 200 shuffled keys (the unit's own key family fit on anchor pairs with the pairing
+  shuffled: `shuffled_key` for text keys, `keys.fit` with the chosen map for chat keys). Each null key swaps the same
+  donor states into the same items. The null draws use their own generator (seed 1), so the run-3/4 arms keep theirs.
+- p = (1 + #null keys with mean shift ≥ the mapped key's) / (1 + K), per null family.
+- **Pass: p < 0.01 against both families** (the mapped key beats at least 199 of 200 keys of each).
+- **Moves the answer (reported beside it, not a pass condition):** the mapped shift averaged within each of the 48
+  horizons is positive in more horizons than chance (one-sided sign test, p < 0.01). A unit that passes but does not
+  move the answer is reported as "the key carries horizon pairing, the swap does not transfer" (run 4's granite text
+  is the expected case: mapped +0.02 against controls of -0.65).
+- Headline: the number of cross-family units that pass (out of 7 included in run 4), and whether Gemma 4 chat passes.
+  Also reported: the null keys' mean and 99th percentile, the mapped shift minus the null median (effect size), and a
+  reproduction check of the original arms (mapped, self-swap) against runs 3-4, which are re-extracted and re-keyed
+  (bf16 batch-shape noise 0.1-0.4 logit per item; a change in the chosen key depth or map is reported).
+
+### 11.3 Box
+
+- Driver: `plato/box_driver5.sh` under `autoresearch/box_genpatch_job.sh`, written into `/workspace/results/plato6`,
+  same structure as §10.5 (ModelScope first, resumable, `DRY_RUN=1` tested). `plato.steer --b1-only --null-keys 200`.
+  Gemma 4 first (the most important unit), then run 4's recipients.
+- Null arms run in chunks of 64 rows on the cached prefix (`run_arms(..., chunk=64)`); the original arms run exactly
+  as before, in their own call.
+- Budget $8 (Jared, 2026-12-06). A100 80 GB (Gemma 4 31B in bf16). GPU deadline 4.5 h, hard stop 5 h.

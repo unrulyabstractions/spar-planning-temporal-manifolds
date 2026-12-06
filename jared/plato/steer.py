@@ -44,6 +44,7 @@ MIN_ANCHORS = 500                                 # an anchor set with fewer pai
 N_NULL = 20
 ALPHAS = (-4.0, -1.0, 1.0, 4.0)
 CHUNK = 16
+NULL_CHUNK = 64            # run 5's null-key swaps: 400 rows per item on the cached prefix
 CACHE_TOLERANCE = 1.0      # logits; bf16 batch-shape noise was 0.12-0.44 on Gemma 4 (2026-12-03). Exactness is
                            # tested in fp32 on CPU (tests/test_plato.py); a wrong position is off by more
 
@@ -169,12 +170,15 @@ def choose_chat_key(src, rec, device, out, rng):
     choices = [chat_keys.choose(src, rec, frac, "words", device) for frac in KEY_FRACS if frac in CHAT_FRACS]
     best = max(choices, key=lambda c: c["choice"]["retrieval"])
     za, zb = chat_pairs_for(src, rec, best)
-    shuffled = chat_keys.fit(best["choice"], za, zb[rng.permutation(len(zb))], device)
+
+    def draw_shuffled(r):
+        return chat_keys.fit(best["choice"], za, zb[r.permutation(len(zb))], device)
+    shuffled = draw_shuffled(rng)
     (out / "chat_key.json").write_text(json.dumps(
         {"b1": {"frac": best["frac"], "choice": best["choice"]},
          "tables": {str(c["frac"]): c["table"] for c in choices}}, indent=1))
     print("  chat key for B1:", best["frac"], best["choice"], flush=True)
-    return FRACS.index(best["frac"]), best["key"], shuffled
+    return FRACS.index(best["frac"]), best["key"], shuffled, draw_shuffled
 
 
 def chat_pairs_for(src, rec, chosen):
@@ -219,15 +223,15 @@ def steered_logodds(model, ids, split, layer, vectors, mode, labels, cache=None)
     return (logits[:, far] - logits[:, near]).cpu().numpy()
 
 
-def run_arms(model, ids, split, layer, vectors, mode, labels, use_cache):
-    """All rows in chunks of CHUNK, each chunk led by an unedited row; returns the edited rows' effects
+def run_arms(model, ids, split, layer, vectors, mode, labels, use_cache, chunk=CHUNK):
+    """All rows in chunks of `chunk`, each chunk led by an unedited row; returns the edited rows' effects
     (log-odds minus their chunk's unedited row) and the first unedited row's log-odds."""
     d = vectors.shape[1]
     cache = prefix_cache(model, ids[:split]) if use_cache else None
     blank = np.full((1, d), np.nan) if mode == "replace" else np.zeros((1, d))
     effects, base = [], None
-    for start in range(0, len(vectors), CHUNK - 1):
-        lo = steered_logodds(model, ids, split, layer, np.concatenate([blank, vectors[start:start + CHUNK - 1]]),
+    for start in range(0, len(vectors), chunk - 1):
+        lo = steered_logodds(model, ids, split, layer, np.concatenate([blank, vectors[start:start + chunk - 1]]),
                              mode, labels, cache)
         base = lo[0] if base is None else base
         effects.append(lo[1:] - lo[0])
@@ -253,6 +257,53 @@ def long_minus_short(states_last, log_h):
     return x[log_h >= median].mean(0) - x[log_h < median].mean(0)
 
 
+def null_key_vectors(key, draw_shuffled, src_states, k, rng, device):
+    """[2k, n, d_rec]: the donor states [n, d_src] mapped by k random keys (the key's means and gain, a random map)
+    and by k keys fit on shuffled anchor pairs (PlatoKeySpec.md §11). Only the mapped states are kept, not the keys
+    (a 4096 x 5376 key is 176 MB in float64)."""
+    random_rows = [map_states(random_key(key, rng, device), src_states).astype(np.float32) for _ in range(k)]
+    shuffled = [map_states(draw_shuffled(rng), src_states).astype(np.float32) for _ in range(k)]
+    return np.stack(random_rows + shuffled)
+
+
+def b1_key_null(model, tok, src, key, draw_shuffled, key_li, layer, b1_ids, use_cache, args, steer_out):
+    """Run 5 (§11): the B1 swap of every item B1 reached, with each null key's mapped donor state; B1_null.npz holds
+    effects [items, 2k] (random keys, then shuffled keys). Its own generator (seed 1) leaves B1's draws unchanged."""
+    items = inputs.horizon_items()
+    by_id = {it["id"]: it for it in items}
+    donor_of = {it["recipient"]: it for it in items if it["set"] == "SD"}
+    assert len(donor_of) == sum(it["set"] == "SD" for it in items), "an S item with two donors"
+    sd_index = {i: n for n, i in enumerate(src["SD"]["ids"])}
+    donors = [donor_of[i] for i in b1_ids]
+    src_states = src["SD"]["states"][[sd_index[dn["id"]] for dn in donors], key_li, 0].astype(np.float64)
+    vectors = null_key_vectors(key, draw_shuffled, src_states, args.null_keys, np.random.default_rng(1), args.device)
+    effects, done, chunk = [], [], NULL_CHUNK
+    for n, item_id in enumerate(b1_ids):
+        if time.time() > args.deadline:
+            break
+        it = by_id[item_id]
+        enc = inputs.encode_item(tok, it)
+        while True:
+            try:
+                eff, _ = run_arms(model, enc["ids"], enc["key"], layer, vectors[:, n], "replace",
+                                  label_pair(tok, it["near_label"]), use_cache, chunk=chunk)
+                break
+            except torch.cuda.OutOfMemoryError:     # Gemma 4 31B leaves ~18 GB of an 80 GB card for the rows
+                if chunk <= CHUNK:
+                    raise
+                chunk //= 2
+                torch.cuda.empty_cache()
+                print(f"  out of memory: null-key chunk now {chunk}", flush=True)
+        effects.append(eff)
+        done.append(item_id)
+        if n % 20 == 0:
+            print(f"  null keys: item {n + 1}/{len(b1_ids)}", flush=True)
+    k = args.null_keys
+    np.savez(steer_out / "B1_null.npz", effects=np.array(effects), ids=np.array(done),
+             donor_sign=np.array([donor_of[i]["donor_sign"] for i in done]),
+             family=np.array(["random"] * k + ["shuffled"] * k), layer=layer)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -262,12 +313,15 @@ def main():
     ap.add_argument("--deadline", type=float, default=float("inf"), help="unix time: stop starting new items")
     ap.add_argument("--key", choices=("text", "chat"), default="text")
     ap.add_argument("--b1-only", action="store_true", help="stop after B1 (run 4, PlatoKeySpec.md §10)")
+    ap.add_argument("--null-keys", type=int, default=0,
+                    help="also swap with this many random and this many shuffled keys (run 5, PlatoKeySpec.md §11)")
     args = ap.parse_args()
     out = Path(args.out)
     steer_out = out / f"steer_{args.recipient.split('/')[-1]}_{args.key}"
     steer_out.mkdir(parents=True, exist_ok=True)
     (steer_out / "run.json").write_text(json.dumps({"source": args.source, "recipient": args.recipient.split("/")[-1],
-                                                    "key": args.key, "b1_only": args.b1_only}))
+                                                    "key": args.key, "b1_only": args.b1_only,
+                                                    "null_keys": args.null_keys}))
     rng = np.random.default_rng(0)
     t0 = time.time()
 
@@ -283,13 +337,16 @@ def main():
         kind, key_li, keys_fit = choose_key(model, tok, src, rec, rec_layers, args.device, steer_out, rng)
         key = keys_fit[kind, key_li]
         za, zb = anchor_rows(src, rec, kind, key_li)
-        shuffled = shuffled_key(za, zb, rng, args.device)
+
+        def draw_shuffled(r):
+            return shuffled_key(za, zb, r, args.device)
+        shuffled = draw_shuffled(rng)
 
         def direction_key(li):
             return keys_fit.get((kind, li)) or fit_key(*anchor_rows(src, rec, kind, li), args.device), kind
     else:
         kind = "chat"
-        key_li, key, shuffled = choose_chat_key(src, rec, args.device, steer_out, rng)
+        key_li, key, shuffled, draw_shuffled = choose_chat_key(src, rec, args.device, steer_out, rng)
 
         def direction_key(li):
             chosen = chat_keys.choose(src, rec, FRACS[li], "last", args.device)
@@ -357,6 +414,10 @@ def main():
     np.savez(steer_out / "B1.npz", effects=np.array(b1), arms=np.array(list(arm_keys) + ["self_swap", "mapped_delta"]),
              ids=np.array(b1_ids), donor_sign=np.array(signs), layer=rec_layers[key_li])
     print(f"  B1 {len(b1)} items, {time.time() - t0:.0f}s", flush=True)
+    if args.null_keys:
+        b1_key_null(model, tok, src, key, draw_shuffled, key_li, rec_layers[key_li], b1_ids, use_cache, args,
+                    steer_out)
+        print(f"  B1 null keys done, {time.time() - t0:.0f}s", flush=True)
     if args.b1_only:
         return
 

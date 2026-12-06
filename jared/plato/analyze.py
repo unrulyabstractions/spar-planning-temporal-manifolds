@@ -327,6 +327,37 @@ def slope(alphas, mean_effects):
     return float(np.sum(alphas * mean_effects) / np.sum(alphas ** 2))
 
 
+def b1_key_null(b1, null, rec):
+    """Run 5 (PlatoKeySpec.md §11): the mapped key's mean donor-signed B1 shift ranked among K random and K shuffled
+    keys' on the same items (pass: p < 0.01 for both families), and whether the mapped swap moves the answer: its
+    shift averaged within each horizon, positive in more horizons than chance (one-sided sign test)."""
+    rows = {i: n for n, i in enumerate(b1["ids"])}
+    keep = np.array([rows[i] for i in null["ids"]], dtype=int)
+    arms = list(b1["arms"])
+    signed = b1["effects"][keep] * b1["donor_sign"][keep, None]
+    mapped = signed[:, arms.index("mapped")]
+    null_means = (null["effects"] * null["donor_sign"][:, None]).mean(0)
+    out = {"n": len(keep), "mapped": float(mapped.mean()),
+           "self_swap": float(signed[:, arms.index("self_swap")].mean())}
+    for family in ("random", "shuffled"):
+        x = null_means[null["family"] == family]
+        out[family] = {"k": len(x), "p": pvalue(mapped.mean(), x), "mean": float(x.mean()),
+                       "null99": float(np.percentile(x, 99)), "effect": float(mapped.mean() - np.median(x))}
+    out["passes"] = bool(out["random"]["p"] < 0.01 and out["shuffled"]["p"] < 0.01)
+    log_h = dict(zip(rec["S"]["ids"], np.round(rec["S"]["log_h"], 6)))
+    horizon = np.array([log_h[i] for i in null["ids"]])
+    per_horizon = np.array([mapped[horizon == h].mean() for h in np.unique(horizon)])
+    test = binomtest(int(np.sum(per_horizon > 0)), int(np.sum(per_horizon != 0)), alternative="greater")
+    out["moves"] = {"horizons_positive": int(np.sum(per_horizon > 0)), "horizons": len(per_horizon),
+                    "p": float(test.pvalue)}
+    print(f"B1 key null: mapped {out['mapped']:.2f} (n {out['n']}); random keys mean {out['random']['mean']:.2f}, "
+          f"99th {out['random']['null99']:.2f}, p {out['random']['p']:.3f}; shuffled keys mean "
+          f"{out['shuffled']['mean']:.2f}, 99th {out['shuffled']['null99']:.2f}, p {out['shuffled']['p']:.3f}; "
+          f"passes {out['passes']}; moves the answer in {out['moves']['horizons_positive']}/{out['moves']['horizons']} "
+          f"horizons (p {out['moves']['p']:.1e})")
+    return out
+
+
 def b(steer_dir, rec):
     out = {"direction": json.loads((steer_dir / "direction.json").read_text())}
     log_h, lo = rec["S"]["log_h"], rec["S"]["logodds"]
@@ -354,6 +385,8 @@ def b(steer_dir, rec):
         out["B1"][f"sign_p_vs_{control}"] = float(test.pvalue)
     out["B1"]["fraction_of_self_swap"] = float(signed[:, arms.index("mapped")].mean() / signed[:, arms.index("self_swap")].mean())
     print(f"B1 {out['B1']}")
+    if (steer_dir / "B1_null.npz").exists():
+        out["B1_key_null"] = b1_key_null(b1, np.load(steer_dir / "B1_null.npz"), rec)
 
     for path in sorted(steer_dir.glob("B[234]_frac*.npz")):
         z = np.load(path)
