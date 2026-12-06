@@ -207,3 +207,87 @@ layer x |s R d_q| / |mean state|. The exact scaling is fixed in code before the 
 | `analyze.py` | A1-A3 and B summaries, figures | CPU, on synced results |
 
 Results go to `PlatoKeyResults.md`, plus a published page if you want one.
+
+## 10. Run 4, pre-registered 2026-12-05, before any output
+
+Written 2026-12-05, before any run-4 box output exists. §10.1 is an analysis change on run 3's saved data (written
+while its rerun was in progress, so not pre-registered); §10.2-10.6 fix run 4 before it runs.
+
+### 10.1 A2's nulls (analysis change, `plato/analyze.py:a2`)
+
+Run 3's A2 null (free permutation of model b's horizon labels) is passed by any two models that both read out log h
+(A1: R² ≥ 0.97 everywhere), the same flaw that struck C1 (`13_evidence.md`). Kept, plus:
+
+- **Within-unit null:** model b's labels permuted only among horizons written with the same unit word (each of the 48
+  horizons has one rendering: 4 second, 9 minute, 8 hour, 4 day, 4 week, 6 month, 13 year horizons). It still keeps
+  each model's fine log-h order apart, so a pure shared log-h code passes it too (planted: rho 0.89-0.96 against a
+  within-unit 99th percentile of 0.81-0.86). It is reported, not used as the test.
+- **Each model's RSA with two references:** |Δ log10 h| and different-unit (1 if the two horizons' unit words differ).
+- **Partial test (the decision):** for each model, a cubic in log10 h and one indicator per unit word are regressed
+  out of the horizon centroids; distances are cross-validated between disjoint prompt groups
+  ((r1_i - r1_j)·(r2_i - r2_j), normalised for each horizon's prompt count); model a uses prompt groups 0-1 of every
+  horizon and model b groups 2-3 (and the swap), so the two never share a prompt. Statistic: mean Spearman of the
+  two. Null: model b's prompt states shuffled among prompts with the same unit word, 1,000 draws. Pass: p < 0.01.
+  - Why not the rank-regression partial Spearman first planned: on planted models that share only a log-h code,
+    unit-word offsets and each prompt's content, it passed (partial rho 0.3-0.5), and split-half distances on shared
+    prompts still passed 50% of 30 seeds at p < 0.01. Shared prompt content was the main leak: both models see the same
+    prompts, and their content lands in the centroids.
+  - Calibration of the design above (planted, 100 seeds sharing log h, unit offsets and content): 4% pass at
+    p < 0.05, 2% at p < 0.02. Power: a planted per-horizon feature both models share passes in every test seed.
+  - Horizons with fewer than 4 prompts are left out of it ("23 months", 3 prompts): 47 horizons.
+- Tests: `tests/test_plato.py::test_a2_partial_*`, `test_partial_distances_follow_the_states`.
+
+### 10.2 Question and recipients
+
+Does the zero-shot B1 swap from Qwen3-8B (85% of Gemma 4's own swap with the chat key, run 3) transfer to recipients
+of other developers? B1 only; B2-B4 failed on both run-3 recipients with both keys and are not run
+(`plato.steer --b1-only`).
+
+- Source: Qwen/Qwen3-8B, re-extracted on the box (all sets).
+- Recipients, in run order: google/gemma-2-9b-it, microsoft/phi-4, mistralai/Mistral-7B-Instruct-v0.3,
+  ibm-granite/granite-3.3-8b-instruct (cross-family), then Qwen/Qwen3-14B (within-family upper bound, reported
+  separately and not counted in the cross-family tally).
+- Keys, both per recipient, each chosen without horizon data exactly as in run 3:
+  - **text:** keys fit on raw-text anchors (facts, text, both) at KEY_FRACS; the post's fact-swap test on held-out
+    subjects picks the anchor set and depth (`steer.choose_key`);
+  - **chat:** §9's chat-anchor keys; held-out word-end retrieval picks the map, positions and depth
+    (`steer.choose_chat_key`).
+
+### 10.3 B1 rule (copied unchanged from §5)
+
+B1 transfers if the swap shift beats both controls (paired sign test, p < 0.01): `analyze.b` reports
+`sign_p_vs_random_key` and `sign_p_vs_shuffled_key`, one-sided binomial tests that the mapped arm's donor-signed
+shift exceeds the control's, item by item (236 S items with a donor). Magnitude: `fraction_of_self_swap`.
+
+### 10.4 Inclusion rule (fixed now)
+
+A (recipient, key) unit counts only if the recipient's own swap moves it: mean donor-signed self-swap shift
+≥ 1.0 logit at the key's chosen depth (the `self_swap` arm of the same B1.npz). Run 3: Gemma 4 +8.8 (chat), Olmo-32B
++0.20 (text) and +0.001 (chat); 1.0 logit is about three times the bf16 per-item readout noise. Excluded units are
+reported with their numbers and not counted. Headline: the number of included cross-family units that pass, out of
+the number included (at most 8).
+
+Checked before writing this (2026-12-05, from plato4's saved S states, not run-4 output): the recipients' horizon
+behaviour is not what separates them from Olmo-32B. Mean log-odds of "both"-regime minus "none"-regime items:
+gemma-2 6.7, phi-4 5.8, Mistral 5.8, granite 2.4, Qwen3-14B 11.5, Olmo-32B 5.0, Gemma 4 19.6. Olmo's B1 failed
+on its self-swap (+0.20 logit), so the inclusion rule is on the self-swap. `analyze.b`'s median-split
+`regime_contrast` mixes regimes and is negative for gemma-2, Mistral, granite and Qwen3-14B (-1.9 to -5.1); it only
+scales B2-B4, which run 4 does not run.
+
+### 10.5 Box
+
+- Driver: `plato/box_driver4.sh` under `autoresearch/box_genpatch_job.sh` (whole job under `timeout`, self-stop).
+  Writes `/workspace/results/plato5/` (refuses any path containing `plato4`); per-step logs in `logs/`; markers in
+  `done/` make a rerun skip finished steps; `DRY_RUN=1` prints the GPU commands (tested).
+- Weights: ModelScope via `plato/fetch.py` (sha256-checked), Hugging Face as fallback, `HF_HUB_DISABLE_XET=1`.
+  Re-extract rather than upload: plato4's recipient folders lack `SD.npz`, and the six folders hold 15.4 GB, while
+  extraction took 63-103 s per model on run 3's A100.
+- GPU: at least 40 GB (Qwen3-14B and phi-4 are ~29.5 GB in bf16; a 24 GB 4090 cannot hold them). A100 80 GB as in
+  runs 2-3. Planned about 1.25 h of box time (124.5 GB of downloads at run 3's 40-50 MB/s overlap with the compute);
+  GPU deadline 2.5 h, hard stop 3 h.
+
+### 10.6 Analysis
+
+    cd jared && ~/miniconda3/envs/mp/bin/python -m plato.analyze ~/SPAR/results/plato5/plato5 --skip-a3
+
+(the box runs the same into `analysis_log.txt`). Results go to a "Run 4" section of `PlatoKeyResults.md`.

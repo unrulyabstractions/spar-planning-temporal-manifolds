@@ -1,7 +1,7 @@
 """Phase B (PlatoKeySpec.md §5, §7b): steer the recipient with source states mapped through a generic-anchor key.
 
     python -m plato.steer --out /workspace/results/plato [--deadline UNIX] [--source Qwen3-8B]
-                          [--recipient google/gemma-4-31B-it] [--key text|chat]
+                          [--recipient google/gemma-4-31B-it] [--key text|chat] [--b1-only]
 
 Needs plato.extract's output for both models in <out>. Writes <out>/steer_<recipient>_<key>/, each step as it finishes:
   0. run.json        source, recipient, key mode
@@ -261,12 +261,13 @@ def main():
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--deadline", type=float, default=float("inf"), help="unix time: stop starting new items")
     ap.add_argument("--key", choices=("text", "chat"), default="text")
+    ap.add_argument("--b1-only", action="store_true", help="stop after B1 (run 4, PlatoKeySpec.md §10)")
     args = ap.parse_args()
     out = Path(args.out)
     steer_out = out / f"steer_{args.recipient.split('/')[-1]}_{args.key}"
     steer_out.mkdir(parents=True, exist_ok=True)
     (steer_out / "run.json").write_text(json.dumps({"source": args.source, "recipient": args.recipient.split("/")[-1],
-                                                    "key": args.key}))
+                                                    "key": args.key, "b1_only": args.b1_only}))
     rng = np.random.default_rng(0)
     t0 = time.time()
 
@@ -356,6 +357,8 @@ def main():
     np.savez(steer_out / "B1.npz", effects=np.array(b1), arms=np.array(list(arm_keys) + ["self_swap", "mapped_delta"]),
              ids=np.array(b1_ids), donor_sign=np.array(signs), layer=rec_layers[key_li])
     print(f"  B1 {len(b1)} items, {time.time() - t0:.0f}s", flush=True)
+    if args.b1_only:
+        return
 
     # 4. B2-B4: add the directions on N, I and S items.
     sets = {"B2": [it for it in items if it["set"] == "N"], "B3": [it for it in items if it["set"] == "I"],

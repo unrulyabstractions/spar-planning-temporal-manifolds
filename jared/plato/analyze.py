@@ -1,12 +1,13 @@
 """Phase A and B summaries (PlatoKeySpec.md §4-5), on CPU after `just box=plato sync`.
 
-    python -m plato.analyze /home/Jared/SPAR/results/plato/plato [--reference Qwen3-8B] [--a3-nulls 100] [--device cuda]
+    python -m plato.analyze /home/Jared/SPAR/results/plato/plato [--reference Qwen3-8B] [--a3-nulls 100] [--skip-a3] [--device cuda]
 
 Writes analysis.json next to the inputs and prints the tables.
   A1  held-out R² of a log-horizon probe (whole horizons held out) per model and depth, at the horizon token and at
       pre-label; and the S-fit probe applied to the implied rows (Spearman with the implied horizon).
   A2  RSA between models: Spearman of the 48 x 48 distances of per-horizon mean states, each model at its best
-      pre-label depth; null from permuted horizon labels.
+      pre-label depth; null from permuted horizon labels. Since 2026-12-05 (§10.1) also a within-unit-word null, each
+      model's RSA with |Δ log h| and with unit membership, and a partial test of structure beyond both (see a2).
   A3  zero-shot decoding: each model's pre-label states mapped into the reference model by a key fit on generic
       anchors only, read by the reference's own probe. Null: random keys. Ceiling (not zero-shot): a key fit on the
       models' paired S states of half the horizons, scored on the other half. Two keys: "text" (raw-text word ends,
@@ -23,11 +24,12 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-from scipy.spatial.distance import pdist
-from scipy.stats import binomtest, spearmanr
+from scipy.spatial.distance import pdist, squareform
+from scipy.stats import binomtest, rankdata, spearmanr
 
 from plato.extract import CHAT_FRACS, FRACS
 from plato.probe import fit_probe, heldout_r2
+from plato import inputs
 from plato import keys as chat_keys
 from plato.rotation import fit_key, map_states
 from plato.steer import anchor_rows
@@ -103,20 +105,172 @@ def centroids(m, li, pos=LAST):
     return np.stack([x[log_h == h].mean(0) for h in grid])
 
 
-def a2(models, best, rng, n_perm=1000):
+def grid_units(grid):
+    """The unit word ("second", ..., "year") each horizon of the grid (rounded log10 h) is written with in the bank.
+    Every horizon in the bank has exactly one rendering (e.g. "3 months", never "12 weeks")."""
+    units = {}
+    for it in inputs.horizon_items():
+        if it["set"] == "S":
+            units.setdefault(round(it["log_h"], 6), set()).add(it["phrase"].split()[-1].rstrip("s"))
+    assert all(len(units[h]) == 1 for h in grid), "a horizon written with two unit words"
+    return np.array([units[h].pop() for h in grid])
+
+
+def within_unit_permutation(units, rng):
+    """A permutation of the items that moves each item only among items with the same unit word."""
+    perm = np.arange(len(units))
+    for u in np.unique(units):
+        rows = np.flatnonzero(units == u)
+        perm[rows] = rng.permutation(rows)
+    return perm
+
+
+def permuted_condensed(square, perm):
+    """pdist of the permuted centroids, from their square distance matrix (the same numbers, without recomputing)."""
+    return squareform(square[np.ix_(perm, perm)], checks=False)
+
+
+def pvalue(observed, null):
+    return float((1 + np.sum(np.asarray(null) >= observed)) / (1 + len(null)))
+
+
+# The partial test (A2, PlatoKeySpec.md §10.1). Two models compared on the same prompts share more than horizon
+# geometry: both read out log h, both may cluster by unit word, both see each horizon's particular prompts (whose
+# content ends up in the centroids), and the number of prompts per horizon (3-18, so each centroid's noise) is the
+# same in both. Planted checks (2026-12-05, 100 seeds of two models sharing only a log-h code, unit offsets and
+# per-prompt content): a rank-regression partial Spearman on plain centroid distances passed with partial rho 0.3-0.5;
+# split-half distances on the same prompts passed 50% of seeds at p < 0.01. What is left, and calibrated (4% of seeds at
+# p < 0.05), is the design below.
+GROUPS = 4                     # each horizon's prompts, round robin in bank order: model a uses two, model b the others
+
+
+def nuisance_basis(grid, units):
+    """Orthonormal basis [k, 10] of what is removed from each model's centroids: a cubic in log10 h (any smooth log-h
+    code, curved ones included) and one indicator per unit word (any unit-word offset)."""
+    x = (grid - grid.mean()) / grid.std()
+    dummies = (units[:, None] == np.unique(units)[None]).astype(float)
+    return np.linalg.qr(np.column_stack([dummies, x, x ** 2, x ** 3]))[0]
+
+
+class PartialDesign:
+    """Averaging matrices of the GROUPS prompt groups of every horizon with at least GROUPS prompts, with the nuisance
+    basis already removed, so a model's residual group centroids are averager @ states and every distance follows
+    from the model's prompt Gram matrix (n x n), whatever its width."""
+
+    def __init__(self, log_h):
+        log_h = np.round(log_h, 6)
+        grid, counts = np.unique(log_h, return_counts=True)
+        self.grid = grid[counts >= GROUPS]
+        self.units = grid_units(self.grid)
+        self.row_units = grid_units(grid)[np.searchsorted(grid, log_h)]
+        basis = nuisance_basis(self.grid, self.units)
+        self.averagers, self.sizes = [], []
+        for g in range(GROUPS):
+            avg = np.zeros((len(self.grid), len(log_h)))
+            for i, h in enumerate(self.grid):
+                rows = np.flatnonzero(log_h == h)[g::GROUPS]
+                avg[i, rows] = 1 / len(rows)
+            self.sizes.append(np.array([np.count_nonzero(row) for row in avg]))
+            self.averagers.append(avg - basis @ (basis.T @ avg))
+
+    def distances(self, gram, g1, g2):
+        """Cross-validated squared distances (condensed) between residual centroids, from groups g1 and g2:
+        (r1_i - r1_j) . (r2_i - r2_j). The noise of independent groups adds nothing in expectation; dividing by the
+        noise's standard deviation for isotropic noise, sqrt((1/n1_i + 1/n1_j)(1/n2_i + 1/n2_j)), evens out the
+        horizons' different numbers of prompts."""
+        cross = self.averagers[g1] @ gram @ self.averagers[g2].T
+        d = np.diag(cross)[:, None] + np.diag(cross)[None] - cross - cross.T
+        n1, n2 = 1 / self.sizes[g1], 1 / self.sizes[g2]
+        return squareform(d / np.sqrt((n1[:, None] + n1[None]) * (n2[:, None] + n2[None])), checks=False)
+
+    def statistic(self, gram_a, gram_b):
+        """Mean Spearman of model a's distances from groups (0, 1) with model b's from groups (2, 3), and the swap:
+        the two models never share a prompt."""
+        return float(np.mean([spearmanr(self.distances(gram_a, 0, 1), self.distances(gram_b, 2, 3))[0],
+                              spearmanr(self.distances(gram_a, 2, 3), self.distances(gram_b, 0, 1))[0]]))
+
+
+def prompt_gram(m, li, pos=LAST):
+    x = m["S"]["states"][:, li, pos].astype(np.float64)
+    return x @ x.T
+
+
+def a2(models, best, rng, n_perm=1000, unit_rng=None):
+    """RSA between every model pair, with three tests (PlatoKeySpec.md §10.1):
+      rho, null99, p      Spearman of the two centroid distance matrices; null: model b's horizon labels permuted
+                          freely (run 3's test). Any two models that both read out log h share the |Δ log h| structure
+                          and pass it.
+      *_within_unit       the same rho against label permutations only among horizons with the same unit word.
+      partial_*           PartialDesign.statistic: Spearman of the two models' distances after a cubic in log h and
+                          the unit words are removed from each model's centroids, on disjoint prompts. Null: model b's
+                          prompt states shuffled among prompts with the same unit word. Passing it means shared
+                          horizon-by-horizon structure that is neither a smooth function of log h, nor a unit-word
+                          offset, nor the content of shared prompts.
+    Per model (`models`): Spearman of the centroid distances with two reference matrices, |Δ log10 h| and
+    different-unit (rsa_unit > 0: same-unit horizons sit closer). The new nulls draw from their own generator, so run
+    3's null and everything after A2 keep their draws."""
+    unit_rng = np.random.default_rng(1) if unit_rng is None else unit_rng
     names = list(models)
+    log_h = models[names[0]]["S"]["log_h"]
+    assert all((models[n]["S"]["ids"] == models[names[0]]["S"]["ids"]).all() for n in names)
+    grid = np.unique(np.round(log_h, 6))
+    k, units = len(grid), grid_units(grid)
+    design = PartialDesign(log_h)
     dist = {n: pdist(centroids(models[n], FRACS.index(best[n]))) for n in names}
-    k = len(centroids(models[names[0]], 0))
-    out = {}
+    ref_logh, ref_unit = pdist(grid[:, None]), pdist(units[:, None], lambda u, v: float(u[0] != v[0]))
+    out = {"models": {n: {"rsa_logh": float(spearmanr(dist[n], ref_logh)[0]),
+                          "rsa_unit": float(spearmanr(dist[n], ref_unit)[0])} for n in names},
+           "units": {str(u): int(c) for u, c in zip(*np.unique(units, return_counts=True))},
+           "partial_horizons": len(design.grid)}
+    for n in names:
+        print(f"A2 {n:24s} RSA with |Δ log h| {out['models'][n]['rsa_logh']:.2f}, "
+              f"with different-unit {out['models'][n]['rsa_unit']:.2f}")
     for i, a in enumerate(names):
+        gram_a = prompt_gram(models[a], FRACS.index(best[a]))
         for b in names[i + 1:]:
             rho = spearmanr(dist[a], dist[b])[0]
-            cb = centroids(models[b], FRACS.index(best[b]))
-            null = [spearmanr(dist[a], pdist(cb[rng.permutation(k)]))[0] for _ in range(n_perm)]
-            out[f"{a}|{b}"] = {"rho": float(rho), "null99": float(np.percentile(null, 99)),
-                               "p": float((1 + np.sum(np.array(null) >= rho)) / (1 + n_perm))}
-            print(f"A2 {a:24s} {b:24s} rho {rho:.2f} (null 99th {out[f'{a}|{b}']['null99']:.2f})")
+            square_b = squareform(dist[b])
+            null = [spearmanr(dist[a], permuted_condensed(square_b, rng.permutation(k)))[0] for _ in range(n_perm)]
+            unit_null = [spearmanr(dist[a], permuted_condensed(square_b, within_unit_permutation(units, unit_rng)))[0]
+                         for _ in range(n_perm)]
+            gram_b = prompt_gram(models[b], FRACS.index(best[b]))
+            partial = design.statistic(gram_a, gram_b)
+            partial_null = [design.statistic(gram_a, shuffled_gram(gram_b, design, unit_rng))
+                            for _ in range(n_perm)]
+            pair = out[f"{a}|{b}"] = {
+                "rho": float(rho), "null99": float(np.percentile(null, 99)), "p": pvalue(rho, null),
+                "null99_within_unit": float(np.percentile(unit_null, 99)), "p_within_unit": pvalue(rho, unit_null),
+                "partial_rho": partial, "partial_null99": float(np.percentile(partial_null, 99)),
+                "partial_p": pvalue(partial, partial_null)}
+            print(f"A2 {a:24s} {b:24s} rho {rho:.2f} (null 99th {pair['null99']:.2f}, within-unit "
+                  f"{pair['null99_within_unit']:.2f}); partial {partial:.2f} (null 99th "
+                  f"{pair['partial_null99']:.2f}, p {pair['partial_p']:.3f})", flush=True)
     return out
+
+
+def shuffled_gram(gram, design, rng):
+    """Model b's prompt Gram matrix with its prompt states shuffled among prompts with the same unit word."""
+    perm = within_unit_permutation(design.row_units, rng)
+    return gram[np.ix_(perm, perm)]
+
+
+def a2_summary(res):
+    """Median and range over the model pairs of each A2 number, and how many pairs pass each test (p < 0.01)."""
+    pairs = [v for key, v in res.items() if "|" in key]
+    summary = {"n_pairs": len(pairs)}
+    for name in ("rho", "null99", "null99_within_unit", "partial_rho", "partial_null99", "partial_p"):
+        x = np.array([p[name] for p in pairs])
+        summary[name] = {"median": float(np.median(x)), "min": float(x.min()), "max": float(x.max())}
+    for name in ("rsa_logh", "rsa_unit"):
+        x = np.array([m[name] for m in res["models"].values()])
+        summary[name] = {"median": float(np.median(x)), "min": float(x.min()), "max": float(x.max())}
+    summary["pass_free_null"] = sum(p["rho"] > p["null99"] for p in pairs)
+    summary["pass_within_unit_null"] = sum(p["rho"] > p["null99_within_unit"] for p in pairs)
+    summary["pass_partial"] = sum(p["partial_p"] < 0.01 for p in pairs)
+    for name, s in summary.items():
+        print(f"A2 summary {name}: " + (f"median {s['median']:.3f} [{s['min']:.3f}, {s['max']:.3f}]"
+                                        if isinstance(s, dict) else str(s)))
+    return summary
 
 
 def decode(probe, mean, x):
@@ -234,6 +388,7 @@ def main():
     ap.add_argument("--reference", default="Qwen3-8B")
     ap.add_argument("--recipient", default="gemma-4-31B-it")
     ap.add_argument("--a3-nulls", type=int, default=100)
+    ap.add_argument("--skip-a3", action="store_true", help="A1, A2 and B only (run 4's box analysis, §10)")
     ap.add_argument("--device", default="cpu")
     args = ap.parse_args()
     root = Path(args.root)
@@ -243,6 +398,7 @@ def main():
     result = {"A1": a1(models)}
     best = {n: result["A1"][n]["best_frac"] for n in models}
     result["A2"] = a2(models, best, rng)
+    result["A2_summary"] = a2_summary(result["A2"])
     result["B"] = {}                                   # before A3, whose random keys take hours on a CPU
     for steer_dir in sorted(p for p in root.glob("steer*") if (p / "direction.json").exists()):
         run = json.loads((steer_dir / "run.json").read_text()) if (steer_dir / "run.json").exists() \
@@ -251,10 +407,11 @@ def main():
         result["B"][steer_dir.name] = b(steer_dir, models[run["recipient"]])
     # Both keys at the reference's best pre-label depth among those the chat anchors were kept at (Qwen3-8B: 0.55,
     # also its best overall in run 2).
-    ref_r2 = dict(zip(FRACS, result["A1"][args.reference]["last"]))
-    a3_frac = max(CHAT_FRACS, key=ref_r2.get)
-    result["A3"] = a3(models, args.reference, a3_frac, "text", rng, args.a3_nulls, args.device)
-    result["A3_chat"] = a3(models, args.reference, a3_frac, "chat", rng, args.a3_nulls, args.device)
+    if not args.skip_a3:
+        ref_r2 = dict(zip(FRACS, result["A1"][args.reference]["last"]))
+        a3_frac = max(CHAT_FRACS, key=ref_r2.get)
+        result["A3"] = a3(models, args.reference, a3_frac, "text", rng, args.a3_nulls, args.device)
+        result["A3_chat"] = a3(models, args.reference, a3_frac, "chat", rng, args.a3_nulls, args.device)
     (root / "analysis.json").write_text(json.dumps(result, indent=1))
     print(f"wrote {root / 'analysis.json'}", file=sys.stderr)
 

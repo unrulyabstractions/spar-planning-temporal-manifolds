@@ -114,7 +114,7 @@ def test_fact_and_text_anchors(tok):
 
 # --- steering paths on tiny random models --------------------------------------------------------------------
 
-def tiny_model(name):
+def tiny_model(name, **overrides):
     from transformers import AutoConfig, AutoModelForCausalLM
     config = AutoConfig.from_pretrained(name, local_files_only=True)
     text = getattr(config, "text_config", config)
@@ -126,7 +126,7 @@ def tiny_model(name):
     # Rebuilt from a dict: setting attributes on the loaded config would keep its per-layer overrides for 60 layers.
     sized = ("per_layer_config", "layer_types")      # sized for the full model; set above or derived
     fields = {k: v for k, v in text.to_dict().items() if not k.startswith("_") and k not in sized}
-    text = type(text)(**{**fields, **small})
+    text = type(text)(**{**fields, **small, **overrides})
     torch.manual_seed(0)
     return AutoModelForCausalLM.from_config(text, dtype=torch.float32).eval()
 
@@ -177,6 +177,41 @@ def test_cached_tail_matches_full_forward(tiny, items, mode):
     assert np.isclose(base_f, float(logits[labels[1]] - logits[labels[0]]), atol=1e-3)
 
 
+RUN4_RECIPIENTS = ["microsoft/phi-4", "mistralai/Mistral-7B-Instruct-v0.3", "ibm-granite/granite-3.3-8b-instruct",
+                   "Qwen/Qwen3-14B", "gemma-2"]
+
+
+@pytest.mark.parametrize("name", RUN4_RECIPIENTS)
+def test_run4_recipients_steer_paths(name):
+    """Run 4 (PlatoKeySpec.md §10) swaps into these architectures, untested in runs 1-3: the cached-tail swap and add
+    must match full forwards. gemma-2-9b-it's files are not cached here, so its architecture (sliding window, logit
+    soft-capping) is built from Gemma2Config and read through Gemma 4's tokenizer."""
+    from transformers import AutoTokenizer, AutoModelForCausalLM, Gemma2Config
+    if name == "gemma-2":
+        tok = AutoTokenizer.from_pretrained(GEMMA, local_files_only=True)
+        torch.manual_seed(0)
+        config = Gemma2Config(vocab_size=len(tok), hidden_size=64, intermediate_size=128, num_attention_heads=4,
+                              num_key_value_heads=2, head_dim=16, num_hidden_layers=6, sliding_window=8)
+        model = AutoModelForCausalLM.from_config(config, dtype=torch.float32).eval()
+    else:
+        # Granite's attention, logit and residual multipliers (1/128, 1/16, 0.22) leave a tiny random model's attention
+        # uniform and a swap's effect ~1e-6, too small to show the two paths agree; plain values and a larger init here.
+        overrides = {}
+        if "granite" in name:
+            overrides = dict(attention_multiplier=0.25, logits_scaling=1.0, residual_multiplier=1.0, initializer_range=0.1)
+        tok, model = AutoTokenizer.from_pretrained(name, local_files_only=True), tiny_model(name, **overrides)
+    item = inputs.horizon_items()[0]
+    enc = inputs.encode_item(tok, item)
+    assert 0 <= enc["key"] < enc["tail"] < enc["last"]
+    labels = label_pair(tok, item["near_label"])
+    vectors = np.random.default_rng(0).normal(size=(20, 64)) * 3
+    for mode, split in (("replace", enc["key"]), ("add", enc["tail"])):
+        cached, base_c = run_arms(model, enc["ids"], split, 3, vectors, mode, labels, use_cache=True)
+        full, base_f = run_arms(model, enc["ids"], split, 3, vectors, mode, labels, use_cache=False)
+        assert np.allclose(cached, full, atol=1e-3) and np.isclose(base_c, base_f, atol=1e-3)
+        assert np.abs(full).max() > 1e-3
+
+
 # --- the analysis on synthetic outputs -------------------------------------------------------------------------
 
 def write_fake_model(root, name, d, rotation, items, n_facts, n_text, rng):
@@ -221,6 +256,85 @@ def test_analysis_on_synthetic_outputs(tmp_path, items):
     res_chat = analyze.a3(models, "Ref", 0.4, "chat", rng, n_null=5)
     assert res_chat["Other"]["rho"] > 0.8 and res_chat["Other"]["rho"] > res_chat["Other"]["null_max"] + 0.3
     assert res_chat["Other"]["choice"]["retrieval"] > 0.9
+
+
+def planted_rsa_pair(items, unit_offsets, shared_extra, seed=0, d=20, noise=1.0):
+    """Two models' S states that share a linear log-h code and each prompt's content (8 dims, as two models reading
+    the same prompts do), optionally unit-word offsets and a per-horizon feature; each model has its own random
+    rotation and its own row noise."""
+    rng = np.random.default_rng(seed)
+    rows = [it for it in items if it["set"] == "S"]
+    log_h = np.array([it["log_h"] for it in rows])
+    grid, horizon = np.unique(np.round(log_h, 6), return_inverse=True)
+    units = np.array([it["phrase"].split()[-1].rstrip("s") for it in rows])
+    offset = {u: rng.normal(size=3) * 1.5 for u in np.unique(units)}
+    feature = rng.normal(size=(len(grid), 3)) * 1.5
+    content = rng.normal(size=(len(rows), 8))
+    models = {}
+    for name in ("A", "B"):
+        latent = np.zeros((len(rows), 15))
+        latent[:, 0] = log_h
+        latent[:, 7:] = content
+        if unit_offsets:
+            latent[:, 1:4] = [offset[u] for u in units]
+        if shared_extra:
+            latent[:, 4:7] = feature[horizon]
+        rotation = np.linalg.qr(rng.normal(size=(d, 15)))[0].T          # [15, d], its own per model
+        states = latent @ rotation + noise * rng.normal(size=(len(rows), d))
+        models[name] = {"S": {"log_h": log_h, "ids": np.array([it["id"] for it in rows]),
+                              "states": np.repeat(states[:, None, None], len(FRACS), 1).repeat(3, 2)}}
+    return models
+
+
+@pytest.mark.parametrize("unit_offsets", [False, True])
+def test_a2_partial_fails_a_shared_log_h_code(items, unit_offsets):
+    """Two models that share only a log-h code, prompt content (and unit-word offsets) pass run 3's free-permutation
+    null by far, but not the partial test (p > 0.01 for each of 5 seeds; a calibrated test fails all 5 w.p. 0.95)."""
+    from plato import analyze
+    for seed in range(5):
+        models = planted_rsa_pair(items, unit_offsets=unit_offsets, shared_extra=False, seed=seed)
+        res = analyze.a2(models, {"A": FRACS[0], "B": FRACS[0]}, np.random.default_rng(0), n_perm=100)
+        pair = res["A|B"]
+        assert pair["rho"] > pair["null99"] + 0.3                   # the old test passes trivially
+        assert pair["partial_p"] > 0.01
+    assert res["models"]["A"]["rsa_logh"] > 0.5
+    assert res["units"] == {"day": 4, "hour": 8, "minute": 9, "month": 6, "second": 4, "week": 4, "year": 13}
+    assert res["partial_horizons"] == 47                            # "23 months" has 3 prompts
+
+
+def test_a2_partial_passes_shared_structure_beyond_log_h(items):
+    from plato import analyze
+    for seed in range(3):
+        models = planted_rsa_pair(items, unit_offsets=True, shared_extra=True, seed=seed)
+        pair = analyze.a2(models, {"A": FRACS[0], "B": FRACS[0]}, np.random.default_rng(0), n_perm=100)["A|B"]
+        assert pair["partial_p"] < 0.01 and pair["partial_rho"] > 0.2
+
+
+def test_partial_distances_follow_the_states():
+    """PartialDesign's Gram-matrix distances equal the residual group centroids' cross-validated distances."""
+    from scipy.spatial.distance import squareform
+    from plato.analyze import GROUPS, PartialDesign, nuisance_basis
+    rng = np.random.default_rng(0)
+    rows = [it for it in inputs.horizon_items() if it["set"] == "S"]
+    log_h = np.round([it["log_h"] for it in rows], 6)
+    x = rng.normal(size=(len(rows), 6))
+    design = PartialDesign(log_h)
+    basis = nuisance_basis(design.grid, design.units)
+    group = lambda g: np.stack([x[np.flatnonzero(log_h == h)[g::GROUPS]].mean(0) for h in design.grid])
+    r1, r2 = (c - basis @ (basis.T @ c) for c in (group(0), group(1)))
+    i, j = 3, 30
+    raw = (r1[i] - r1[j]) @ (r2[i] - r2[j])
+    n1, n2 = design.sizes[0], design.sizes[1]
+    expected = raw / np.sqrt((1 / n1[i] + 1 / n1[j]) * (1 / n2[i] + 1 / n2[j]))
+    assert np.isclose(squareform(design.distances(x @ x.T, 0, 1))[i, j], expected)
+
+
+def test_within_unit_permutation_stays_inside_units():
+    from plato.analyze import within_unit_permutation
+    units = np.array(list("aaabbcccc"))
+    perms = [within_unit_permutation(units, np.random.default_rng(s)) for s in range(20)]
+    assert all((units[p] == units).all() and sorted(p) == list(range(9)) for p in perms)
+    assert any((p != np.arange(9)).any() for p in perms)
 
 
 # --- chat-anchor keys (PlatoKeySpec.md §9) -------------------------------------------------------------------
@@ -315,6 +429,47 @@ def test_chat_states_on_a_tiny_model(tiny, tmp_path, monkeypatch):
     for i, row in enumerate(rows):
         missing = [k < 0 for k in inputs.encode_chat_anchor(tok, row)["keys"]]
         assert all((z["states"][i, :, p] == 0).all() == miss for p, miss in enumerate(missing))
+
+
+# --- run 4's box driver (PlatoKeySpec.md §10) ------------------------------------------------------------------
+
+def run_driver4(tmp_path, out):
+    import os
+    import subprocess
+    import time
+    from pathlib import Path
+    driver = Path(__file__).resolve().parents[1] / "plato" / "box_driver4.sh"
+    env = {**os.environ, "DRY_RUN": "1", "PLATO_OUT": str(out), "PLATO_MODELS": str(tmp_path / "models"),
+           "PLATO_PYTHON": "python", "HF_HOME": str(tmp_path / "hf")}
+    return subprocess.run(["bash", str(driver), str(int(time.time()) + 3 * 3600)], env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def test_box_driver4_dry_run_wiring_and_resume(tmp_path):
+    out = tmp_path / "plato5"
+    first = run_driver4(tmp_path, out)
+    assert first.returncode == 0, first.stdout + first.stderr
+    dry = [line for line in first.stdout.splitlines() if line.startswith("DRY: ")]
+    extracts = [line for line in dry if "-m plato.extract" in line]
+    steers = [line for line in dry if "-m plato.steer" in line]
+    names = ["Qwen3-8B", "gemma-2-9b-it", "phi-4", "Mistral-7B-Instruct-v0.3", "granite-3.3-8b-instruct", "Qwen3-14B"]
+    assert [line.split("--model ")[1].split()[0] for line in extracts] == [str(tmp_path / "models" / n) for n in names]
+    assert all(f"--out {out} --sets facts,text,chat,S,N,I,SD > {out}/logs/extract_" in line for line in extracts)
+    expected = [(n, key) for n in names[1:] for key in ("text", "chat")]
+    assert [(line.split("--recipient ")[1].split()[0].split("/")[-1], line.split("--key ")[1].split()[0])
+            for line in steers] == expected
+    assert all(f"--out {out} --source Qwen3-8B" in line and "--b1-only --deadline" in line for line in steers)
+    assert "plato4" not in first.stdout
+    assert dry[-1].startswith(f"DRY: timeout 1800 python -m plato.analyze {out} --skip-a3")
+    assert len(list((out / "done").iterdir())) == 6 + 10
+    assert not list((tmp_path / "models").iterdir())               # every model dropped after use
+    again = run_driver4(tmp_path, out)                              # resumed: nothing left but the analysis
+    assert again.returncode == 0
+    assert [line for line in again.stdout.splitlines() if line.startswith("DRY: ")] == [dry[-1]]
+
+
+def test_box_driver4_refuses_run3_results(tmp_path):
+    assert run_driver4(tmp_path, tmp_path / "plato4").returncode == 2
 
 
 # --- the verified ModelScope fetch ---------------------------------------------------------------------------
