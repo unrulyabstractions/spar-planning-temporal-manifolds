@@ -61,6 +61,14 @@ horizon order, ρ = 0.97, but the mapped curve was 0.43× as steep as Gemma's an
 - " years" is the last site token for every rewritten prompt in both tokenizers (preflight on the box).
 - With the same model as source and recipient (CPU test, tiny model), the bridge's replace rows equal Alan's.
 
+- **Thresholds fixed 2026-12-06, before launch** (set during implementation, before any output): "to bf16 noise"
+  means the largest per-target relative error ‖ours − m1‖/‖m1‖ ≤ 0.02; "reproduces 90.5%" means 0.905 lies inside
+  this run's 95% interval for `replace`. If the deadline leaves fewer null draws than planned (19, or 9 after the §7
+  drop), the §5 verdict is reported as undecided, not as pass or fail.
+- **Implementation notes:** Alan's stage runs with `--n-shuffles 0` (no `shuffleNN` shift arms; they don't touch the
+  centroids or the reference arms). `pbank.local_model.model_revision` is patched at runtime to return None for a
+  local model directory (it raises with huggingface_hub 1.31); it only changes a provenance field.
+
 ## 7. Box and budget
 
 One A100 80 GB (NA/Europe), ~3.5 h estimated. Cap **$6** (spend before: $119.47 by `just burn`). GPU deadline
@@ -93,3 +101,8 @@ and launched after the forward run (it needs the Gemma layer-20 chat anchors the
 - **Box:** one A100 80 GB, models in the order Qwen3-8B, phi-4, Mistral; GPU deadline and hard self-stop set from the
   $6 cap at the rented $/hr; a recipient that cannot finish before the deadline is skipped and reported as not run.
   If the measured rate projects past the deadline, nulls drop to 9 per family as in §7.
+- **Decision 2026-12-06, before launch (Jared):** Mistral-7B-Instruct-v0.3 is not run. Its template and " years"
+  token pass, but pbank's `LocalChatModel` only knows Qwen's and Gemma's end-of-turn tokens, so Alan's stage can't
+  load it; per the rule above it is reported "not run, not adapted" (the driver still records its preflight). The
+  reverse run's recipients are Qwen3-8B (layer 12) and phi-4 (layer 13). Box: GPU deadline start + 4.0 h, hard stop
+  start + 4.4 h. `score --inclusion-rule` applies the inclusion rule above.

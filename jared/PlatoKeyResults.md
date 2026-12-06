@@ -223,12 +223,12 @@ same distribution (`analyze.random_key_rhos`; tested against drawn keys).
 
 ## B: steering from Qwen3-8B
 
-| Recipient, key | B1 swap: share of self-swap | p vs random key | p vs shuffled key | B2-B4 (6 tests each) |
-|---|---|---|---|---|
-| Gemma 4 31B, text (run 2) | 53% | < 1e-20 | < 1e-20 | 0 pass |
-| **Gemma 4 31B, chat** | **85%** (+7.5 of +8.8 logits) | 4e-4 | 2e-9 | 0 pass |
-| Olmo-3.1-32B, text | 46% (+0.09 of +0.20) | 0.07 | 2e-8 | 0 pass |
-| Olmo-3.1-32B, chat | none (self-swap +0.001) | 0.98 | 0.65 | 1 nominal (B4, layer 35) |
+| Recipient, key            | B1 swap: share of self-swap   | p vs random key | p vs shuffled key | B2-B4 (6 tests each)     |
+| ------------------------- | ----------------------------- | --------------- | ----------------- | ------------------------ |
+| Gemma 4 31B, text (run 2) | 53%                           | < 1e-20         | < 1e-20           | 0 pass                   |
+| **Gemma 4 31B, chat**     | **85%** (+7.5 of +8.8 logits) | 4e-4            | 2e-9              | 0 pass                   |
+| Olmo-3.1-32B, text        | 46% (+0.09 of +0.20)          | 0.07            | 2e-8              | 0 pass                   |
+| Olmo-3.1-32B, chat        | none (self-swap +0.001)       | 0.98            | 0.65              | 1 nominal (B4, layer 35) |
 
 - Key choices: Gemma B1 chat key, all positions, ridge 0.01, depth 0.2; Olmo B1 chat key, word ends, ridge 0.001,
   depth 0.4; Olmo text key, fact-swap test chose text anchors at 0.35.

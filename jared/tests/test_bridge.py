@@ -1,0 +1,411 @@
+"""The bridge (BridgeSpec.md, plato/bridge.py) on CPU: the key and its nulls, Alan's centroid stage run end to end
+on tiny random models of the real architectures (Qwen3, Gemma 4) behind their real tokenizers, the scoring on planted
+readouts, and the box driver's dry run."""
+
+import json
+import math
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from plato import bridge, inputs, keys
+from plato.rotation import map_states
+from test_plato import GEMMA, QWEN, tiny_model
+
+LIMIT, CENTROID_PROMPTS, LAYER = 6, 4, 2           # 6 items (3 pairs), 4 centroid prompts, layer 2 of 6
+
+
+# --- pieces --------------------------------------------------------------------------------------------------
+
+def test_mapping_commutes_with_the_mean():
+    rng = np.random.default_rng(0)
+    za, zb = rng.normal(size=(200, 12)), rng.normal(size=(200, 16))
+    states = rng.normal(size=(30, 12))
+    for key in (keys.fit({"map": "rotation"}, za, zb), keys.fit({"map": "linear", "ridge": 0.01}, za, zb)):
+        assert np.allclose(map_states(key, states.mean(0, keepdims=True))[0], map_states(key, states).mean(0))
+
+
+def test_shuffled_orders_are_never_the_identity():
+    for seed in range(500):
+        perm = bridge.shuffled_order(25, seed)
+        assert sorted(perm) == list(range(25)) and (perm != np.arange(25)).any()
+    assert (bridge.shuffled_order(2, 0) == [1, 0]).all()          # n = 2 has one non-identity order
+    assert (bridge.shuffled_order(25, 3) == bridge.shuffled_order(25, 3)).all()
+
+
+def test_reduced_k_follows_the_projection():
+    now, deadline = 1000.0, 1000.0 + 3600
+    assert bridge.reduced_k(19, 2, 300, now, deadline) == 9        # 17 more pairs x 5 min > 1 h
+    assert bridge.reduced_k(19, 2, 200, now, deadline) == 19       # 17 x 200 s < 1 h
+    assert bridge.reduced_k(19, 12, 1000, now, deadline) == 12     # never below the pairs already started
+    assert bridge.reduced_k(9, 2, 1e6, now, deadline) == 9
+
+
+def test_alan_args_are_mains_own_defaults():
+    args = bridge.alan_args(bridge.alan_argv("some/model", Path("/tmp/x"), "q8", 12))
+    assert args.site_layers == [12] and args.tag == "q8" and args.absolute and args.stages == ["centroids"]
+    assert args.centroid_split == "extraction" and args.bank == bridge.BANK and args.centroid_bank == bridge.CENTROID_BANK
+    assert args.controls is None and args.n_shuffles == 0 and not args.extra_arms and not args.gen_check and not args.damage
+    assert (args.batch, args.meta_out, args.template) == (50, "meta_expq8.json", "bank")   # main()'s defaults
+    with pytest.raises(SystemExit):
+        bridge.alan_args(["--model", "m"])                          # main()'s own checks: --out is required
+
+
+def test_preflight_on_both_real_tokenizers(tmp_path):
+    for name in (QWEN, GEMMA):
+        tok_dir = _cached_snapshot(name)
+        assert bridge.preflight(tok_dir, tmp_path), json.loads(next(tmp_path.glob("preflight_*.json")).read_text())
+    result = json.loads((tmp_path / f"preflight_{Path(_cached_snapshot(GEMMA)).name}.json").read_text())
+    assert result["n_items"] == 200 and result["n_rewrites_checked"] == 25 * (200 + result["n_centroid_bank_prompts"])
+
+
+def test_preflight_reports_a_model_pbank_cannot_load(tmp_path):
+    """Mistral-7B-Instruct-v0.3: its template renders the bank's prompts and " years" is last, but pbank's
+    LocalChatModel knows no end-of-turn token for it, so Alan's stage cannot load it (§8: not run, not adapted)."""
+    tok_dir = _cached_snapshot("mistralai/Mistral-7B-Instruct-v0.3")
+    assert not bridge.preflight(tok_dir, tmp_path)
+    result = json.loads((tmp_path / f"preflight_{Path(tok_dir).name}.json").read_text())
+    assert result["chat_template_renders"] and result["n_failures"] == 0 and not result["pbank_end_of_turn_known"]
+
+
+def _cached_snapshot(name):
+    from huggingface_hub import snapshot_download
+    return snapshot_download(name, local_files_only=True, allow_patterns=["*.json", "*.jinja", "*.model", "*.txt"])
+
+
+# --- Alan's stage end to end on tiny models ------------------------------------------------------------------
+
+class TinyChatModel:
+    """Stands in for pbank's LocalChatModel: a tiny random model behind the real tokenizer and chat template."""
+
+    def __init__(self, model_id, allow_offload=False):
+        from transformers import AutoTokenizer
+        self.model_id = model_id
+        self.tok = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+        self.tok.padding_side = "left"
+        self.model = tiny_model(model_id)
+        self.input_device = "cpu"
+
+    chat_text = bridge.local_model.LocalChatModel.chat_text
+
+    def describe(self):
+        return {"model_id": self.model_id, "tiny": True}
+
+
+def write_base_replies(out, model_id):
+    """A random model does not answer "I choose: <label>", so the unedited generation the stage reads its openings
+    from is written beforehand (Session uses a saved one): items alternate near and far."""
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+    recs = [r for r in bridge.read_jsonl(bridge.BANK / "prompts.jsonl") if r["split"] == "verification"][:LIMIT]
+    replies = []
+    for n, r in enumerate(recs):
+        far = r["labels"][1] if r["near_first"] else r["labels"][0]
+        label = far if n % 2 else next(q for q in r["labels"] if q != far)
+        answer = f"I choose: {label} My reasoning: none."
+        replies.append({"answer": answer, "choice": "far" if label == far else "near", "status": "ok",
+                        "n_generated": 9, "generated_ids": tok(answer, add_special_tokens=False)["input_ids"]})
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "generation.jsonl").write_text(json.dumps({"arm": "unsteered", "layer": None, "replies": replies}) + "\n")
+
+
+STEER_ARGS = ["--limit", str(LIMIT), "--centroid-prompts", str(CENTROID_PROMPTS), "--batch", "8"]
+
+
+@pytest.fixture(scope="module")
+def runs(tmp_path_factory):
+    """Source runs of tiny Qwen3 (A) and tiny Gemma 4 (B), and recipient runs A -> A, A -> B and B -> A."""
+    import torch
+    threads = torch.get_num_threads()
+    torch.set_num_threads(4)                    # tiny matrices: more threads only contend (14 threads: 25x slower)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(bridge.steer_horizon, "LocalChatModel", TinyChatModel)
+    rows = inputs.chat_anchor_rows()[::40]                     # 65 anchors, 52 for training: rank > d = 64
+    mp.setattr(inputs, "chat_anchor_rows", lambda: rows)
+    root = tmp_path_factory.mktemp("bridge")
+    models = {"A": QWEN, "B": GEMMA}
+    for name, model in models.items():
+        write_base_replies(root / f"src_{name}", model)
+        bridge.run_source(model, root / f"src_{name}", f"s{name}", LAYER, STEER_ARGS)
+    for src, rec, k in (("A", "A", 2), ("A", "B", 1), ("B", "A", 1)):
+        out = root / f"rec_{src}{rec}"
+        write_base_replies(out, models[rec])
+        assert bridge.run_recipient(models[rec], out, f"s{src}", root / f"src_{src}" / f"centroids_s{src}.npz",
+                                    f"L{LAYER:02d}", root / f"src_{src}" / f"anchors_L{LAYER}.npz", LAYER,
+                                    nulls=k, extra=STEER_ARGS)
+    yield root, mp
+    mp.undo()
+    torch.set_num_threads(threads)
+
+
+def rows_of(out, exp="pk"):
+    return [r for r in bridge.read_jsonl(out / "readout.jsonl") if r["exp"] == exp]
+
+
+def by_arm(rows, arm):
+    return {r["x"]: np.array(r["y"], float) for r in rows if r["arm"] == arm}
+
+
+def test_anchors_round_trip_through_chat_pairs(runs):
+    root, _ = runs
+    z = bridge.load_anchors(root / "src_A" / f"anchors_L{LAYER}.npz")
+    assert list(z["fracs"]) == [bridge.KEY_FRAC] and int(z["layer"]) == LAYER and z["states"].shape[1:3] == (1, 6)
+    za, zb = keys.chat_pairs({"chat": z}, {"chat": z}, bridge.KEY_FRAC, keys.SUBSETS["words"], train=True)
+    assert len(za) > 64 and np.array_equal(za, zb)
+
+
+def test_identity_bridge_reproduces_alans_replace(runs):
+    """§6: the same model as source and recipient, with the key keys.choose fits on its own anchors (the
+    identity), gives replace rows equal to Alan's replace rows."""
+    root, _ = runs
+    out = root / "rec_AA"
+    key = {k: v.astype(np.float64) for k, v in np.load(out / "key_sA.npz").items()}
+    src = np.load(root / "src_A" / "centroids_sA.npz")[f"L{LAYER:02d}"]
+    assert np.allclose(map_states(key, src), src, atol=1e-4 * np.abs(src).max())
+    assert np.array_equal(np.load(out / "centroids_pk.npz")[f"L{LAYER:02d}"], src)   # same centroids, two processes
+    rows = rows_of(out)
+    ours, alans = by_arm(rows, "replace_sA"), by_arm(rows, "replace")
+    assert sorted(ours) == sorted(alans) == bridge.TARGETS
+    unedited = np.array(next(r for r in bridge.read_jsonl(out / "readout.jsonl") if r["arm"] == "unsteered")["y"])
+    effect = max(np.abs(alans[t] - unedited).max() for t in bridge.TARGETS)    # what replace does at all
+    gap = max(np.abs(ours[t] - alans[t]).max() for t in bridge.TARGETS)
+    assert effect > 1e-3 and gap < 1e-3 * effect, (effect, gap)
+    # and the arms are all there: primary, secondary, two draws of each null family, 25 targets each
+    for arm in ("replace_sA", "moveto_sA", "shufmap0", "shufmap1", "shufkey0", "shufkey1"):
+        assert sorted(by_arm(rows, arm)) == bridge.TARGETS, arm
+    # moveto of an identity map is Alan's moveto
+    for t in bridge.TARGETS:
+        assert np.allclose(by_arm(rows, "moveto_sA")[t], by_arm(rows, "moveto")[t], atol=1e-4)
+    assert not np.allclose(by_arm(rows, "shufmap0")[1.0], ours[1.0], atol=1e-4)
+
+
+def test_null_keys_differ_from_the_real_key(runs):
+    root, _ = runs
+    out = root / "rec_AA"
+    src = {"chat": bridge.load_anchors(root / "src_A" / f"anchors_L{LAYER}.npz")}
+    rec = {"chat": bridge.load_anchors(out / f"anchors_L{LAYER}.npz")}
+    choice = json.loads((out / "key_sA.json").read_text())["choice"]
+    za, zb = keys.chat_pairs(src, rec, bridge.KEY_FRAC, keys.SUBSETS[choice["positions"]], train=True)
+    real = keys.fit(choice, za, zb)
+    centroids = np.load(root / "src_A" / "centroids_sA.npz")[f"L{LAYER:02d}"]
+    mapped = map_states(real, centroids)
+    for j in range(5):
+        null = map_states(bridge.shuffled_anchor_key(choice, za, zb, j), centroids)
+        assert np.linalg.norm(null - mapped) > 0.1 * np.linalg.norm(mapped - mapped.mean(0))
+    assert np.array_equal(map_states(bridge.shuffled_anchor_key(choice, za, zb, 3), centroids),
+                          map_states(bridge.shuffled_anchor_key(choice, za, zb, 3), centroids))
+
+
+def test_swapped_roles_across_architectures(runs):
+    """Qwen3 centroids into Gemma 4 and Gemma 4 centroids into Qwen3: the same code, other widths."""
+    root, _ = runs
+    for src, rec, d_rec in (("A", "B", 64), ("B", "A", 64)):
+        out = root / f"rec_{src}{rec}"
+        mapped = np.load(out / f"mapped_s{src}.npz")
+        assert mapped["mapped"].shape == (25, d_rec)
+        rows = rows_of(out)
+        for arm in (f"replace_s{src}", f"moveto_s{src}", "shufmap0", "shufkey0", "replace", "moveto", "own"):
+            assert sorted(by_arm(rows, arm)) == bridge.TARGETS, (src, rec, arm)
+        record = json.loads((out / f"bridge_s{src}.json").read_text())
+        assert record["k_final"] == 1 and not record["stopped_at_deadline"]
+    # a source's anchors and a recipient's own anchors at the same model are the same file format and values
+    a_src = bridge.load_anchors(root / "src_A" / f"anchors_L{LAYER}.npz")
+    a_rec = bridge.load_anchors(root / "rec_BA" / f"anchors_L{LAYER}.npz")
+    assert np.array_equal(a_src["states"], a_rec["states"])
+
+
+def test_resume_skips_done_arms_and_deadline_stops_new_ones(runs):
+    root, _ = runs
+    out = root / "rec_AA"
+    before = (out / "readout.jsonl").read_text()
+    args = (QWEN, out, "sA", root / "src_A" / "centroids_sA.npz", f"L{LAYER:02d}",
+            root / "src_A" / f"anchors_L{LAYER}.npz", LAYER)
+    assert bridge.run_recipient(*args, nulls=2, extra=STEER_ARGS)               # resumed: every row is there
+    assert (out / "readout.jsonl").read_text() == before
+    assert not bridge.run_recipient(*args, nulls=3, deadline=time.time() - 1, extra=STEER_ARGS)
+    assert (out / "readout.jsonl").read_text() == before                         # shufmap2 never started
+    record = json.loads((out / "bridge_sA.json").read_text())
+    assert record["stopped_at_deadline"] and [a["arm"] for a in record["arms_run"]].count("shufmap1") == 1
+
+
+# --- scoring on planted readouts -------------------------------------------------------------------------------
+
+def planted_run(out, q8_follows, k=19, seed=0, replace_follows=0.9):
+    """A recipient run directory: 40 high-return items (20 pairs); replace follows 90% of targets, unedited half,
+    the nulls ~55%; replace_q8 follows q8_follows."""
+    rng = np.random.default_rng(seed)
+    out.mkdir(parents=True)
+    n = 40
+    d_far = 10 ** rng.uniform(0, 2, n)
+    items = [{"uid": f"u{i}", "pair_id": f"v{i // 2:03d}", "near_first": bool(i % 2), "regime": "both",
+              "rstar": 0.2, "l": float(rng.normal()), "d_far": float(d_far[i]), "selection_half": bool(i // 2 % 2)}
+             for i in range(n)]
+    (out / "items.jsonl").write_text("".join(json.dumps(it) + "\n" for it in items))
+    rows = [{"exp": "0", "arm": "unsteered", "layer": None, "x": 0.0, "where": "", "y": list(rng.normal(size=n))}]
+    sign = lambda t: np.sign(t - np.log10(d_far))
+
+    def arm(name, share, layer=20):
+        for t in bridge.TARGETS:
+            hit = rng.random(n) < share
+            y = np.where(hit, 1, -1) * sign(t) * rng.uniform(2, 6, n)
+            rows.append({"exp": "pk", "arm": name, "layer": layer, "x": t, "where": "last", "y": list(y)})
+    arm("replace", replace_follows)
+    arm("moveto", 0.85)
+    arm("text", 0.92, layer=None)
+    arm("replace_q8", q8_follows)
+    arm("moveto_q8", q8_follows)
+    for j in range(k):
+        arm(f"shufmap{j}", 0.55)
+        arm(f"shufkey{j}", 0.55)
+    (out / "readout.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (out / "bridge_q8.json").write_text(json.dumps({"k_planned": 19, "k_final": 19, "layer": 20}))
+    return out
+
+
+def test_score_passes_a_clear_transfer_and_fails_a_null_like_one(tmp_path):
+    families = dict(bridge.report_card.NULL_FAMILIES)
+    good = bridge.score(planted_run(tmp_path / "good", 0.8), "q8", "pk", 20, tmp_path / "good.json", B=300)
+    arm = good["arms"]["replace_q8"]
+    assert arm["transfers"] is True and arm["rule"]["nulls_complete"]
+    assert all(arm["rule"]["above_every_null"].values()) and arm["minus_unedited"]["lo"] > 0
+    assert all(arm["nulls"][f]["K"] == 19 and arm["nulls"][f]["p"] == pytest.approx(0.05) for f in bridge.BRIDGE_NULLS)
+    share = arm["transfer_share"]
+    assert 0.5 < share["est"] < 0.9 and share["lo"] < share["est"] < share["hi"] and arm["transfer_strength"] == "strong"
+    assert (tmp_path / "good" / "card_pk_q8_L20.md").read_text().count("shuffled map") >= 2
+    bad = bridge.score(planted_run(tmp_path / "bad", 0.55, seed=1), "q8", "pk", 20, tmp_path / "bad.json", B=300)
+    assert bad["arms"]["replace_q8"]["transfers"] is False
+    assert bad["arms"]["replace_q8"]["transfer_strength"] == "weak"
+    assert bridge.report_card.NULL_FAMILIES == families           # Augusto's module left as it was
+
+
+def test_inclusion_rule_scores_only_recipients_whose_own_edit_steers(tmp_path):
+    steers = bridge.score(planted_run(tmp_path / "a", 0.8), "q8", "pk", None, tmp_path / "a.json", B=300,
+                          inclusion_rule=True)
+    assert steers["layer"] == 20 and steers["inclusion"]["included"]                  # layer from bridge_q8.json
+    assert steers["inclusion"]["own_replace_minus_unedited"]["lo"] > 0 and steers["arms"]["replace_q8"]["transfers"]
+    flat = bridge.score(planted_run(tmp_path / "b", 0.8, replace_follows=0.5), "q8", "pk", None, tmp_path / "b.json",
+                        B=300, inclusion_rule=True)
+    assert not flat["inclusion"]["included"] and flat["inclusion"]["note"].startswith("own edit does not steer")
+    assert all(arm["transfers"] is None for arm in flat["arms"].values())
+    forward = bridge.score(tmp_path / "b", "q8", "pk", 20, tmp_path / "c.json", B=300)  # the forward run: no rule
+    assert "inclusion" not in forward and forward["arms"]["replace_q8"]["transfers"] is not None
+
+
+def test_score_leaves_the_rule_undecided_with_too_few_nulls(tmp_path):
+    out = planted_run(tmp_path / "short", 0.8, k=5)
+    assert bridge.score(out, "q8", "pk", 20, tmp_path / "r.json", B=200)["arms"]["replace_q8"]["transfers"] is None
+
+
+def test_score_validity_checks_from_files(tmp_path):
+    out = planted_run(tmp_path / "v", 0.8)
+    rng = np.random.default_rng(0)
+    c = rng.normal(size=(25, 32)) * 10
+    np.savez(out / "centroids_pk.npz", targets=np.array(bridge.TARGETS), L20=c)
+    np.savez(tmp_path / "m1_close.npz", targets=np.array(bridge.TARGETS), L20=c * (1 + 1e-3))
+    np.savez(tmp_path / "m1_far.npz", targets=np.array(bridge.TARGETS), L20=c + rng.normal(size=c.shape) * 2)
+    pre = tmp_path / "preflight_x.json"
+    pre.write_text(json.dumps({"tokenizer": "x", "ok": True, "n_failures": 0}))
+    r = bridge.score(out, "q8", "pk", 20, tmp_path / "r.json", m1=tmp_path / "m1_close.npz", preflights=[pre], B=200)
+    checks = r["validity"]["checks"]
+    assert checks["centroids_match_m1"]["holds"] and checks["years_last_token"]["holds"]
+    assert checks["replace_reproduces_main_run"]["holds"] == (checks["replace_reproduces_main_run"]["here"]["lo"]
+                                                               <= 0.905 <= checks["replace_reproduces_main_run"]["here"]["hi"])
+    r = bridge.score(out, "q8", "pk", 20, tmp_path / "r.json", m1=tmp_path / "m1_far.npz", preflights=[pre], B=200)
+    assert not r["validity"]["checks"]["centroids_match_m1"]["holds"] and not r["validity"]["all_hold"]
+
+
+# --- the box driver ------------------------------------------------------------------------------------------
+
+def run_driver(tmp_path, out):
+    driver = Path(__file__).resolve().parents[1] / "plato" / "box_driver_bridge.sh"
+    env = {**os.environ, "DRY_RUN": "1", "BRIDGE_OUT": str(out), "BRIDGE_MODELS": str(tmp_path / "models"),
+           "BRIDGE_PYTHON": "python", "HF_HOME": str(tmp_path / "hf")}
+    return subprocess.run(["bash", str(driver), str(int(time.time()) + 4 * 3600)], env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def test_box_driver_dry_run_steps_and_resume(tmp_path):
+    out = tmp_path / "bridge"
+    first = run_driver(tmp_path, out)
+    assert first.returncode == 0, first.stdout + first.stderr
+    dry = [line.split("DRY: ", 1)[1] for line in first.stdout.splitlines() if line.startswith("DRY: ")]
+    steps = [line.split("-m plato.bridge ")[1].split()[0] for line in dry if "-m plato.bridge " in line]
+    assert steps == ["preflight", "source", "recipient", "score"], dry
+    models = tmp_path / "models"
+    pre, source, recipient, score = [line for line in dry if "-m plato.bridge " in line]
+    assert f"--tokenizer {models}/Qwen3-8B google/gemma-4-31B-it" in pre
+    assert f"--model {models}/Qwen3-8B --out {out}/qwen --tag q8 --layer 12" in source
+    assert (f"--model {models}/gemma-4-31B-it --out {out}/gemma --tag q8 --layer 20 --exp pk --source-centroids "
+            f"{out}/qwen/centroids_q8.npz --source-centroid-key L12 --source-anchors {out}/qwen/anchors_L12.npz "
+            "--nulls 19 --deadline") in recipient
+    assert f"--run {out}/gemma --tag q8 --exp pk --layer 20" in score and f"--source-run {out}/qwen" in score
+    assert f"--result {out}/bridge_result.json" in score and "centroids_m1.npz" in score
+    assert any("hf_hub_download" in line and "main_20261204/centroids_m1.npz" in line for line in dry)
+    assert not list(models.iterdir())                              # both models dropped after use
+    again = run_driver(tmp_path, out)                              # resumed: only the score is left
+    assert again.returncode == 0
+    redo = [line for line in again.stdout.splitlines() if line.startswith("DRY: ") and "-m plato.bridge" in line]
+    assert len(redo) == 1 and " score " in redo[0]
+
+
+@pytest.mark.parametrize("name", ["plato6", "genpatch2", "main_20261204", "bridgeless/x"])
+def test_box_driver_refuses_other_runs_results(tmp_path, name):
+    assert run_driver(tmp_path, tmp_path / name).returncode == 2
+
+
+# --- the reverse run's driver (BridgeSpec.md §8) ---------------------------------------------------------------
+
+REVERSE = ["Qwen3-8B", "phi-4", "Mistral-7B-Instruct-v0.3"]
+
+
+def run_rev_driver(tmp_path, out, hours=4.0):
+    driver = Path(__file__).resolve().parents[1] / "plato" / "box_driver_bridge_rev.sh"
+    env = {**os.environ, "DRY_RUN": "1", "BRIDGE_OUT": str(out), "BRIDGE_MODELS": str(tmp_path / "models"),
+           "BRIDGE_PYTHON": "python", "HF_HOME": str(tmp_path / "hf"), "BRIDGE_SOURCE_DIR": str(tmp_path / "src")}
+    return subprocess.run(["bash", str(driver), str(int(time.time() + hours * 3600))], env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def bridge_steps(stdout):
+    dry = [line.split("DRY: ", 1)[1] for line in stdout.splitlines() if line.startswith("DRY: ")]
+    return [(line.split("-m plato.bridge ")[1].split()[0], line.split("--tokenizer " if " preflight " in line else
+             "--model " if " recipient " in line else "--run ")[1].split()[0].split("/")[-1]) for line in dry]
+
+
+def test_reverse_driver_dry_run_steps_and_resume(tmp_path):
+    out = tmp_path / "bridge_rev"
+    first = run_rev_driver(tmp_path, out)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert bridge_steps(first.stdout) == [(step, n) for n in REVERSE for step in ("preflight", "recipient", "score")]
+    dry = first.stdout
+    src = tmp_path / "src"
+    assert (f"--tag g4 --exp pk --source-centroids {src}/centroids_m1.npz --source-centroid-key L20 "
+            f"--source-anchors {src}/anchors_L20.npz --nulls 19 --deadline") in dry
+    assert "--layer" not in dry                     # round(n_layers / 3) from each config, in the recipient step
+    for n in REVERSE:
+        assert (f"score --run {out}/{n} --tag g4 --exp pk --inclusion-rule --preflight {out}/{n}/preflight_{n}.json "
+                f"--result {out}/{n}/bridge_result.json") in dry
+    assert "--m1" not in dry and "gemma" not in dry.lower()      # no Gemma GPU work, no main-run checks
+    assert not list((tmp_path / "models").iterdir())
+    again = run_rev_driver(tmp_path, out)
+    assert again.returncode == 0 and bridge_steps(again.stdout) == []
+
+
+def test_reverse_driver_skips_recipients_without_enough_time(tmp_path):
+    out = tmp_path / "bridge_rev"
+    done = run_rev_driver(tmp_path, out, hours=1.0)          # 60 min: Qwen and Mistral need 50, phi-4 75
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert {n for _, n in bridge_steps(done.stdout)} == {"Qwen3-8B", "Mistral-7B-Instruct-v0.3"}
+    skipped = json.loads((out / "phi-4" / "bridge_result.json").read_text())
+    assert skipped == {"recipient": "microsoft/phi-4", "tag": "g4", "not_run": "not enough time left before the GPU deadline"}
+    late = run_rev_driver(tmp_path, tmp_path / "bridge_rev2", hours=0.5)
+    assert bridge_steps(late.stdout) == [] and len(list((tmp_path / "bridge_rev2").glob("*/bridge_result.json"))) == 3
+
+
+@pytest.mark.parametrize("name", ["bridge", "plato6", "main_20261204"])
+def test_reverse_driver_refuses_other_runs_results(tmp_path, name):
+    assert run_rev_driver(tmp_path, tmp_path / name).returncode == 2
