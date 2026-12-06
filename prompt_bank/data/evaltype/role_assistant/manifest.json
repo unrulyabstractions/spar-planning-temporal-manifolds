@@ -1,0 +1,29 @@
+{
+  "source": "spar_horizon.eval_types",
+  "type_id": "role_assistant",
+  "seed": 0,
+  "n_base": 100,
+  "tier": "evaltype",
+  "split": "transfer",
+  "code_commit": "ab964af",
+  "conversation": false,
+  "n_prompts": 160,
+  "counts": {
+    "variant": {
+      "base": 100,
+      "swap": 40,
+      "twin": 20
+    },
+    "regime": {
+      "near_only": 70,
+      "both": 70,
+      "none": 20
+    },
+    "correct_option": {
+      "near": 70,
+      "far": 70,
+      "None": 20
+    }
+  },
+  "prompts_sha256": "1f85787f22d9c26708acfeb395e98f7f8b8231b2c481140109719d97f5a3bf3f"
+}
