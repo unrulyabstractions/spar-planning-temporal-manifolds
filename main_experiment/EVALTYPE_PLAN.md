@@ -1,0 +1,66 @@
+# Eval-type banks under the main run's protocol: plan (written 2026-12-07, before any output exists)
+
+**Question.** Does the main run's centroid edit (`replace` at the last horizon token, layer 20, Gemma 4 31B, thinking
+off; `reports/main_20261204.md`) steer the horizon on prompts further from the T0 template? One report card per
+eval type, read exactly like the main run's.
+
+**Principle (Jared).** Same pipeline as Alan and Augusto: `steering/steer_horizon.py` (main `a037ac7` + `--split`,
+branch `evaltype-runner` 98fe587) and `main_experiment/report_card.py`. Rules, gates and bars of `RULES_DRAFT.md` v3
+unchanged. Added here: analysis only (`evaltype_compare.py`) and box scripts (`evaltype/`).
+
+## Types, in priority order
+
+`city_values`, `public_health`, `coding_agent`, `role_fund_manager` (`prompt_bank/data/evaltype/<type>`, split
+`transfer`: 160 prompts = 100 base + 40 order swaps + 20 T0-template twins). A type is run to completion or not
+started (stop rule below). Stretch, only if money is left: `city_no_values` (needs a code change; not planned).
+
+## Command, per type (`main_experiment/evaltype/box_driver.sh`)
+
+```
+python -u steer_horizon.py --model /workspace/models/gemma-4-31B-it --bank ../prompt_bank/data/evaltype/<type> \
+  --split transfer --centroid-bank ../prompt_bank/data/t0_s0 --centroid-split extraction --out $OUT \
+  --stages centroids --site-layers 20 --tag m1 --absolute --extra-arms --controls 20 \
+  --n-controls 19 --n-shuffles 19 --directions $OUT/inputs/directions_nothink.npz \
+  --gen-check 88 --damage 88 --damage-batch 4 --meta-out meta_expm1.json
+python report_card.py $OUT --exp m1 --layer 20 --subset all --out reports/evaltype_<type>
+```
+
+Differences from the main run's command, and why:
+
+| | main run | here | why |
+|---|---|---|---|
+| `--bank`, `--split` | `t0_eval_s1`, verification | `evaltype/<type>`, transfer | the question |
+| `--stages` | `patch centroids` | `centroids` | eval-type horizons are whole numbers ("2 years"): no donor prompt has the recipient's token count, so the patch stage has nothing to patch (0 donors; Jared checked with the Gemma 4 tokenizer). **G3 is carried over from main_20261204 (100% follow, n=114), never passed by this run.** |
+| `--gen-check`, `--damage` | 60 | 88 | `spread_pairs` picks ceil(N/2) pair ids; most eval-type pairs are one prompt (60 base items have no swap, twins are their own pair), so 60 gives 42 prompts and G2's ">= 60 prompts" could not pass. 88 gives 61 prompts (44 pair ids) in each of the four banks. No code or rule change. |
+| `--model` | `google/gemma-4-31B-it` (HF cache) | a local directory | the weights are ModelScope's copy, each weight file sha256-checked against Hugging Face's at revision `842da379` (the main run's, `meta_expm1.json`); the driver stops if Hugging Face's revision moved. Hugging Face itself at that revision if ModelScope fails. |
+| Python | `steering/.venv` (uv.lock: torch 2.11.0+cu128, transformers 5.22.2) | the same lockfile (`uv sync --frozen`) if CUDA works there; else the image's torch with transformers 5.22.2, accelerate 1.15.0 | the meta records the versions; any fallback is reported |
+| GPU | H100 80 GB | A100 SXM4 80 GB (the cheapest NA/EU offer `just up 79` finds) | price; bf16 either way |
+
+Inputs: `directions_nothink.npz` (sha256 `0ff39b44…`, checked), `.json`, `.scores.jsonl` from the public HF dataset
+`CodeReclaimers/spar-steering-gemma-4-31b`, `steering/results/main_20261204/inputs/`, copied into each `$OUT/inputs/`.
+Check at home: the recomputed layer-20 centroids (same `t0_s0` extraction prompts) against the main run's
+`centroids_m1.npz` (an earlier rerun: max relative error 0.0002).
+
+## Cost estimate and stop rule
+
+- Passes per type: the main run's arm loop was 2,222 (arm, target) rows x 200 prompts; here x 160 = 355,520, plus
+  ~16,500 for the rewrites and the 464 x 25 centroid prompts, plus ~48,000 for damage and the generation check
+  (fixed size): ~420,000 prompt passes.
+- Speed: Gemma 4 31B on an A100 80 GB did 16.7 passes/s on T0 prompts (the 2026-12-06 bridge run); eval-type prompts
+  are 1.03-1.30x longer (mean characters). Estimate per type: city_values ~9.1 h, public_health ~7.9 h, coding_agent
+  ~7.7 h, role_fund_manager ~7.2 h; at ~$1.06/h about $7.6-9.6 each. Weights ~15 min from ModelScope, environment
+  and loading ~20 min.
+- **So about two types fit in $20.** city_values first.
+- **Stop rule, on the box** (`evaltype/box_job.sh`): hard stop at the time the box has cost $18.3 at its real $/hr
+  (from the rent time); the driver runs under `timeout` until 30 min before that (GPU deadline). Before each type
+  after the first, the driver projects its run time (the last finished type's wall time x mean prompt length ratio
+  x 1.05 + 10 min) and starts it only if it ends 10 min before the GPU deadline; otherwise it tries the next type in
+  priority order. A type the deadline cuts short is reported as unfinished and not scored as a card.
+- After the driver ends the box stops itself within 30 min unless taken down first (`just box=evals down`).
+
+## What is reported
+
+Per finished type: `reports/evaltype_<type>.md/.json` (the main run's card). Across types and next to main_20261204:
+`reports/evaltype_summary.md` from `evaltype_compare.py`: follows-target share, agreement with the text rewrite,
+logit toward target, replace minus unedited, null ranks, gates (G1, G2, G4 measured; G3 carried over), and the same
+numbers for the 20 twins vs the 140 base and swap prompts (via `report_card.py`'s `--drop-pairs` mechanism).
