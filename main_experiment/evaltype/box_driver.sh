@@ -93,7 +93,16 @@ if [ ! -e "$RES/done/model" ]; then
             && touch "$RES/done/model" || { stamp "no weights: stopping"; exit 1; }
     fi
 fi
-stamp "weights: $(du -sh "$MODEL" | cut -f1) in $MODEL"
+# The run names the model as the main run did (google/gemma-4-31B-it): pbank's model_revision() refuses a directory
+# path, so the checked files are placed as Hugging Face's cache snapshot of the main run's revision, read offline.
+SNAP=$HF_HOME/hub/models--google--gemma-4-31B-it/snapshots/$GEMMA_REVISION
+if [ ! -d "$SNAP" ]; then
+    mkdir -p "$(dirname "$SNAP")" "$HF_HOME/hub/models--google--gemma-4-31B-it/refs"
+    mv "$MODEL" "$SNAP" && printf %s "$GEMMA_REVISION" > "$HF_HOME/hub/models--google--gemma-4-31B-it/refs/main"
+fi
+export HF_HUB_OFFLINE=1
+MODEL=google/gemma-4-31B-it
+stamp "weights: $(du -shL "$SNAP" | cut -f1) in $SNAP (offline)"
 
 # 4. The types. The command is the main run's (EVALTYPE_PLAN.md) with: --bank the type, --split transfer, --stages
 #    centroids (no donor fits a whole-number horizon), --gen-check/--damage $GEN_N (61 prompts, as the main run's 60).
