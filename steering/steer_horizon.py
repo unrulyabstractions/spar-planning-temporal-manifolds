@@ -9,7 +9,7 @@ stopped run resumes, and a later process can add stages to the same directory (g
 
 Preparation (always):
 
-  items     the bank's verification prompts as items (steer/items.py), with donor prompts: the same text with
+  items     the bank's verification prompts (--split) as items (steer/items.py), with donor prompts: the same text with
             another horizon number written in the same tokens. Written to items.jsonl. --template renders the
             prompts in another wording; the bank is not changed.
   base      unedited greedy generation of every item. The reply's opening tokens ("I choose:") and the label tokens
@@ -144,7 +144,9 @@ class Session:
     # -- preparation -------------------------------------------------------------------------------------------------
 
     def prepare_items(self) -> None:
-        recs = [r for r in read_jsonl(self.args.bank / "prompts.jsonl") if r["split"] == "verification"][:self.args.limit]
+        recs = [r for r in read_jsonl(self.args.bank / "prompts.jsonl") if r["split"] == self.args.split][:self.args.limit]
+        if not recs:
+            raise SystemExit(f"no {self.args.split} prompts in {self.args.bank}")
         try:
             self.items = [build_item(self.lcm.tok, self.run.chat_text, r, self.args.template, self.args.donor_fallback)
                           for r in recs]
@@ -154,7 +156,7 @@ class Session:
         self.N = len(items)
         self.all_n = list(range(self.N))
         counts = Counter(name for it in items for name in it["donors"])
-        log(f"items: {self.N} verification prompts; donors with the same token count: {dict(counts)}; "
+        log(f"items: {self.N} {self.args.split} prompts; donors with the same token count: {dict(counts)}; "
             f"horizon tokens per prompt {dict(sorted(Counter(len(it['token_indices']) for it in items).items()))}")
         with open(self.out / "items.jsonl", "w") as f:
             for it in items:
@@ -837,7 +839,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", default="google/gemma-4-31B-it")
     p.add_argument("--bank", type=Path, default=HERE.parent / "prompt_bank" / "data" / "t0_s0",
-                   help="bank directory; its verification split is used")
+                   help="bank directory; its --split prompts are used")
+    p.add_argument("--split", default="verification",
+                   help="the bank split used as items: verification (T0 banks) or transfer (prompt_bank/data/evaltype)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--stages", nargs="+", choices=STAGES, default=["patch", "generate"])
     p.add_argument("--directions", type=Path,
@@ -846,7 +850,7 @@ def main() -> None:
     p.add_argument("--batch", type=int, default=50, help="prompts per readout pass")
     p.add_argument("--gen-batch", type=int, default=32)
     p.add_argument("--max-new", type=int, default=80)
-    p.add_argument("--limit", type=int, help="only the first N verification prompts (smoke tests)")
+    p.add_argument("--limit", type=int, help="only the first N --split prompts (smoke tests)")
     p.add_argument("--template", choices=TEMPLATES, default="bank", help="the wording the prompts are rendered in")
     p.add_argument("--donor-fallback", action="store_true",
                    help="try 1 to 3 decimals for a donor horizon (tokenizers without one token per digit)")

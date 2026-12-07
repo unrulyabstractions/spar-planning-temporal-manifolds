@@ -60,6 +60,14 @@ def test_bank_facts():
     assert selection_half(rec) and not selection_half({"pair_id": "v018"})
 
 
+def test_selection_half_of_eval_type_pair_ids():
+    # eval-type banks (prompt_bank/data/evaltype): an item's base, swap and twin share its number
+    assert selection_half({"pair_id": "city_values_017"}) and selection_half({"pair_id": "city_values_017_twin"})
+    assert not selection_half({"pair_id": "coding_agent_000"}) and not selection_half({"pair_id": None})
+    with pytest.raises(ValueError):
+        selection_half({"pair_id": "no_number"})
+
+
 def test_with_horizon_changes_only_the_span():
     item = {"text": "pick over: 7 years. Go.", "span": [11, 18]}
     assert item["text"][11:18] == "7 years"

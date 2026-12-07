@@ -21,6 +21,7 @@ Records are the bank's rows as dicts (pbank.records.read_jsonl of prompts.jsonl)
 from __future__ import annotations
 
 import math
+import re
 from typing import Callable
 
 import numpy as np
@@ -47,8 +48,14 @@ def log_ratio(rec: dict) -> float:
 
 
 def selection_half(rec: dict) -> bool:
-    """Verification pairs with an odd pair number. False for a prompt that is not in a pair (other splits)."""
-    return rec["pair_id"] is not None and int(rec["pair_id"].lstrip("v")) % 2 == 1
+    """Pairs with an odd pair number: the number in the pair id ("v017"; an eval-type bank's "city_values_017" and its
+    twin "city_values_017_twin"). False for a prompt that is not in a pair (other splits)."""
+    if rec["pair_id"] is None:
+        return False
+    number = re.search(r"\d+", rec["pair_id"])
+    if number is None:
+        raise ValueError(f"pair id {rec['pair_id']!r} has no number")
+    return int(number.group()) % 2 == 1
 
 
 # ---- wordings ------------------------------------------------------------------------------------------------------
