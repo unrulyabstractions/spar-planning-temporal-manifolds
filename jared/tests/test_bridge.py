@@ -271,7 +271,10 @@ def test_load_saved_key_refuses_anything_but_the_saved_mapping(runs, tmp_path):
     for name in ("key_sA.json", "key_sA.npz", "mapped_sA.npz"):
         (tmp_path / name).write_bytes((forward / name).read_bytes())
     z = dict(np.load(tmp_path / "mapped_sA.npz"))
-    z["mapped"] = z["mapped"] + 1e-9
+    z["mapped"] = z["mapped"] * (1 + 1e-15)                                        # rounding: accepted, and the
+    np.savez(tmp_path / "mapped_sA.npz", **z)                                       # saved vectors are what is used
+    assert np.array_equal(bridge.load_saved_key(tmp_path, "sA", LAYER, points)[1], z["mapped"])
+    z["mapped"] = z["mapped"] * (1 + 1e-6)
     np.savez(tmp_path / "mapped_sA.npz", **z)
     with pytest.raises(SystemExit):
         bridge.load_saved_key(tmp_path, "sA", LAYER, points)                        # another key's mapping

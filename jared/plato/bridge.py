@@ -87,6 +87,7 @@ RATE_WINDOW_S = 600       # §7: the null rate is measured over the first 10 min
 MAIN_RUN_REPLACE = 0.905  # §1: main run m1, Gemma's own replace at layer 20
 CENTROID_MATCH = 0.02     # §6 "to bf16 noise": largest per-target |ours - m1| / |m1| allowed (fixed before the run)
 BRIDGE_NULLS = {"shuffled map": r"shufmap\d+", "shuffled key": r"shufkey\d+"}
+RELOAD_TOL = 1e-9         # BridgeEvalsSpec.md §3: a reused key must give back its mapped centroids to rounding
 
 
 # pbank's model_revision is documented to return None for a local directory, but huggingface_hub 1.x raises on a
@@ -181,8 +182,11 @@ def load_anchors(path) -> dict:
 
 def load_saved_key(run_dir: Path, tag: str, layer: int, points: np.ndarray) -> tuple[dict, np.ndarray]:
     """An earlier recipient run's key (key_<tag>.json/.npz) and its mapped centroids (mapped_<tag>.npz), for the same
-    source centroids `points`. The key was fit in float32 and saved as float32, so it maps `points` to exactly the
-    saved mapped centroids; anything else means another key or other source centroids, and the step stops."""
+    source centroids `points`. The saved mapped centroids are returned as they are: the edit writes the very vectors
+    the earlier run wrote. The key was fit in float32 and saved as float32, so mapping `points` through it again gives
+    them back up to the float64 product's rounding, which depends on the machine's BLAS (bit-equal on the laptop, not
+    on the box); a reload further off than RELOAD_TOL (relative) means another key or other source centroids, and the
+    step stops."""
     run_dir = Path(run_dir)
     meta = json.loads((run_dir / f"key_{tag}.json").read_text())
     if meta["recipient_layer"] != layer:
@@ -191,10 +195,14 @@ def load_saved_key(run_dir: Path, tag: str, layer: int, points: np.ndarray) -> t
         key = {k: z[k].astype(np.float64) for k in z.files}
     with np.load(run_dir / f"mapped_{tag}.npz") as z:
         saved_source, saved_mapped = z["source"], z["mapped"]
-    mapped = map_states(key, points)
-    if not (np.array_equal(saved_source, points) and np.array_equal(mapped, saved_mapped)):
-        raise SystemExit(f"{run_dir}: the saved key does not reproduce mapped_{tag}.npz from these source centroids")
-    return {"choice": meta["choice"], "table": meta["table"], "key": key}, mapped
+    again = map_states(key, points)
+    error = float(np.linalg.norm(again - saved_mapped) / np.linalg.norm(saved_mapped))
+    print(f"bridge: reused key from {run_dir}; reload vs saved mapped centroids: relative error {error:.1e}, "
+          f"bit-equal {np.array_equal(again, saved_mapped)}", flush=True)
+    if not (np.array_equal(saved_source, points) and error <= RELOAD_TOL):
+        raise SystemExit(f"{run_dir}: the saved key does not reproduce mapped_{tag}.npz from these source centroids "
+                         f"(relative error {error:.1e})")
+    return {"choice": meta["choice"], "table": meta["table"], "key": key, "reload_relative_error": error}, saved_mapped
 
 
 def shuffled_order(n: int, seed: int) -> np.ndarray:
@@ -337,7 +345,8 @@ def run_recipient(model, out: Path, tag: str, source_centroids, source_key: str,
     (out / f"key_{tag}.json").write_text(json.dumps(
         {"choice": chosen["choice"], "table": chosen["table"], "frac": KEY_FRAC, "criterion": "words",
          "source_layer": int(src["chat"]["layer"]), "recipient_layer": layer,
-         "reused_from": None if reuse is None else str(reuse)}, indent=1) + "\n")
+         "reused_from": None if reuse is None else str(reuse),
+         "reload_relative_error": chosen.get("reload_relative_error")}, indent=1) + "\n")
     np.savez(out / f"mapped_{tag}.npz", targets=targets, mapped=mapped, source=points)
     print(f"bridge: key {chosen['choice']}; mapped {len(targets)} centroids into {mapped.shape[1]} dims", flush=True)
     save(record)

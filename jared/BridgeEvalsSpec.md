@@ -111,3 +111,13 @@ the time the box's spend reaches $17 at the rented $/hr, hard self-stop at $18, 
 (`autoresearch/box_genpatch_job.sh`, grace 20 min). Estimate at the forward run's rates: ~3.4 h per type at K = 19
 (~2.1 h at K = 9) plus ~0.5 h setup and download: ~14 h, ~$14 at $1.0/h. Raw outputs synced to
 `~/SPAR/results/platoev/`; nothing uploaded.
+
+## 10. Implementation note, 2026-12-07, after a failed first launch and before any bridge output
+
+The first launch (box `platoev`, 20:28 UTC) stopped every type at the reuse check: on the box, mapping the saved
+Qwen centroids through the saved key did not give back `mapped_q8.npz` bit for bit (it does on the laptop; the
+float64 product's last bits depend on the machine's BLAS). No arm had run (only Alan's unedited generation and
+readout). Fix, nothing else changed: `replace_q8` now writes the saved `mapped_q8.npz` vectors themselves (so the
+object is the forward run's to the bit), and the reload must match them to a relative error ≤ 1e-9 (logged; a
+different key or different source centroids is off by many orders more). §3's "exactly" is read accordingly. The
+GPU deadline and hard stop are recomputed from the $20 cap less what the first launch spent.
