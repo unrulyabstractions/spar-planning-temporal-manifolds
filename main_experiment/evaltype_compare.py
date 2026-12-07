@@ -1,0 +1,150 @@
+"""One table across eval types, next to the main run: the report card's headline numbers per type, and the same numbers
+for each type's 20 T0-template twins vs its 140 base and order-swap prompts. Added analysis only: every number comes
+from report_card.py's own scoring (`Run`, `score`), and the twin / base-swap rows use its `drop_pairs` mechanism.
+
+    python evaltype_compare.py --main reports/main_20261204.json \
+        --run city_values=../results/evals/evals/city_values --run public_health=... --out reports/evaltype_summary
+
+Twins are the items whose pair id ends in "_twin" (prompt_bank/data/evaltype/README.md). G3 cannot be measured on these
+banks (no donor prompt fits a whole-number horizon, so the patch stage is not run); its row is the main run's,
+labelled as carried over.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import report_card as rc
+
+REPLACE_NULLS = ("random (replace-sized)", "shuffled curve (replace form)")    # C1's families (RULES_DRAFT.md)
+MOVETO_NULLS = ("random (size-matched)", "shuffled curve")
+
+
+def is_twin(pair_id: str) -> bool:
+    return pair_id.endswith("_twin")
+
+
+def card(run_dir: Path, subset: str, B: int) -> dict:
+    """The report card (as its JSON) of one run on all prompts, the twins only, or the base and swap prompts only."""
+    pairs = {it["pair_id"] for it in rc.read_jsonl(Path(run_dir) / "items.jsonl")}
+    drop = {"all": [], "twins": sorted(p for p in pairs if not is_twin(p)),
+            "base+swap": sorted(p for p in pairs if is_twin(p))}[subset]
+    run = rc.Run(run_dir, "m1", 20, subset="all", drop_pairs=drop)
+    return json.loads(rc.to_json(rc.score(run, B=B)))
+
+
+def pct(s: dict | None) -> str:
+    return "-" if s is None else f"{100 * s['est']:.1f} [{100 * s['lo']:.1f}, {100 * s['hi']:.1f}]"
+
+
+def pts(s: dict | None) -> str:
+    return "-" if s is None else f"{100 * s['est']:+.1f} [{100 * s['lo']:+.1f}, {100 * s['hi']:+.1f}]"
+
+
+def logit(s: dict | None) -> str:
+    return "-" if s is None else f"{s['est']:+.1f} [{s['lo']:+.1f}, {s['hi']:+.1f}]"
+
+
+def null_cell(c: dict, arm: str, families) -> str:
+    """'p p' (one per family; 0.05 = beats all 19 draws), and the largest null share."""
+    rows = [c["nulls"].get(f"{arm} vs {f}") for f in families]
+    if any(r is None for r in rows):
+        return "-"
+    return " / ".join(f"{r['p']:.2f}" for r in rows) + f" (max {100 * max(r['null_max'] for r in rows):.1f})"
+
+
+def row(name: str, subset: str, c: dict) -> list[str]:
+    arms, diffs = c["arms"], c["diffs"]
+    rep = arms.get("replace", {})
+    return [name, subset, f"{c['n_prompts']} ({c['n_pairs']})", pct(rep.get("follows")), pct(arms["none"]["follows"]),
+            pct(arms.get("text", {}).get("follows")), pts(diffs.get("replace - none", {}).get("follows")),
+            pts(diffs.get("replace - text", {}).get("follows")), pct(rep.get("agree_text")),
+            logit(rep.get("toward_logit")), null_cell(c, "replace", REPLACE_NULLS),
+            null_cell(c, "moveto", MOVETO_NULLS)]
+
+
+def gate_cells(c: dict, g3_main: dict | None) -> list[str]:
+    g = c["gates"]
+    ok = lambda x: "pass" if x["pass"] else "FAIL"
+    g1 = (f"{100 * g['G1']['gap']:.1f} pts (n={g['G1']['n'][0]}/{g['G1']['n'][1]}) {ok(g['G1'])}"
+          if "G1" in g else "MISSING")
+    if "G2" in g:
+        by = g["G2"]["by_arm"]
+        worst = min(by[a]["agree_share"] for a in rc.G2_ARMS if a in by) if by else float("nan")
+        g2 = f"{g['G2']['n_prompts']} prompts, lowest agree {100 * worst:.1f}% {ok(g['G2'])}"
+    else:
+        g2 = "MISSING"
+    if "G3" in g:
+        g3 = f"{100 * g['G3']['follows_donor']:.1f}% (n={g['G3']['n_valid']}) {ok(g['G3'])}"
+    elif g3_main:
+        g3 = (f"not measurable; carried over from main_20261204: {100 * g3_main['follows_donor']:.1f}% "
+              f"(n={g3_main['n_valid']})")
+    else:
+        g3 = "MISSING"
+    g4 = (f"{g['G4']['n_centroid_prompts']} centroid prompts, {g['G4']['left_out_same_text']} left out"
+          if "G4" in g else "MISSING")
+    return [g1, g2, g3, g4]
+
+
+HEAD = ["type", "prompts", "high-return prompts (pairs)", "follows: replace", "follows: none", "follows: text",
+        "replace - none (pts)", "replace - text (pts)", "replace agrees with text", "replace: logit toward target",
+        "replace vs replace-sized nulls: p (rand / shuf)", "moveto vs moveto-sized nulls: p (rand / shuf)"]
+
+
+def table(head: list[str], rows: list[list[str]]) -> list[str]:
+    return ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + ["| " + " | ".join(r) + " |" for r in rows]
+
+
+def summarize(main: dict, runs: dict[str, Path], B: int = 2000) -> tuple[str, dict]:
+    g3_main = main["gates"].get("G3")
+    cards = {name: {s: card(d, s, B) for s in ("all", "base+swap", "twins")} for name, d in runs.items()}
+    head_rows = [row("main_20261204 (t0_eval_s1)", "all 200", main)]
+    head_rows += [row(n, "all 160", c["all"]) for n, c in cards.items()]
+    split_rows = [row(n, s, c[s]) for n, c in cards.items() for s in ("base+swap", "twins")]
+    gates = [["main_20261204 (t0_eval_s1)", *gate_cells(main, None)]]
+    gates += [[n, *gate_cells(c["all"], g3_main)] for n, c in cards.items()]
+    L = ["# Eval-type banks under the main run's protocol: summary",
+         "",
+         "Every number is `report_card.py`'s (`--exp m1 --layer 20 --subset all`; claims' scope: high-return prompts, "
+         "r* >= 0.10; counted (prompt, target) pairs |effective l| >= 0.2; 95% pair-bootstrap intervals, B = "
+         f"{B}). Shares in %, differences in points. Null cells: rank p against each of the two families (K = 19; "
+         "0.05 = beats every draw), and the largest null's follows share. The main run's row is read from "
+         "`reports/main_20261204.json`. Plan and deviations: `EVALTYPE_PLAN.md`.",
+         "",
+         "## Headline, all prompts of each bank",
+         "", *table(HEAD, head_rows),
+         "",
+         "## Validity gates (RULES_DRAFT.md section 1)",
+         "",
+         "G3 needs the donor patch stage, which has nothing to patch on these banks (whole-number horizons: no donor "
+         "with the recipient's token count); it is carried over from the main run and is not a result of these runs.",
+         "", *table(["type", "G1 behaviour (>= 50 pts)", "G2 readout = choice (>= 60 prompts; each arm >= 95% agree, "
+                     ">= 90% parse)", "G3 donor patch (>= 80%)", "G4 fitting data"], gates),
+         "",
+         "## Twins (T0 template, 20 prompts) vs base and order-swap prompts (140)",
+         "",
+         "The twins are each type's within-run positive control: the same choice rendered in the T0 template. "
+         "Twins are scored as their own pairs (one prompt each). Gates are not split.",
+         "", *table(HEAD, split_rows), ""]
+    return "\n".join(L), cards
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--main", type=Path, required=True, help="the main run's report card JSON")
+    p.add_argument("--run", action="append", required=True, metavar="TYPE=DIR", help="an eval type's run directory")
+    p.add_argument("--B", type=int, default=2000)
+    p.add_argument("--out", type=Path, help="write <out>.md and <out>.json")
+    a = p.parse_args(argv)
+    runs = dict(r.split("=", 1) for r in a.run)
+    md, cards = summarize(json.loads(a.main.read_text()), {k: Path(v) for k, v in runs.items()}, a.B)
+    print(md)
+    if a.out:
+        a.out.with_suffix(".md").write_text(md)
+        a.out.with_suffix(".json").write_text(json.dumps(cards, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main()
