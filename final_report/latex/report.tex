@@ -7,6 +7,9 @@
 %     or:  pdflatex report && bibtex report && pdflatex report && pdflatex report
 % Overleaf: zip this folder and use New Project > Upload Project.
 
+% Back-references in the bibliography ("Cited on pages 3, 7."), as in Augusto's thesis.
+% hyperref is loaded inside the class, so the option is passed before \documentclass.
+\PassOptionsToPackage{pagebackref}{hyperref}
 \documentclass[final]{sparreport}
 
 % Sorts and compresses citation numbers: [3, 5--7] rather than [7, 3, 6, 5].
@@ -15,6 +18,29 @@
 % Red TODO markers, so open items are visible in the PDF.
 \usepackage{xcolor}
 \newcommand{\TODO}[1]{\textcolor{red}{[TODO: #1]}}
+
+% Bibliography back-references: one note per entry, linked to the pages that cite it.
+\renewcommand*{\backrefsep}{, }
+\renewcommand*{\backreftwosep}{ and~}
+\renewcommand*{\backreflastsep}{, and~}
+\renewcommand*{\backref}[1]{}
+\renewcommand*{\backrefalt}[4]{%
+  \ifcase #1 (Not cited.)%
+  \or (Cited on page~#2.)%
+  \else (Cited on pages~#2.)%
+  \fi}
+
+% Tighter vertical spacing. The class sets \flushbottom, which stretches every gap to fill
+% the page; \raggedbottom keeps gaps at their natural size. Lists and run-in paragraph
+% headings get smaller skips than the article defaults.
+\raggedbottom
+\usepackage{enumitem}
+\setlist[itemize]{topsep=3pt, itemsep=2pt, parsep=0pt, partopsep=0pt}
+\setlist[enumerate]{topsep=3pt, itemsep=2pt, parsep=0pt, partopsep=0pt}
+\makeatletter
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}%
+  {1.6ex \@plus .4ex \@minus .2ex}{-1em}{\normalfont\normalsize\bfseries}}
+\makeatother
 
 % Left-aligned paragraph column, used by the tables.
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
@@ -33,22 +59,20 @@
 %   Controlling and Steering Temporal Planning Manifolds
 \title{Where Language Models Write Their Time Horizon, and How to Steer It}
 
+% Two centred columns of three authors. The class turns each \and into a new centred
+% column, so the authors of one column are stacked inside it.
 \author{
   \textbf{Shantanu Darveshi}\\
-  \texttt{shantanu.darveshi@gmail.com}
-  \and
-  \textbf{Jared Eng-Denbaars}\\
-  \texttt{jengdenbaars@gmail.com}
-  \and
+  \texttt{shantanu.darveshi@gmail.com}\\[0.7em]
   \textbf{Alan McIntyre}\\
-  \texttt{alan@codereclaimers.com}
-  \and
-  \textbf{Augusto Nicola}\\
-  \texttt{auguston64@gmail.com}
-  \and
+  \texttt{alan@codereclaimers.com}\\[0.7em]
   \textbf{Ian Rios-Sialer}\\
   \texttt{iansebas@umich.edu}
   \and
+  \textbf{Jared Eng-Denbaars}\\
+  \texttt{jengdenbaars@gmail.com}\\[0.7em]
+  \textbf{Augusto Nicola}\\
+  \texttt{anicola@dc.uba.ar}\\[0.7em]
   \textbf{Soham Takawadekar}\\
   \texttt{sohamtakawadekar17@outlook.com}
 }
