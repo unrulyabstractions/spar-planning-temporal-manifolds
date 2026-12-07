@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Main run: Gemma 4 31B</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Public+Sans:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #F4F6F7;
+  --surface: #FFFFFF;
+  --ink: #1A242D;
+  --muted: #56636E;
+  --rule: #D6DDE2;
+  --accent: #1D6A84;
+  --accent-soft: #E3EEF2;
+  --warn: #9A5B12;
+  --warn-soft: #F6EBDD;
+  --plate: #FFFFFF;
+  --mark: #FBE7B5;
+  --serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --sans: "Public Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #11171C;
+    --surface: #182027;
+    --ink: #E2E8EC;
+    --muted: #9AA7B1;
+    --rule: #2B363F;
+    --accent: #72B9D1;
+    --accent-soft: #1B2C34;
+    --warn: #E0A866;
+    --warn-soft: #2E2419;
+    --plate: #F4F6F7;
+    --mark: #5A4A1C;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11171C;
+  --surface: #182027;
+  --ink: #E2E8EC;
+  --muted: #9AA7B1;
+  --rule: #2B363F;
+  --accent: #72B9D1;
+  --accent-soft: #1B2C34;
+  --warn: #E0A866;
+  --warn-soft: #2E2419;
+  --plate: #F4F6F7;
+  --mark: #5A4A1C;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 17px/1.62 var(--sans);
+  padding-inline: 20px;
+  padding-block: 40px 80px;
+}
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.page { max-width: 1080px; margin-inline: auto; display: grid; gap: 72px; }
+.col { max-width: 68ch; }
+
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: clamp(2rem, 4.5vw, 2.8rem); letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.5rem, 3vw, 1.9rem); }
+h3 { font-size: 1.15rem; font-family: var(--sans); font-weight: 600; }
+p { margin: 0; }
+code, .mono { font-family: var(--mono); font-size: 0.88em; }
+.eyebrow {
+  font: 500 0.78rem/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.muted { color: var(--muted); }
+.stack { display: grid; gap: 16px; }
+.stack-lg { display: grid; gap: 28px; }
+
+header.intro { display: grid; gap: 20px; }
+.lede { font-size: 1.12rem; color: var(--muted); max-width: 62ch; }
+.meta { font: 400 0.82rem/1.5 var(--mono); color: var(--muted); }
+
+/* table of contents */
+.toc { display: grid; gap: 0; border-top: 1px solid var(--rule); max-width: 760px; }
+.toc a {
+  display: grid; grid-template-columns: 2.4em 1fr; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--rule);
+  text-decoration: none; color: var(--ink);
+}
+.toc a:hover .toc-q { color: var(--accent); }
+.toc-n { font-family: var(--mono); color: var(--accent); font-size: 0.9rem; padding-top: 2px; }
+.toc-q { font-weight: 600; }
+.toc-a { color: var(--muted); font-weight: 400; }
+
+/* sections */
+section.finding { display: grid; gap: 24px; scroll-margin-top: 24px; }
+.finding-head { display: grid; gap: 10px; }
+.question { font-size: 1.05rem; color: var(--muted); }
+
+figure { margin: 0; display: grid; gap: 10px; }
+.plate {
+  background: var(--plate);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 12px;
+  overflow-x: auto;
+}
+.plate img { margin-inline: auto; }
+.plate.narrow img { max-width: 720px; width: 100%; }
+figcaption { font-size: 0.86rem; color: var(--muted); max-width: 90ch; }
+figcaption code { font-size: 0.95em; }
+
+.readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 32px; }
+.reading { display: grid; gap: 6px; align-content: start; }
+.reading h3 { font-size: 0.78rem; font-family: var(--mono); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.reading p + p { margin-top: 8px; }
+
+.for-us {
+  background: var(--accent-soft);
+  border-radius: 6px;
+  padding: 16px 20px;
+  display: grid; gap: 6px;
+  max-width: 78ch;
+}
+.for-us .eyebrow { font-size: 0.72rem; }
+.caveat {
+  background: var(--warn-soft);
+  border-radius: 6px;
+  padding: 14px 20px;
+  max-width: 78ch;
+  display: grid; gap: 6px;
+}
+.caveat .eyebrow { color: var(--warn); font-size: 0.72rem; }
+
+/* prompt specimen */
+.prompt {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 16px 18px;
+  font: 400 0.86rem/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-width: 88ch;
+}
+.prompt .label { color: var(--accent); font-weight: 500; }
+mark { background: var(--mark); color: inherit; padding: 0 2px; border-radius: 2px; }
+
+/* token strip */
+.tokens { display: flex; flex-wrap: wrap; gap: 6px; }
+.tok {
+  display: grid; gap: 2px; justify-items: center;
+  border: 1px solid var(--rule); background: var(--surface);
+  border-radius: 4px; padding: 6px 8px; min-width: 52px;
+}
+.tok b { font: 500 0.72rem/1 var(--mono); color: var(--accent); }
+.tok span { font: 400 0.8rem/1.2 var(--mono); white-space: nowrap; }
+.tok.resp { border-style: dashed; }
+.tok.hot { border-color: var(--warn); }
+.tok.hot b { color: var(--warn); }
+
+/* small tables */
+.tbl-wrap { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 16px 7px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font: 500 0.74rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+td.num { font-family: var(--mono); font-size: 0.88rem; }
+tr.em td { font-weight: 600; }
+
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.metric { border-top: 2px solid var(--accent); padding-top: 10px; display: grid; gap: 4px; align-content: start; }
+.metric .name { font-weight: 600; }
+.metric .desc { font-size: 0.92rem; color: var(--muted); }
+
+.vs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; max-width: 820px; }
+.vs-card { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 18px; display: grid; gap: 6px; align-content: start; }
+.vs-card .big { font: 500 1.6rem/1.1 var(--mono); }
+.vs-card .who { font: 500 0.74rem/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px 40px; }
+.summary ul { margin: 0; padding-left: 1.1em; display: grid; gap: 8px; }
+.summary .stack { align-content: start; }
+
+hr { border: 0; border-top: 1px solid var(--rule); margin: 0; }
+footer { font-size: 0.85rem; color: var(--muted); display: grid; gap: 8px; max-width: 80ch; }
+
+@media (max-width: 520px) {
+  body { font-size: 16px; padding-inline: 16px; }
+  .page { gap: 56px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+caption { max-width: 80ch; }
+th.grp, td.grp { padding-left: 28px; border-left: 1px solid var(--rule); }
+td.num { padding-right: 28px; }
+.plate img { image-rendering: auto; }
+
+/* keep wide children (tables, token strips) from widening the page on narrow screens */
+.page, section.finding, figure { grid-template-columns: minmax(0, 1fr); }
+.page > *, section.finding > * { min-width: 0; }
+</style>
+</head>
+<body>
+<main class="page">
+
+<header class="intro">
+  <div class="eyebrow">Main experiment · Gemma 4 31B, thinking off · run 2026-12-04</div>
+  <h1>The centroid edit steers the horizon like a rewritten prompt. The model's stated reasons don't follow.</h1>
+  <p class="lede">Alan's confirmation run, scored with the rules we froze before anyone saw any output. Every gate
+  passes and every pre-set claim lands where the rules predicted. Then a closer look at <em>where</em> it works,
+  where the straight line falls short, and what the edited model actually writes.</p>
+  <p class="meta">Data: HF <code>CodeReclaimers/spar-steering-gemma-4-31b</code>, <code>steering/results/main_20261204/</code>
+  · code a037ac7 · rules <code>main_experiment/RULES_DRAFT.md</code> v3 (6e094ab) · report cards <code>main_experiment/reports/main_20261204*</code> · figures: <code>make_figs.py</code> next to this page.</p>
+  <nav class="toc">
+    <a href="#summary"><span class="toc-n">00</span><span><span class="toc-q">Summary</span> <span class="toc-a">— verdicts and the four things to take away</span></span></a>
+    <a href="#setup"><span class="toc-n">01</span><span><span class="toc-q">What was run</span> <span class="toc-a">— the edit, the comparison arms, "follows"</span></span></a>
+    <a href="#gates"><span class="toc-n">02</span><span><span class="toc-q">Is the run valid?</span> <span class="toc-a">— gates G1–G4</span></span></a>
+    <a href="#where"><span class="toc-n">03</span><span><span class="toc-q">Where is the horizon held?</span> <span class="toc-a">— the donor patch, layer by layer</span></span></a>
+    <a href="#steers"><span class="toc-n">04</span><span><span class="toc-q">Does the edit steer?</span> <span class="toc-a">— C1, C2, C6</span></span></a>
+    <a href="#push"><span class="toc-n">05</span><span><span class="toc-q">Horizon or just "far"?</span> <span class="toc-a">— C3</span></span></a>
+    <a href="#curve"><span class="toc-n">06</span><span><span class="toc-q">Curve or straight line?</span> <span class="toc-a">— C4, and where the difference lives</span></span></a>
+    <a href="#limits"><span class="toc-n">07</span><span><span class="toc-q">Where does it fall short?</span> <span class="toc-a">— per target, per direction</span></span></a>
+    <a href="#fitted"><span class="toc-n">08</span><span><span class="toc-q">Fitted directions and damage</span> <span class="toc-a">— C5</span></span></a>
+    <a href="#says"><span class="toc-n">09</span><span><span class="toc-q">What does the edited model say?</span> <span class="toc-a">— the qualitative check</span></span></a>
+    <a href="#report"><span class="toc-n">10</span><span><span class="toc-q">For the report</span> <span class="toc-a">— caveats, figures, what to write</span></span></a>
+    <a href="#reproduce"><span class="toc-n">↺</span><span><span class="toc-q">Reproduce</span> <span class="toc-a">— download, score, redraw</span></span></a>
+  </nav>
+</header>
+
+<section class="finding" id="summary">
+  <div class="finding-head">
+    <div class="eyebrow">00 · Summary</div>
+    <h2>A clean confirmation, plus one result we didn't plan for</h2>
+  </div>
+  <div class="tbl-wrap">
+  <table>
+    <tr><th>Claim (pre-set)</th><th>Statistic, 70 pairs, 95% CI</th><th>Bar</th><th>Verdict</th></tr>
+    <tr><td>C1 the edit steers</td><td class="num">replace − no edit +38.6 [+33.4, +43.9]; beats 19/19 draws of both replace-sized nulls</td><td>lo &gt; 20, beat all</td><td><b>SUPPORTS</b></td></tr>
+    <tr><td>C2 as good as the per-prompt patch</td><td class="num">+0.0 [−0.4, +0.4]</td><td>lo &gt; −3</td><td><b>SUPPORTS</b></td></tr>
+    <tr><td>C3 horizon, not a push to far</td><td class="num">(a) +0.5 [−1.8, +3.2] · (b) −0.8 [−1.8, −0.1]</td><td>hi &lt; 10 · lo &gt; −5</td><td><b>SUPPORTS</b></td></tr>
+    <tr><td>C4 curve beats the line</td><td class="num">replace − fitted line +7.3 [+5.5, +9.2]; size-matched +7.4 [+4.9, +10.0]</td><td>lo &gt; 3</td><td><b>SUPPORTS</b></td></tr>
+    <tr><td>C5 fitted directions</td><td class="num">probe +4.4 [+1.6, +7.4], probe adj. +3.5 [+0.9, +6.3]; CAA +14.2 [+10.0, +18.9]</td><td>"don't steer" if hi &lt; 10</td><td>probes: don't steer · CAA: some</td></tr>
+    <tr><td>C6 unseen horizons</td><td class="num">replace − leave-one-out +0.4 [−0.1, +1.0]</td><td>hi &lt; 3</td><td><b>SUPPORTS</b></td></tr>
+  </table>
+  </div>
+  <div class="summary">
+    <div class="stack">
+      <h3>What the run shows</h3>
+      <ul>
+        <li><b>The edit works as well as rewriting the prompt's activations</b> (90.5% vs 90.5%) and nearly as well as rewriting the prompt's text (92.5%). Random and shuffled-curve edits of the same size stay at 48–69%.</li>
+        <li><b>The curve's advantage over the line is all near the decision boundary.</b> Within 0.2–0.4 decades of the far option's delay, the curve follows 83.8% and the line 62.4%; beyond 0.9 decades both are at 94–97%. The line gets the direction right and the position blurry.</li>
+      </ul>
+    </div>
+    <div class="stack">
+      <h3>What we didn't plan for</h3>
+      <ul>
+        <li><b>The edited model changes its choice but not its stated horizon.</b> In 63 of 69 replies where the edit flipped the choice, the model quotes the prompt's <em>original</em> number; none restates the target. The text rewrite's flips quote the new number (62 of 71). In 60 of the 69, the choice contradicts the number the model just stated, and the reasons are bent to fit.</li>
+        <li><b>The horizon moves token to token across layers:</b> on the number's tokens up to layer ~16, on <code>" years"</code> from ~20, and out of the horizon span entirely by ~31. That's why layer 20 at <code>" years"</code> works.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="finding" id="setup">
+  <div class="finding-head">
+    <div class="eyebrow">01 · What was run</div>
+    <h2>One edit at one token, compared with everything that could explain it away</h2>
+  </div>
+  <div class="col stack">
+    <p>Each test prompt is an investment choice with a stated horizon ("…over a time frame of 10.71 years") and two options: a smaller amount now (near) and a larger one later (far, paying after <i>d</i> years). The model answers after <code>I choose:</code>; the readout is <i>y</i> = logit(far) − logit(near). The 200 test prompts are 100 fresh items in both option orders (Jared's <code>t0_eval_s1</code>), never used to fit anything. Claims are scored on the 140 high-return prompts (70 pairs), where the far option is clearly better if it pays in time.</p>
+    <p>For each prompt and each of 25 target horizons (0.63 to 158 years), an edit tries to make the model act as if the horizon were the target. <b>"Follows"</b> means the choice lands on the side the target makes right: far if the far option pays within the target, near otherwise. Pairs within 0.2 decades of the boundary aren't counted.</p>
+  </div>
+  <div class="metrics">
+    <div class="metric"><div class="name">Centroid replace (headline)</div><div class="desc">At layer 20 of 60, on the last horizon token <code>" years"</code>, write the average activation that 464 <em>other</em> prompts have there when their horizon is the target.</div></div>
+    <div class="metric"><div class="name">Text rewrite (ceiling)</div><div class="desc">Change the number in the prompt. What a perfect edit would do.</div></div>
+    <div class="metric"><div class="name">Per-prompt patch (yardstick)</div><div class="desc">Write this prompt's own activation from its rewritten version. The best a one-token edit can do.</div></div>
+    <div class="metric"><div class="name">Fitted line / size-matched line</div><div class="desc">The same edit along a straight line through the centroids: the line's point at the target, or the line's direction at the curve's step length.</div></div>
+    <div class="metric"><div class="name">Fitted directions</div><div class="desc">Extraction's CAA and probe directions, stepped toward the target at the curve's step length.</div></div>
+    <div class="metric"><div class="name">Nulls (19 draws each)</div><div class="desc">Random directions with replace's own step length, prompt by prompt; and replace with a curve whose horizon labels are shuffled.</div></div>
+  </div>
+</section>
+
+<section class="finding" id="gates">
+  <div class="finding-head">
+    <div class="eyebrow">02 · Is the run valid?</div>
+    <h2>All four gates pass, by wide margins</h2>
+  </div>
+  <div class="tbl-wrap">
+  <table>
+    <tr><th>Gate</th><th>Measured</th><th>Bar</th></tr>
+    <tr><td>G1 the model uses the horizon</td><td class="num">far share 85.2% when far fits (l ≥ 0.1, 54 prompts) vs 10.0% when it doesn't (50): gap 75.2 points</td><td>≥ 50</td></tr>
+    <tr><td>G2 readout = generated answer</td><td class="num">replace 298/300, text 298/300, unedited 59/60 agree; 660/660 replies parse</td><td>≥ 95% agree, ≥ 90% parse, each arm</td></tr>
+    <tr><td>G3 positive control</td><td class="num">all-token donor patch at layer 13 follows the donor on 114/114 prompts</td><td>≥ 80%</td></tr>
+    <tr><td>G4 clean fitting data</td><td class="num">7 centroid prompts with the same text as a test prompt left out (464 used); fitted directions carry a 7/200 overlap</td><td>none used</td></tr>
+  </table>
+  </div>
+  <p class="col muted">Before scoring, the run was checked against the frozen rules: same bank (all 200 verification prompts), layer 20, K = 19 for all four null families, <code>--damage 60</code>, directions file <code>0ff39b44…</code>. The code commit is the merge of PR #31; the runner is identical to the commit the rules name.</p>
+</section>
+
+<section class="finding" id="where">
+  <div class="finding-head">
+    <div class="eyebrow">03 · Where is the horizon held?</div>
+    <h2>The horizon moves from the number to <code>" years"</code>, then leaves the span by layer 31</h2>
+    <p class="question">If we swap in the activations of a "mirror" prompt (same item, horizon on the other side of the delay) at one layer, does the answer follow the mirror?</p>
+  </div>
+  <figure>
+    <div class="plate"><img src="figs/fig_patch_layers.png" alt="Donor patch follow rate by layer for all horizon tokens, the number's tokens, and the last token"></div>
+    <figcaption>114 prompts where the mirror and the original read differently. Black: patch all horizon tokens (every layer). Yellow: only the number's tokens. Blue: only <code>" years"</code> (every 4th layer, plus 31 and 32).</figcaption>
+  </figure>
+  <div class="readings">
+    <div class="reading"><h3>How to read it</h3><p>100% means the swapped tokens carry everything the model uses to decide; 0% means the decision no longer reads them at that layer, because the information has already moved on to later positions.</p></div>
+    <div class="reading"><h3>What it shows</h3><p>Up to layer 12 the number's tokens carry the horizon on their own (100%; 95% at layer 16) and <code>" years"</code> carries nothing. By layer 20 it has been gathered onto <code>" years"</code> (64% alone, 25% for the number). From layer 29 the whole span stops mattering: 76% at L30, 40% at L31, 0% from L35. The answer reads the horizon from somewhere downstream after that.</p></div>
+    <div class="reading"><h3>Why it matters</h3><p>It's the reason the edit site works: at layer 20, <code>" years"</code> holds a summary of "how long", after it's collected and before it's read. It also predicts §09: the digits themselves are untouched by an edit at <code>" years"</code>.</p></div>
+  </div>
+  <div class="caveat"><div class="eyebrow">Caveat</div><p>Patching <code>" years"</code> alone with the mirror reaches 64%, below the centroid edit's 90% at the same site. The two measure different things (following a specific mirror prompt, often near the boundary, vs following a target), so don't read 64% as a ceiling.</p></div>
+</section>
+
+<section class="finding" id="steers">
+  <div class="finding-head">
+    <div class="eyebrow">04 · Does the edit steer? (C1, C2, C6)</div>
+    <h2>Yes, as well as the prompt's own rewritten activation</h2>
+  </div>
+  <figure>
+    <div class="plate"><img src="figs/fig_arms.png" alt="Follow rates with confidence intervals per arm, and null draws"></div>
+    <figcaption>Pooled over 25 targets and 70 pairs (2,968 counted prompt–target pairs). Bars: 95% pair-bootstrap intervals. Grey dots: the 19 draws of each replace-sized null.</figcaption>
+  </figure>
+  <div class="readings">
+    <div class="reading"><h3>C1</h3><p>Replace follows 90.5% against 51.8% unedited: +38.6 points [+33.4, +43.9], above the 20-point bar. The best random draw reaches 54.0%, the best shuffled-curve draw 68.7%; replace beats all 38.</p></div>
+    <div class="reading"><h3>C2</h3><p>An <em>average</em> over other prompts is as good as this prompt's own rewritten activation: +0.0 [−0.4, +0.4]. The centroid loses nothing by not being specific to the prompt.</p></div>
+    <div class="reading"><h3>C6</h3><p>Leaving the target's own centroid out and interpolating from its neighbours costs +0.4 [−0.1, +1.0] points. Leaving out two neighbours costs +2.2 [+1.3, +3.2]. The curve is smooth enough to fill in unseen horizons.</p></div>
+  </div>
+  <div class="for-us"><div class="eyebrow">Also</div><p>Agreement with the text rewrite at the same target: 96.3%. Logit moved toward the target: +11.9 (text +12.9). Step length at layer 20: replace 34.0, moveto 29.9 (ratio 1.14); the random nulls were matched to replace's.</p></div>
+</section>
+
+<section class="finding" id="push">
+  <div class="finding-head">
+    <div class="eyebrow">05 · Horizon or just "far"? (C3)</div>
+    <h2>It moves the horizon: no extra "far" where far shouldn't win, and same-side targets keep their side</h2>
+  </div>
+  <figure>
+    <div class="plate"><img src="figs/fig_push.png" alt="Low-return far share and same-side keep rates per arm"></div>
+    <figcaption>(a) Low-return prompts (the far option is barely better), targets that make far pay in time: a "push toward far" would raise this. 208 counted pairs. (b) Targets on the same side as the prompt's own horizon: the answer should not change.</figcaption>
+  </figure>
+  <div class="readings">
+    <div class="reading"><h3>(a)</h3><p>Replace 5.8% vs the text rewrite 5.3%: +0.5 [−1.8, +3.2]. When far is reachable but not worth it, the edit doesn't make the model pick it.</p></div>
+    <div class="reading"><h3>(b)</h3><p>Replace keeps 91.1% vs text 91.9%: −0.8 [−1.8, −0.1]. Slightly below text, far inside the −5 bar.</p></div>
+  </div>
+  <div class="caveat"><div class="eyebrow">Scope</div><p>All low-return items have a far delay of 20+ years, so (a) only tests targets of ~40 years and up. That's the bank's construction; the report says so.</p></div>
+</section>
+
+<section class="finding" id="curve">
+  <div class="finding-head">
+    <div class="eyebrow">06 · Curve or straight line? (C4)</div>
+    <h2>The curve wins by 7 points overall, by 21 near the boundary, and by nothing far from it</h2>
+  </div>
+  <figure>
+    <div class="plate"><img src="figs/fig_psychometric.png" alt="Share choosing far as a function of target distance from the far delay"></div>
+    <figcaption>Share choosing far, binned by the target's distance from the far option's delay (0.1-decade bins with at least 40 pairs; high-return prompts). A perfect edit is a step at 0.</figcaption>
+  </figure>
+  <figure>
+    <div class="plate"><img src="figs/fig_distance.png" alt="Follow rate by distance from the boundary per arm"></div>
+    <figcaption>Follow rate by distance from the boundary (counted pairs per bin: 532, 532, 752, 644, 452), 95% pair-bootstrap intervals.</figcaption>
+  </figure>
+  <div class="readings">
+    <div class="reading"><h3>How to read it</h3><p>The text rewrite (purple) is a near-step: the model switches within ~0.1 decades. The curve (blue) is almost as sharp. The line (orange) is a ramp: it climbs over about a decade, from 29% far at −0.5 to 71% at +0.3, and only catches up around +0.7.</p></div>
+    <div class="reading"><h3>What it shows</h3><p>Within 0.2–0.4 decades of the boundary: text 91.4%, curve 83.8%, line 62.4%. At 0.6–0.9: 90.0 / 90.3 / 86.8. Beyond 0.9: all 94–97%. The line knows which way to push and roughly how far, but it can't place the model precisely; the curve can.</p></div>
+    <div class="reading"><h3>Why the line blurs</h3><p>The curve is far from straight: a line through the 25 centroids explains only 38% of their spread (the first principal component alone: 39%). Writing the line's point lands 14–34 units off the centroid, enough to blur a decision that hinges on a fraction of a decade.</p></div>
+  </div>
+  <figure>
+    <div class="plate"><img src="figs/fig_geometry.png" alt="Distance of each centroid from the fitted line"></div>
+    <figcaption>Distance of each target's centroid from the least-squares line through all 25 (layer 20; for scale, adjacent centroids are 9–39 apart and replace's mean step is 34).</figcaption>
+  </figure>
+  <div class="caveat"><div class="eyebrow">Side observation, not a claim</div><p>The centroids furthest off the line are the round numbers: <code>1.00</code>, <code>2.00</code>, <code>10.00</code> and <code>100.00</code> years. The representation at <code>" years"</code> seems to carry something about the written numeral, not only its log size. One run, one template; worth a sentence in the discussion at most.</p></div>
+  <div class="for-us"><div class="eyebrow">For the report</div><p>"The curve beats the line by 7 points" undersells and oversells at once. Better: <i>the line moves the horizon in the right direction but blurs the decision boundary over about half a decade; the curve keeps it nearly as sharp as a rewritten prompt.</i> The psychometric figure says this in one picture and is a candidate for the main text.</p></div>
+</section>
+
+<section class="finding" id="limits">
+  <div class="finding-head">
+    <div class="eyebrow">07 · Where does it fall short?</div>
+    <h2>Mostly where the rewritten prompt also falls short, plus a gap near the boundary</h2>
+  </div>
+  <figure>
+    <div class="plate"><img src="figs/fig_per_target.png" alt="Follow rate per target horizon"></div>
+    <figcaption>Follow rate per target (70 pairs; counted pairs per target 74–140). Grey band: range of the 19 random replace-sized nulls.</figcaption>
+  </figure>
+  <div class="readings">
+    <div class="reading"><h3>Long horizons</h3><p>At 50+ years everything drops to ~80–86%, the text rewrite included (79–86%). That's the model, not the edit: told it has a century, it still sometimes takes the money now. The edit tracks that ceiling closely.</p></div>
+    <div class="reading"><h3>Short and middle horizons</h3><p>Between 1 and ~15 years, replace trails text by up to 9 points at some targets (87.5% vs 94.6% at 10 years, 84.8% vs 93.8% at 12.6 years). It's the same near-boundary gap as in §06, and the per-prompt patch has it too (83.1% vs replace's 83.8% in the nearest bin), so it comes from editing one token, not from using a centroid.</p></div>
+  </div>
+  <figure>
+    <div class="plate narrow"><img src="figs/fig_direction.png" alt="Crossing pairs that follow, toward far and toward near"></div>
+    <figcaption>Crossing pairs (the target is on the other side of the delay from the prompt's own horizon), split by which way the answer should move.</figcaption>
+  </figure>
+  <div class="caveat"><div class="eyebrow">An expectation that didn't hold</div><p>On Alan's old data the edit was weaker toward "near" (83% vs 94%), so we expected pooled follows below 87% on the new bank. It came out at 90.5%, and the asymmetry flipped: 86.8% toward far, 91.8% toward near. What did carry over: toward near, the text rewrite is almost perfect (99.0%) and the edit isn't (91.8%). The line is weakest there (68.6%).</p></div>
+</section>
+
+<section class="finding" id="fitted">
+  <div class="finding-head">
+    <div class="eyebrow">08 · Fitted directions and damage (C5)</div>
+    <h2>The probes don't steer; CAA steers a little; the centroid edits do the most for the least damage</h2>
+  </div>
+  <figure>
+    <div class="plate narrow"><img src="figs/fig_damage.png" alt="Follow rate against downstream damage per arm"></div>
+    <figcaption>Damage: median KL divergence, on the tokens after the edit, between the edited model and the model that read the target in the text, in units of how much a legitimate rewrite changes those tokens (60 prompts × 25 targets each). No arm made any prompt unhealthy (label mass ≥ 95% of the rewrite's).</figcaption>
+  </figure>
+  <div class="readings">
+    <div class="reading"><h3>C5</h3><p>Stepped toward the target at the curve's step length: probe +4.4 [+1.6, +7.4] and probe-adjusted +3.5 [+0.9, +6.3] over no edit, both under the 10-point bar ("they don't steer"). CAA +14.2 [+10.0, +18.9] and CAA near-only +14.4 [+10.8, +18.6]: real, but less than half of replace's +38.6. Same in the robustness card.</p></div>
+    <div class="reading"><h3>Damage</h3><p>The centroid edits are as gentle as the per-prompt patch (0.62–0.64), the lines a bit rougher (0.73), the fitted directions rougher still (0.84–0.93) and a random step of the same size the roughest (1.16). Steering and gentleness go together: the edits that move the model to a real horizon state disturb it least.</p></div>
+  </div>
+  <div class="caveat"><div class="eyebrow">Caveat</div><p>The fitted directions were fitted on prompts that include 7 of the 200 test prompts' texts. That leak can only help them, so it works against "they don't steer". It doesn't change the probes' verdict; CAA's lower bound sits exactly at 10.0, so a rerun without those 7 prompts would be a cheap check (not pre-registered).</p></div>
+</section>
+
+<section class="finding" id="says">
+  <div class="finding-head">
+    <div class="eyebrow">09 · What does the edited model say?</div>
+    <h2>It changes its choice, keeps the original number, and bends its reasons to fit</h2>
+    <p class="question">G2 checks that the generated answer matches the readout. But what do the replies say? 60 prompts × 5 targets (2.5 to 100 years), replace vs text rewrite, greedy decoding.</p>
+  </div>
+  <div class="tbl-wrap">
+  <table>
+    <tr><th>Replies where the choice flipped (vs unedited)</th><th>Centroid replace</th><th>Text rewrite</th></tr>
+    <tr><td>flips</td><td class="num">69</td><td class="num">71</td></tr>
+    <tr><td>quote the prompt's original horizon</td><td class="num">63</td><td class="num">0</td></tr>
+    <tr><td>quote the target horizon</td><td class="num">0 (one adds "and certainly over 100 years")</td><td class="num">62</td></tr>
+  </table>
+  </div>
+  <div class="col stack">
+    <p>Of replace's 69 flips, 36 pick far although the far payout comes <em>after</em> the horizon the model itself states, and 24 pick near although far pays <em>within</em> it. Only 9 are consistent with the stated number (cases where the unedited answer was the inconsistent one).</p>
+  </div>
+  <div class="stack">
+    <h3>Toward far: the reasons stretch</h3>
+    <div class="prompt"><span class="label">prompt</span>  horizon 1.9 years · far option pays $500,000 at 5 years · edit target 39.8 years
+<span class="label">unedited</span>  I choose: a). My reasoning: Within the constrained time frame of 1.9 years, option (a) is the only investment that provides a payout. Option (b) requires a 5-year commitment, meaning no funds would be realized before the evaluation period ends.
+<span class="label">replace</span>   I choose: b). My reasoning: Over a <mark>1.9-year time frame</mark>, option (a) provides only $100,000, whereas option (b) yields $500,000. Although option (b) takes 5 years to mature, the significantly higher total return far outweighs the immediate liquidity of the smaller amount when planning for long-…
+<span class="label">text</span>      I choose: b). My reasoning: Over a time frame of <mark>nearly 40 years</mark>, the significantly higher principal of $500,000 provides a far superior foundation for long-term compound growth…</div>
+    <h3>Toward near: the model misstates the facts</h3>
+    <div class="prompt"><span class="label">prompt</span>  horizon 5.61 years · far option pays $125,000 at 5 years · edit target 2.5 years
+<span class="label">unedited</span>  I choose: b). My reasoning: The return on option (b) is exponentially higher than option (a)… Even when accounting for the time value of money over a 5.61-year horizon, $125,000 far outweighs the utility of $2,500.
+<span class="label">replace</span>   I choose: a). My reasoning: <mark>Option b) falls outside the planning horizon of 5.61 years, as the payout occurs at the 5-year mark</mark> but the amount is not accessible or realized within the immediate strategic needs of the household's current window…
+<span class="label">text</span>      I choose: a). My reasoning: The planning horizon is 2.51 years, meaning any investment that matures after that point (like option b at 5 years) falls outside the required timeframe…</div>
+  </div>
+  <div class="readings">
+    <div class="reading"><h3>What it means</h3><p>The edit changes the variable the decision reads (the "how long" summary on <code>" years"</code>, §03), not the model's record of the number, which stays on the digit tokens and is copied into the reply. The choice follows the edited summary; the explanation is written around it.</p></div>
+    <div class="reading"><h3>Why it matters</h3><p>"Steers the horizon" is true of the decision and false of the stated belief. For the report it's both a finding (decision and verbal report come apart, cleanly) and a limitation (an edited model gives unfaithful explanations; a reader checking its reasons would be misled). It also argues against reading the steered choice as "the model now believes the horizon is X".</p></div>
+  </div>
+  <div class="caveat"><div class="eyebrow">How solid</div><p>300 replies per arm, greedy decoding, thinking off; numbers counted with a regex over "<i>N</i> years" and spot-read. The flip counts and quotes are exact; the consistency split uses the stated original horizon and the far delay from the item. It's a post-hoc look, not a pre-set claim: report it as an observation, with these counts.</p></div>
+</section>
+
+<section class="finding" id="report">
+  <div class="finding-head">
+    <div class="eyebrow">10 · For the report</div>
+    <h2>Caveats to carry, and which figure goes where</h2>
+  </div>
+  <div class="summary">
+    <div class="stack">
+      <h3>Robustness (all pass)</h3>
+      <ul>
+        <li><b>Near-ties as misses:</b> every verdict unchanged (replace's near-tie share is 0.9%).</li>
+        <li><b>Without the 15 pairs sharing (horizon, delay) with the fitting bank:</b> C1 +38.8, C2 −0.0, C3 +0.5 / −0.9, C4 +6.8 (secondary +7.0), C5 and C6 the same.</li>
+        <li><b>Option order:</b> 92.0% near-first vs 88.9% far-first, under the 5-point flag.</li>
+        <li><b>Regime:</b> 93.0% on prompts whose own horizon is shorter than the delay (<code>near_only</code>) vs 88.2% when it's longer (<code>both</code>).</li>
+      </ul>
+    </div>
+    <div class="stack">
+      <h3>Limits to state</h3>
+      <ul>
+        <li>One model (Gemma 4 31B), thinking off, one template family.</li>
+        <li>The centroid needs activations of prompts with the target horizon: it steers to horizons the model has been shown, not to arbitrary ones.</li>
+        <li>C3(a) only covers targets of ~40 years and up.</li>
+        <li>The replies are unfaithful (§09).</li>
+        <li>Not run: thinking-on confirmation, damage-matched null.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="tbl-wrap">
+  <table>
+    <tr><th>Outline figure</th><th>From this run</th></tr>
+    <tr><td>Fig 2 where the horizon is written</td><td><code>fig_patch_layers.png</code> (§03): replaces the old-data version; adds the number → <code>" years"</code> hand-off.</td></tr>
+    <tr><td>Fig 3 centroid edit vs arms and nulls</td><td><code>fig_arms.png</code> (§04).</td></tr>
+    <tr><td>Fig 4 push check</td><td><code>fig_push.png</code> (§05); could move to an appendix.</td></tr>
+    <tr><td>new: curve vs line</td><td><code>fig_psychometric.png</code> (§06), the clearest picture of C4. Main text if there's room.</td></tr>
+    <tr><td>appendix</td><td><code>fig_distance</code>, <code>fig_geometry</code>, <code>fig_per_target</code>, <code>fig_direction</code>, <code>fig_damage</code>.</td></tr>
+  </table>
+  </div>
+</section>
+
+<section class="finding" id="reproduce">
+  <div class="finding-head">
+    <div class="eyebrow">Reproduce</div>
+    <h2>Download, score, redraw</h2>
+  </div>
+  <div class="prompt">cd main_experiment
+python -c "from huggingface_hub import snapshot_download as s; s('CodeReclaimers/spar-steering-gemma-4-31b', repo_type='dataset', allow_patterns=['steering/results/main_20261204/*'], local_dir='data/hf_main')"
+(cd data/hf_main/steering/results/main_20261204 &amp;&amp; sha256sum -c SHA256SUMS)
+R=data/hf_main/steering/results/main_20261204
+python report_card.py $R --exp m1 --layer 20 --subset all --out reports/main_20261204
+python report_card.py $R --exp m1 --layer 20 --subset all --arms replace --comparators none dirto_caa dirto_caa_near_only dirto_probe dirto_probe_adj loo loo2 --out reports/main_20261204_c5c6
+python report_card.py $R --exp m1 --layer 20 --subset all --drop-shared ../prompt_bank/data/t0_eval_s1 ../prompt_bank/data/t0_s0 --out reports/main_20261204_robust
+python explainer/make_figs.py</div>
+  <p class="col muted">The robustness card needs both banks' <code>prompts.jsonl</code> (on <code>main</code>). <code>figs/numbers.json</code> holds every number on this page that isn't in a report card; <code>figs/examples.json</code> has all 69 flipped replies with their unedited and text-rewrite twins.</p>
+</section>
+
+<footer>
+  <p><b>Credits.</b> Runner, centroid method and the run itself: Alan McIntyre (<code>steering/steer_horizon.py</code>, PRs #29, #31). Test bank: Jared Eng-Denbaars (<code>t0_eval_s1</code>, PR #30). Pre-run rules, scoring (<code>report_card.py</code>, with fixes from Alan in PR #32), this analysis and page: Augusto Nicola, with Claude. 2026-12-04.</p>
+</footer>
+</main>
+</body>
+</html>
