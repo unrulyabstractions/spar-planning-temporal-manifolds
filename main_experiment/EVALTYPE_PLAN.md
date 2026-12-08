@@ -64,3 +64,21 @@ Per finished type: `reports/evaltype_<type>.md/.json` (the main run's card). Acr
 `reports/evaltype_summary.md` from `evaltype_compare.py`: follows-target share, agreement with the text rewrite,
 logit toward target, replace minus unedited, null ranks, gates (G1, G2, G4 measured; G3 carried over), and the same
 numbers for the 20 twins vs the 140 base and swap prompts (via `report_card.py`'s `--drop-pairs` mechanism).
+
+## Outcome (added 2026-12-08, after the run)
+
+- **Ran:** `city_values` only, to completion (413,822 prompt passes, 7.7 h on one A100 SXM4 80 GB, Czechia,
+  $1.304/h real; box up 8.35 h, about $10.9, destroyed). Card: `reports/evaltype_city_values.md`; summary:
+  `reports/evaltype_summary.md`; raw outputs in `SPAR/results/evals/evals/city_values/` (not uploaded).
+- **Not run:** `public_health`, `coding_agent`, `role_fund_manager`. The offer `just up` found cost $1.24/h ($1.304
+  real), not the $1.06 the estimate assumed, so the stop rule's deadline was 13.5 h after renting; after
+  city_values the driver projected 429 / 421 / 394 min against 308 min left and started none (stop rule above).
+- **Deviations beyond the table above:** (1) the first launch stopped before any output: pbank's `model_revision()`
+  rejects a directory path, so the driver now places the sha256-checked weights as Hugging Face's cache snapshot of
+  revision `842da379` and runs offline with `--model google/gemma-4-31B-it` (commit 7c9f823); the meta records that
+  revision, torch 2.11.0+cu128 and transformers 5.22.2, as in the main run. (2) `push` refused once a second box was
+  up (this branch's justfile has no `box=` variable), so the fixed driver was patched on the box over
+  `just box=evals ssh` and checked by sha256; all 61 files in `code_sha256.txt` match this branch. (3) G4: 471
+  centroid prompts, 0 left out (the main run left out 7 that shared text with `t0_eval_s1`); the recomputed layer-20
+  centroids differ from `centroids_m1.npz` by at most 0.025% (relative), 0.1 in absolute terms against adjacent
+  centroid distances of 8.8 and more.
