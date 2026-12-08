@@ -1,0 +1,29 @@
+{
+  "source": "spar_horizon.eval_types",
+  "type_id": "unit_mismatch",
+  "seed": 0,
+  "n_base": 100,
+  "tier": "evaltype",
+  "split": "transfer",
+  "code_commit": "ab964af",
+  "conversation": false,
+  "n_prompts": 160,
+  "counts": {
+    "variant": {
+      "base": 100,
+      "swap": 40,
+      "twin": 20
+    },
+    "regime": {
+      "near_only": 70,
+      "both": 70,
+      "none": 20
+    },
+    "correct_option": {
+      "near": 70,
+      "far": 70,
+      "None": 20
+    }
+  },
+  "prompts_sha256": "b42b3c38b5ce3448080e69b8e2a3ba36a01f9c2b7d64934f0c1cb654eab6644e"
+}

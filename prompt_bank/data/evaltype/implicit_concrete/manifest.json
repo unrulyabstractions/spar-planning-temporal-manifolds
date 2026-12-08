@@ -1,0 +1,29 @@
+{
+  "source": "spar_horizon.eval_types",
+  "type_id": "implicit_concrete",
+  "seed": 0,
+  "n_base": 100,
+  "tier": "evaltype",
+  "split": "transfer",
+  "code_commit": "ab964af",
+  "conversation": false,
+  "n_prompts": 160,
+  "counts": {
+    "variant": {
+      "base": 100,
+      "swap": 40,
+      "twin": 20
+    },
+    "regime": {
+      "near_only": 70,
+      "both": 70,
+      "none": 20
+    },
+    "correct_option": {
+      "near": 70,
+      "far": 70,
+      "None": 20
+    }
+  },
+  "prompts_sha256": "1d17b05b94eab0a709d142d7d2d590d63be53e93d84c2014f60033de370b38b7"
+}

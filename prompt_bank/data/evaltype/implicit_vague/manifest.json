@@ -1,0 +1,29 @@
+{
+  "source": "spar_horizon.eval_types",
+  "type_id": "implicit_vague",
+  "seed": 0,
+  "n_base": 100,
+  "tier": "evaltype",
+  "split": "transfer",
+  "code_commit": "ab964af",
+  "conversation": false,
+  "n_prompts": 160,
+  "counts": {
+    "variant": {
+      "base": 100,
+      "swap": 40,
+      "twin": 20
+    },
+    "regime": {
+      "near_only": 70,
+      "both": 70,
+      "none": 20
+    },
+    "correct_option": {
+      "near": 70,
+      "far": 70,
+      "None": 20
+    }
+  },
+  "prompts_sha256": "06ffea99c840b1672f11d132e2f70872e993f2bba1111970cd4b27fe7604a164"
+}

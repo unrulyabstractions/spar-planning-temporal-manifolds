@@ -1,0 +1,78 @@
+{
+  "tier": "T0",
+  "prompts_sha256": "4530ecb487d9ed9a79b370294d06b9a4ff81143289c9dec1d46a6cff78753e3a",
+  "created_utc": "2026-12-02T07:44:20Z",
+  "code_commit": "9d9281d7a127d92957687e5ea81033e03abf059d",
+  "extraction_config": {
+    "seed": 1,
+    "n_with_horizon": 471,
+    "n_null": 29,
+    "null_twins": true,
+    "rewrite_tolerance": 0.02,
+    "rewrite_max_value": 1000
+  },
+  "verification_config": {
+    "seed": 1,
+    "n_items": 100,
+    "ratio_span": 2.8,
+    "decimals": 2
+  },
+  "counts": {
+    "extraction": {
+      "prompts": 500,
+      "regime": {
+        "none": 284,
+        "both": 90,
+        "no_horizon": 29,
+        "near_only": 97
+      },
+      "horizon_unit": {
+        "hours": 85,
+        "weeks": 43,
+        "months": 60,
+        "none": 29,
+        "years": 78,
+        "seconds": 66,
+        "minutes": 82,
+        "days": 57
+      },
+      "rewritten": 177,
+      "horizon_equals_a_delay": 5,
+      "phrasing_id": {
+        "3": 127,
+        "1": 102,
+        "0": 123,
+        "None": 29,
+        "2": 119
+      },
+      "labels": {
+        "a)/b)": 252,
+        "1)/2)": 248
+      },
+      "near_first": 262
+    },
+    "verification": {
+      "prompts": 200,
+      "regime": {
+        "near_only": 100,
+        "both": 100
+      },
+      "horizon_unit": {
+        "years": 200
+      },
+      "rewritten": 0,
+      "horizon_equals_a_delay": 0,
+      "phrasing_id": {
+        "0": 46,
+        "1": 56,
+        "3": 42,
+        "2": 56
+      },
+      "labels": {
+        "1)/2)": 90,
+        "a)/b)": 110
+      },
+      "near_first": 100
+    }
+  }
+}
