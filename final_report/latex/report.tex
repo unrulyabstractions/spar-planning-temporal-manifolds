@@ -290,7 +290,7 @@ Table~\ref{tab:claims} summarises the six claims evaluated, together with their 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{figs/fig_patch_layers.pdf}
-  \caption{Activation patching by layer (114 prompts). Share of choices that follow a mirror prompt, whose horizon lies on the other side of the far delay, when its activations replace the original ones at a single layer. Black: all horizon tokens. Red: tokens of the number only. Purple: the unit token \yearstok{} only. The horizon is held by the number's tokens up to layer 16 and by the unit token from layer 20, and patching has no effect after layers 30--35.}
+  \caption{Activation patching by layer (114 prompts). Share of choices that follow a mirror prompt, whose horizon lies on the other side of the far delay, when its activations replace the original ones at a single layer. Black: all horizon tokens. Green: tokens of the number only. Purple: the unit token \yearstok{} only. The horizon is held by the number's tokens up to layer 16 and by the unit token from layer 20, and patching has no effect after layers 30--35.}
   \label{fig:patch}
 \end{figure}
 
@@ -524,7 +524,7 @@ Figure~\ref{fig:per-target} shows the follow rate per target. For targets of 50 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.85\linewidth]{figs/fig_geometry.pdf}
-  \caption{Distance of each centroid from the fitted line, per target horizon, at layer 20. The line accounts for 38\% of the spread of the centroids, and the round-number horizons (orange) lie furthest from it.}
+  \caption{Distance of each centroid from the fitted line, per target horizon, at layer 20. The line accounts for 38\% of the spread of the centroids, and the round-number horizons (purple) lie furthest from it.}
   \label{fig:geometry}
 \end{figure}
 
