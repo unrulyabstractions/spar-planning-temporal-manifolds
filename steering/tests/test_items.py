@@ -8,7 +8,8 @@ import pytest
 
 from pbank.records import read_jsonl
 from steer.donors import DONORS
-from steer.items import TEMPLATES, build_item, horizon_span, locate_rewrite, render, rstar, selection_half, with_horizon
+from steer.items import (TEMPLATES, build_item, horizon_in_unit, horizon_span, l_of, locate_rewrite, render, rstar,
+                         selection_half, unit_years, with_horizon)
 from steer.sites import locate_horizon
 from fixtures import BANK
 
@@ -110,3 +111,32 @@ def test_locate_rewrite_follows_the_new_horizon():
     text, idx, decoded = locate_rewrite(tok, chat_text, item, "123.45 years")
     print(f"{item['horizon']!r} at tokens {item['token_indices']} -> '123.45 years' at {idx}, decoded {decoded!r}")
     assert decoded.strip() == "123.45 years" and idx[0] == item["token_indices"][0] and "123.45 years" in text
+
+
+def test_horizon_units_convert_to_years():
+    assert unit_years("years") == unit_years("year") == 1.0
+    assert unit_years("months") == pytest.approx(1 / 12) and unit_years("week") == pytest.approx(7 / 365.25)
+    with pytest.raises(ValueError):
+        unit_years("fortnights")
+    item = {"unit": "months", "unit_years": unit_years("months"), "d_far": 2.0}
+    h = horizon_in_unit(item, 0.63)
+    assert h == "7.56 months"                     # 0.63 years, not "0.63 months"
+    assert l_of(item, h) == pytest.approx(math.log10(0.63 / 2.0), abs=1e-3)
+
+
+def test_items_stated_in_months_on_a_real_tokenizer():
+    # eval-type banks state horizons in months and weeks: l, donors and rewrites must read them as years
+    tok = tokenizer("Qwen/Qwen3.5-2B")
+    chat_text = chat_text_of(tok)
+    for rec in verification()[:20]:
+        number = float(rec["horizon"].split()[0])
+        months = f"{number * 12:g} months"
+        rec = {**rec, "horizon": months, "text": rec["text"].replace(rec["horizon"], months)}
+        it = build_item(tok, chat_text, rec, "bank", donor_fallback=True)
+        assert it["unit"] == "months" and abs(it["l"] - it["l_bank"]) < 0.01
+        for name, donor in it["donors"].items():
+            assert donor["horizon"].endswith(" months") and abs(donor["l"] - DONORS[name](it["l"])) < 0.03
+        years = 10 ** 0.3
+        h = horizon_in_unit(it, years)
+        text, idx, decoded = locate_rewrite(tok, chat_text, it, h)
+        assert decoded.strip() == h and l_of(it, h) == pytest.approx(math.log10(years / it["d_far"]), abs=0.01)
