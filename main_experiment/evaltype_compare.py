@@ -1,6 +1,7 @@
-"""One table across eval types, next to the main run: the report card's headline numbers per type, and the same numbers
-for each type's 20 T0-template twins vs its 140 base and order-swap prompts. Added analysis only: every number comes
-from report_card.py's own scoring (`Run`, `score`), and the twin / base-swap rows use its `drop_pairs` mechanism.
+"""One table across eval types, next to the main run: the report card's headline numbers per type, the same numbers
+for each type's 20 T0-template twins vs its 140 base and order-swap prompts, and for its prompts whose horizon is
+written in years vs in another unit. Added analysis only: every number comes from report_card.py's own scoring (`Run`,
+`score`), and every subset uses its `drop_pairs` mechanism (a pair's prompts share their unit in these banks).
 
     python evaltype_compare.py --main reports/main_20261204.json \
         --run city_values=../results/evals/evals/city_values --run public_health=... --out reports/evaltype_summary
@@ -8,6 +9,12 @@ from report_card.py's own scoring (`Run`, `score`), and the twin / base-swap row
 Twins are the items whose pair id ends in "_twin" (prompt_bank/data/evaltype/README.md). G3 cannot be measured on these
 banks (no donor prompt fits a whole-number horizon, so the patch stage is not run); its row is the main run's,
 labelled as carried over.
+
+Why the unit split: with --absolute, steer_horizon.py writes each target in the item's own unit (a target of 10^t
+years becomes "10^t months" on a month item), and steer/items.py reads the item's horizon number as years
+(l = log10(number / far delay in years)). So on prompts whose horizon is not in years, the text rewrite, moveto, own
+and the crossing split are scored against the wrong horizon; replace (centroid prompts are always rewritten in years),
+the unedited readout and the nulls are not. The main run's bank is all years. Year-only rows are the clean reading.
 """
 
 from __future__ import annotations
@@ -22,15 +29,22 @@ REPLACE_NULLS = ("random (replace-sized)", "shuffled curve (replace form)")    #
 MOVETO_NULLS = ("random (size-matched)", "shuffled curve")
 
 
+YEAR_UNITS = ("year", "years")
+SUBSETS = ("all", "base+swap", "twins", "years", "other units")
+
+
 def is_twin(pair_id: str) -> bool:
     return pair_id.endswith("_twin")
 
 
 def card(run_dir: Path, subset: str, B: int) -> dict:
-    """The report card (as its JSON) of one run on all prompts, the twins only, or the base and swap prompts only."""
-    pairs = {it["pair_id"] for it in rc.read_jsonl(Path(run_dir) / "items.jsonl")}
-    drop = {"all": [], "twins": sorted(p for p in pairs if not is_twin(p)),
-            "base+swap": sorted(p for p in pairs if is_twin(p))}[subset]
+    """The report card (as its JSON) of one run on one of SUBSETS: all prompts, the base and swap prompts, the twins,
+    the prompts whose horizon is written in years, or those written in another unit."""
+    items = rc.read_jsonl(Path(run_dir) / "items.jsonl")
+    keep = {"all": lambda it: True, "base+swap": lambda it: not is_twin(it["pair_id"]),
+            "twins": lambda it: is_twin(it["pair_id"]), "years": lambda it: it["unit"] in YEAR_UNITS,
+            "other units": lambda it: it["unit"] not in YEAR_UNITS}[subset]
+    drop = sorted({it["pair_id"] for it in items if not keep(it)})
     run = rc.Run(run_dir, "m1", 20, subset="all", drop_pairs=drop)
     return json.loads(rc.to_json(rc.score(run, B=B)))
 
@@ -63,6 +77,17 @@ def row(name: str, subset: str, c: dict) -> list[str]:
             pts(diffs.get("replace - text", {}).get("follows")), pct(rep.get("agree_text")),
             logit(rep.get("toward_logit")), null_cell(c, "replace", REPLACE_NULLS),
             null_cell(c, "moveto", MOVETO_NULLS)]
+
+
+def unit_row(name: str, subset: str, c: dict) -> list[str]:
+    """The arms the unit bug touches (text, moveto, own) next to those it does not (replace, none). G1 reads the item's
+    own l, which is wrong outside years, so it is shown for the year subset only."""
+    arms, diffs, g = c["arms"], c["diffs"], c["gates"]
+    follows = lambda a: pct(arms.get(a, {}).get("follows"))
+    g1 = f"{100 * g['G1']['gap']:.1f} pts (n={g['G1']['n'][0]}/{g['G1']['n'][1]})" if subset == "years" and "G1" in g else "-"
+    return [name, subset, f"{c['n_prompts']} ({c['n_pairs']})", follows("replace"), follows("none"), follows("text"),
+            follows("moveto"), follows("own"), pts(diffs.get("replace - text", {}).get("follows")),
+            pct(arms.get("replace", {}).get("agree_text")), g1]
 
 
 def gate_cells(c: dict, g3_main: dict | None) -> list[str]:
@@ -99,9 +124,12 @@ def table(head: list[str], rows: list[list[str]]) -> list[str]:
 
 def summarize(main: dict, runs: dict[str, Path], B: int = 2000) -> tuple[str, dict]:
     g3_main = main["gates"].get("G3")
-    cards = {name: {s: card(d, s, B) for s in ("all", "base+swap", "twins")} for name, d in runs.items()}
+    cards = {name: {s: card(d, s, B) for s in SUBSETS} for name, d in runs.items()}
     head_rows = [row("main_20261204 (t0_eval_s1)", "all 200", main)]
     head_rows += [row(n, "all 160", c["all"]) for n, c in cards.items()]
+    year_rows = [row("main_20261204 (t0_eval_s1)", "all 200 (all in years)", main)]
+    year_rows += [row(n, "years only", c["years"]) for n, c in cards.items()]
+    unit_rows = [unit_row(n, s, c[s]) for n, c in cards.items() for s in ("years", "other units")]
     split_rows = [row(n, s, c[s]) for n, c in cards.items() for s in ("base+swap", "twins")]
     gates = [["main_20261204 (t0_eval_s1)", *gate_cells(main, None)]]
     gates += [[n, *gate_cells(c["all"], g3_main)] for n, c in cards.items()]
@@ -114,7 +142,21 @@ def summarize(main: dict, runs: dict[str, Path], B: int = 2000) -> tuple[str, di
          "`reports/main_20261204.json`. Plan and deviations: `EVALTYPE_PLAN.md`.",
          "",
          "## Headline, all prompts of each bank",
+         "",
+         "**Read the year-only table below first.** On prompts whose horizon is not written in years the runner "
+         "rewrites the text in the wrong unit and misreads the prompt's own horizon (module docstring), so the "
+         "text, moveto and own columns here mix in mis-scored prompts; replace, none and the null ranks do not.",
          "", *table(HEAD, head_rows),
+         "",
+         "## Headline, prompts whose horizon is written in years (the clean reading)",
+         "", *table(HEAD, year_rows),
+         "",
+         "## Years vs other units: the arms the unit bug touches (text, moveto, own) and those it does not",
+         "",
+         "G1 is recomputed on the year prompts only (it reads the prompt's own l, which is wrong in other units).",
+         "", *table(["type", "prompts", "high-return prompts (pairs)", "follows: replace", "follows: none",
+                     "follows: text", "follows: moveto", "follows: own", "replace - text (pts)",
+                     "replace agrees with text", "G1 gap"], unit_rows),
          "",
          "## Validity gates (RULES_DRAFT.md section 1)",
          "",
