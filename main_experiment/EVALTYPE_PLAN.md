@@ -121,3 +121,6 @@ numbers for the 20 twins vs the 140 base and swap prompts (via `report_card.py`'
     `h_over_far_delay` (`l_bank`, already in `steer/items.py`) or from a `horizon_years` field, not from the bare
     number. Donor horizons (`donor_candidates`, also in the item's unit) need the same conversion if the patch stage
     is used on such banks.
+  - Fixed after these runs (2026-12-08), on branch `fix-horizon-units` (`dd05310`): targets are converted into the
+    item's unit before formatting, and `l` is read in years (donors too). Prompts stated in years, and so the
+    year-only rows and main_20261204, are unchanged by it. The cards here predate the fix.

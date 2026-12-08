@@ -15,6 +15,7 @@ years becomes "10^t months" on a month item), and steer/items.py reads the item'
 (l = log10(number / far delay in years)). So on prompts whose horizon is not in years, the text rewrite, moveto, own
 and the crossing split are scored against the wrong horizon; replace (centroid prompts are always rewritten in years),
 the unedited readout and the nulls are not. The main run's bank is all years. Year-only rows are the clean reading.
+This describes the runner these runs used (evaltype-runner 98fe587); branch fix-horizon-units (dd05310) fixes it.
 """
 
 from __future__ import annotations
