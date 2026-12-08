@@ -289,8 +289,8 @@ Table~\ref{tab:claims} summarises the six claims evaluated, together with their 
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth]{figs/fig_patch_layers.png}
-  \caption{Activation patching by layer (114 prompts). Share of choices that follow a mirror prompt, whose horizon lies on the other side of the far delay, when its activations replace the original ones at a single layer. Black: all horizon tokens. Yellow: tokens of the number only. Blue: the unit token \yearstok{} only.}
+  \includegraphics[width=\linewidth]{figs/fig_patch_layers.pdf}
+  \caption{Activation patching by layer (114 prompts). Share of choices that follow a mirror prompt, whose horizon lies on the other side of the far delay, when its activations replace the original ones at a single layer. Black: all horizon tokens. Red: tokens of the number only. Purple: the unit token \yearstok{} only. The horizon is held by the number's tokens up to layer 16 and by the unit token from layer 20, and patching has no effect after layers 30--35.}
   \label{fig:patch}
 \end{figure}
 
@@ -300,8 +300,8 @@ The centroid curve also extends to horizons excluded from its construction. When
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth]{figs/fig_arms.png}
-  \caption{Follow rate by condition, pooled over 25 targets (2,968 counted pairs). Bars show 95\% bootstrap intervals. Grey dots show the 19 draws of each null family matched to replace's step size.}
+  \includegraphics[width=\linewidth]{figs/fig_arms.pdf}
+  \caption{Follow rate by condition, pooled over 25 targets (2,968 counted pairs). Bars show 95\% bootstrap intervals. Grey dots show the 19 draws of each null family matched to replace's step size. The centroid interventions follow the target about as often as the per-prompt patch and the text rewrite, while no null draw comes close.}
   \label{fig:arms}
 \end{figure}
 
@@ -313,8 +313,8 @@ The geometry of the centroids explains this behaviour. A straight line through t
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth]{figs/fig_psychometric.png}
-  \caption{Share of far choices as a function of the target's distance from the far delay, in decades (high-return prompts; bins of 0.1 decades with at least 40 pairs). A perfect intervention would produce a step at 0.}
+  \includegraphics[width=\linewidth]{figs/fig_psychometric.pdf}
+  \caption{Share of far choices as a function of the target's distance from the far delay, in decades (high-return prompts; bins of 0.1 decades with at least 40 pairs). A perfect intervention would produce a step at 0. The fitted line matches replace far from the boundary but is blurred near it, where replace stays close to the text rewrite.}
   \label{fig:psychometric}
 \end{figure}
 
@@ -488,43 +488,43 @@ Figure~\ref{fig:per-target} shows the follow rate per target. For targets of 50 
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.72\linewidth]{figs/fig_per_target.png}
+  \includegraphics[width=0.85\linewidth]{figs/fig_per_target.pdf}
   \caption{Follow rate per target horizon. For targets of 50 years or more, the text rewrite itself reaches only 79--86\%, and replace follows it closely.}
   \label{fig:per-target}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.72\linewidth]{figs/fig_distance.png}
-  \caption{Follow rate by distance of the target from the decision boundary, in decades.}
+  \includegraphics[width=0.85\linewidth]{figs/fig_distance.pdf}
+  \caption{Follow rate by distance of the target from the decision boundary, in decades, with 95\% bootstrap intervals. The advantage of replace over the fitted line is concentrated near the boundary.}
   \label{fig:distance}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.72\linewidth]{figs/fig_direction.png}
-  \caption{Follow rate on targets that require a change of choice, by direction of the change (towards the far or the near option).}
+  \includegraphics[width=0.85\linewidth]{figs/fig_direction.pdf}
+  \caption{Follow rate on targets that require a change of choice, by direction of the change (circles: towards the far option; squares: towards the near option), with 95\% bootstrap intervals.}
   \label{fig:direction}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.72\linewidth]{figs/fig_push.png}
-  \caption{Specificity to the horizon (C3): (a) far share on low-return prompts; (b) share of same-side pairs that keep their choice.}
+  \includegraphics[width=0.85\linewidth]{figs/fig_push.pdf}
+  \caption{Specificity to the horizon (C3): (a) far share on low-return prompts; (b) share of same-side pairs that keep their choice. Replace does not push choices towards the far option in general: it stays as low as the text rewrite in (a) and keeps the choice as often in (b).}
   \label{fig:push}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.62\linewidth]{figs/fig_damage.png}
-  \caption{Damage per condition: median divergence relative to the text rewrite, against follow rate.}
+  \includegraphics[width=0.85\linewidth]{figs/fig_damage.pdf}
+  \caption{Damage per condition: median divergence relative to the text rewrite, against follow rate. The centroid interventions reach the highest follow rates at the lowest damage, together with the per-prompt patch.}
   \label{fig:damage}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.72\linewidth]{figs/fig_geometry.png}
-  \caption{Distance of each centroid from the fitted line, per target horizon.}
+  \includegraphics[width=0.85\linewidth]{figs/fig_geometry.pdf}
+  \caption{Distance of each centroid from the fitted line, per target horizon, at layer 20. The line accounts for 38\% of the spread of the centroids, and the round-number horizons (orange) lie furthest from it.}
   \label{fig:geometry}
 \end{figure}
 
