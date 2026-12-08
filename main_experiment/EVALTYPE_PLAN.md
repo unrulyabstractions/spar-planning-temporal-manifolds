@@ -88,3 +88,36 @@ numbers for the 20 twins vs the 140 base and swap prompts (via `report_card.py`'
   at revision 842da379 (the driver's fallback): about 3.8-4 h for 59 GB, over the 2.5 h limit set for this run. Box
   destroyed after 0.63 h (about $1.1). Pushed with an untracked copy of the `jared` branch's box-aware justfile in this
   worktree (deleted afterwards), so `push` could name the box.
+- **Third attempt, 2026-12-08 (box `evalsn`, one H100 NVL, Ireland, $2.802/h real, cap $18.9):** weights came from
+  ModelScope in 3.3 min (sha256-checked, placed as the cache snapshot of 842da379 as above). `public_health` ran to
+  completion: 413,822 prompt passes in 13,411 s (3.7 h; the same work took 7.6 h on the A100), card
+  `reports/evaltype_public_health.md` (identical to the one the box wrote). The stop rule then projected 240 min for
+  `coding_agent` and 225 min for `role_fund_manager` against 136 min left before the GPU deadline (6.4 h after renting),
+  and started neither. Box up 3.95 h, about $11.1, destroyed. Same push route as the second attempt; all pipeline
+  files in `code_sha256.txt` match this branch (only `evaltype_compare.py` and its test changed after the push; they
+  do not run on the box).
+- **GPU per type:** `city_values` on an A100 SXM4 80 GB (Czechia); `public_health` on an H100 NVL (Ireland). Same
+  torch 2.11.0+cu128, transformers 5.22.2 and model revision 842da379 on both, as in the main run.
+- **Unit bug, found after city_values (not fixed; the runs used the main run's code as is).** With `--absolute`,
+  `steer_horizon.py` (line 466) writes each text-rewrite target as `10^t <item's unit>`, so a target of 10^t years
+  becomes "10^t months" on a month item, and `steer/items.py` (line 126) computes the prompt's own
+  `l = log10(number / d_far)` with `number` in the item's unit and `d_far` in years. On prompts whose horizon is not in
+  years (city_values 43 of 160, public_health 58 of 160; the main run's bank has none), the text rewrite, moveto, own,
+  G1 and the crossing split are scored against the wrong horizon. Replace (centroid prompts are always written in
+  years), the unedited readout and the nulls are not. `evaltype_compare.py` therefore reports year-only rows next to
+  the all-items rows (`reports/evaltype_summary.md`); the year-only rows are the clean reading.
+  - city_values: the all-items replace - text of +10.7 [+6.9, +14.9] is the artifact. On years only, replace - text is
+    -0.5 [-1.0, -0.1] (replace 99.3%, text 99.8%, agreement 99.3%), as in the main run (-2.0). On other units,
+    text falls to 62.2% and replace - text is +37.2.
+  - public_health: the edit barely transfers. On all items replace beats none by +8.5 [+0.8, +16.8], with a logit
+    toward the target of +2.2, against +38.6 and +11.9 in the main run. On years only, replace (66.3%) is below none
+    (67.7%; difference -1.4 [-12.0, +9.5]) and below the text rewrite (-8.8 [-13.4, -4.4]), with logit +0.3
+    [-1.3, +2.1]. Replace also sits below every replace-sized random draw (p 1.00, null median 70.4%) and beats only
+    the shuffled-curve families. The model itself follows the text rewrite less here (75.1% on years), but G1 still
+    passes on years only (73.2 points). Its 12 high-return T0 twins behave like the main run's bank (replace 94.2%,
+    none 82.0%, text 90.6%).
+  - Minimal fix, for any rerun: write the text-rewrite targets in years (or convert 10^t years into the item's own
+    unit before formatting), and compute the prompt's own `l` from its horizon in years, i.e. from the bank's
+    `h_over_far_delay` (`l_bank`, already in `steer/items.py`) or from a `horizon_years` field, not from the bare
+    number. Donor horizons (`donor_candidates`, also in the item's unit) need the same conversion if the patch stage
+    is used on such banks.
