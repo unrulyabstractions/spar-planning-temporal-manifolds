@@ -104,7 +104,7 @@ from steer.directions import random_directions
 from steer.donors import DONORS, SHIFT, donor_horizon
 from steer.edits import LinearEdit, PatchEdit, RowEdit
 from steer.hooks import at_prompt
-from steer.items import HIGH_RETURN, TEMPLATES, build_item, horizon_span, locate_rewrite, render
+from steer.items import HIGH_RETURN, TEMPLATES, build_item, horizon_in_unit, horizon_span, l_of, locate_rewrite, render
 from steer.layers import n_layers
 from steer.provenance import code_commit
 from steer.readout import Runner, as_list, far_share, from_prompt_end, read_openings, style_of, write_row
@@ -463,11 +463,11 @@ def stage_centroids(S: Session) -> None:
     with open(S.out / f"rewrites{sfx}.jsonl", "w") as f:
         for k, t in enumerate(targets):
             for n, it in enumerate(items):
-                h = f"{(1.0 if absolute else it['d_far']) * 10 ** t:.2f} {it['unit']}"
+                h = horizon_in_unit(it, (1.0 if absolute else it['d_far']) * 10 ** t)
                 text, idx, decoded = locate_rewrite(S.lcm.tok, run.chat_text, it, h)
                 if decoded.strip() != h:
                     raise SystemExit(f"{it['uid']}: rewrite tokens decode to {decoded!r}, not {h!r}")
-                rew[k][n] = {"text": text, "horizon": h, "l": math.log10(float(h.split()[0]) / it["d_far"]), "last": idx[-1]}
+                rew[k][n] = {"text": text, "horizon": h, "l": l_of(it, h), "last": idx[-1]}
                 f.write(json.dumps({"uid": it["uid"], "target": t, "horizon": h, "l": rew[k][n]["l"]}) + "\n")
     worst = max(abs(rew[k][n]["l"] - (t - math.log10(items[n]["d_far"]) if absolute else t)) for k, t in enumerate(targets) for n in all_n)
     log(f"centroids: {len(targets)} targets x {N} prompts rewritten; largest |l of the rewrite - target| {worst:.4f}")
@@ -785,7 +785,7 @@ def stage_chord(S: Session) -> None:
 
     def rewrite(it, l_t):
         """The prompt with its horizon at l_t, the number written in 5 tokens: (text, token indices) or None."""
-        h = donor_horizon(it["d_far"] * 10 ** l_t, 5, it["unit"])
+        h = donor_horizon(it["d_far"] * 10 ** l_t / it["unit_years"], 5, it["unit"])
         if h is None:
             return None
         text, idx, decoded = locate_rewrite(S.lcm.tok, run.chat_text, it, h)

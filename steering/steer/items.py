@@ -8,7 +8,8 @@ An item is one bank prompt as the model will see it (thinking off), with the fac
     span            the horizon's characters in `text`
     token_indices   its tokens in the model input (chat template included), n_input_tokens that input's length
     d_far           the far option's delay in years
-    l               log10(horizon / d_far) from the stated number: the far option pays inside the horizon when l > 0
+    unit_years      the length of one `unit` in years (1 for "years"; eval-type banks also state months and weeks)
+    l               log10(horizon / d_far), the horizon in years: the far option pays inside the horizon when l > 0
     l_bank          the same from the bank's h_over_far_delay
     rstar           the implied annual return of waiting for the far option
     selection_half  True for odd pair numbers: the half on which layers and strengths are chosen
@@ -26,6 +27,7 @@ from typing import Callable
 
 import numpy as np
 
+from pbank.durations import DAYS_PER_YEAR, UNIT_DAYS
 from steer.donors import DONORS, donor_candidates
 from steer.sites import horizon_char_span, locate_span
 
@@ -56,6 +58,24 @@ def selection_half(rec: dict) -> bool:
     if number is None:
         raise ValueError(f"pair id {rec['pair_id']!r} has no number")
     return int(number.group()) % 2 == 1
+
+
+def unit_years(unit: str) -> float:
+    """Length of one `unit` ("year", "months", ...) in years, on pbank's calendar (1 month = 1/12 year)."""
+    plural = unit if unit.endswith("s") else unit + "s"
+    if plural not in UNIT_DAYS:
+        raise ValueError(f"unknown horizon unit {unit!r}")
+    return float(UNIT_DAYS[plural] / DAYS_PER_YEAR)
+
+
+def horizon_in_unit(item: dict, years: float) -> str:
+    """A horizon of `years` years written in the item's own unit with 2 decimals: 0.63 years -> "7.59 months"."""
+    return f"{years / item['unit_years']:.2f} {item['unit']}"
+
+
+def l_of(item: dict, horizon: str) -> float:
+    """log10(horizon / far delay) of a horizon written in the item's unit."""
+    return math.log10(float(horizon.split()[0]) * item["unit_years"] / item["d_far"])
 
 
 # ---- wordings ------------------------------------------------------------------------------------------------------
@@ -123,19 +143,19 @@ def build_item(tok, chat_text: Callable[[str], str], rec: dict, template: str = 
         raise ValueError(f"{rec['uid']}: horizon tokens decode to {decoded!r}, not {rec['horizon']!r}")
     number, unit = rec["horizon"].split()
     d_far = rec["far"]["delay_years"]
-    l = math.log10(float(number) / d_far)
+    l = math.log10(float(number) * unit_years(unit) / d_far)
     item = {"uid": rec["uid"], "pair_id": rec["pair_id"], "near_first": rec["near_first"], "labels": rec["labels"],
             "far_label": rec["labels"][1] if rec["near_first"] else rec["labels"][0],
             "regime": rec["regime"], "rstar": rstar(rec), "l": l, "l_bank": log_ratio(rec),
             "horizon": rec["horizon"], "token_indices": idx, "n_input_tokens": n_in,
-            "selection_half": selection_half(rec), "donors": {}, "d_far": d_far, "unit": unit, "span": [a, b],
+            "selection_half": selection_half(rec), "donors": {}, "d_far": d_far, "unit": unit, "unit_years": unit_years(unit), "span": [a, b],
             "phrasing_id": rec.get("phrasing_id"), "text": text}
     for name, f in DONORS.items():
-        for h in donor_candidates(d_far * 10 ** f(l), len(idx) - 1, unit, donor_fallback):
+        for h in donor_candidates(d_far * 10 ** f(l) / item["unit_years"], len(idx) - 1, unit, donor_fallback):
             if h == rec["horizon"]:
                 continue
             dtext, didx, ddecoded = locate_rewrite(tok, chat_text, item, h)
             if ddecoded.strip() == h and didx == idx:
-                item["donors"][name] = {"horizon": h, "l": math.log10(float(h.split()[0]) / d_far), "text": dtext}
+                item["donors"][name] = {"horizon": h, "l": l_of(item, h), "text": dtext}
                 break
     return item
