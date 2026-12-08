@@ -82,3 +82,9 @@ numbers for the 20 twins vs the 140 base and swap prompts (via `report_card.py`'
   centroid prompts, 0 left out (the main run left out 7 that shared text with `t0_eval_s1`); the recomputed layer-20
   centroids differ from `centroids_m1.npz` by at most 0.025% (relative), 0.1 in absolute terms against adjacent
   centroid distances of 8.8 and more.
+- **Second attempt, 2026-12-08 (public_health, coding_agent, role_fund_manager on an H100 SXM, box `evalsh`, own
+  $20 cap):** aborted during the weight download, before any output. The only offer (Washington US, $1.775/h real,
+  110 Mbps advertised) delivered about 4 MB/s from ModelScope (1.6 GB in 7 min) and about 4.3 MB/s from Hugging Face
+  at revision 842da379 (the driver's fallback): about 3.8-4 h for 59 GB, over the 2.5 h limit set for this run. Box
+  destroyed after 0.63 h (about $1.1). Pushed with an untracked copy of the `jared` branch's box-aware justfile in this
+  worktree (deleted afterwards), so `push` could name the box.
