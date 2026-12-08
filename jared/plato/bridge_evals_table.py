@@ -76,6 +76,33 @@ def subset_stats(run_dir: Path, bank: Path, tag: str = "q8", exp: str = "pk", la
     return out
 
 
+def direction_stats(run_dir: Path, tag: str = "q8", exp: str = "pk", layer: int = 20, B: int = 2000) -> dict:
+    """Follow shares on the counted pairs whose target makes the far option fit (target > log10 far delay: the answer
+    should be far) and on those where it misses (should be near), and their mean (balanced). An edit that only pushes
+    toward one option scores high on the pooled share when one side dominates the counted pairs; the balanced share
+    does not reward that. Uses only target and far delay, not the item's l (BridgeEvalsSpec.md §8)."""
+    run = report_card.Run(run_dir, exp, layer, subset="all")
+    S = report_card.Scorer(run, B, 0, 0.2)
+    ts = report_card.common(run, f"replace_{tag}", "replace")
+    far = S.eff(ts) > 0
+    nulls = {fam: run.nulls(pat) for fam, pat in BRIDGE_NULLS.items()}
+    out = {"n_pairs_far_fits": int(S.counted(ts, None, run.Y("replace", ts))[far].sum()),
+           "n_pairs_far_misses": int(S.counted(ts, None, run.Y("replace", ts))[~far].sum())}
+
+    def sides(arm):
+        f, n = S.follows(arm, ts, extra=far), S.follows(arm, ts, extra=~far)
+        return f, n, (f + n) / 2
+
+    for arm in (f"replace_{tag}", "replace", "none"):
+        f, n, bal = sides(arm)
+        out[arm] = {"far_fits": report_card.Stat.of(f).__dict__, "far_misses": report_card.Stat.of(n).__dict__,
+                    "balanced": report_card.Stat.of(bal).__dict__}
+    for fam, names in nulls.items():
+        bal = np.array([sides(n)[2][0] for n in names])
+        out[f"null max balanced ({fam})"] = float(bal.max()) if len(bal) else None
+    return out
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--forward", type=Path, required=True, help="the forward run's bridge_result.json")
@@ -91,6 +118,18 @@ def main(argv=None) -> int:
     splits = ["", "| type | subset | prompts | pairs | `replace_q8` | Gemma `replace` | unedited | transfer share "
               "| text rewrite | Gemma `moveto` | `moveto_q8` |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     extra = {}
+    direction = ["", "| type | pairs (far fits / misses) | `replace_q8` far fits / misses | balanced | Gemma `replace` "
+                 "far fits / misses | balanced | unedited far fits / misses | null max balanced (map / key) |",
+                 "|---|---|---|---|---|---|---|---|"]
+    def direction_row(name, d):
+        fn = lambda arm: f"{100 * d[arm]['far_fits']['est']:.1f}% / {100 * d[arm]['far_misses']['est']:.1f}%"
+        return (f"| {name} | {d['n_pairs_far_fits']} / {d['n_pairs_far_misses']} | {fn('replace_q8')} "
+                f"| {pct(d['replace_q8']['balanced'])} | {fn('replace')} | {pct(d['replace']['balanced'])} "
+                f"| {fn('none')} | " + " / ".join(f"{100 * d[f'null max balanced ({f})']:.1f}%" for f in BRIDGE_NULLS)
+                + " |")
+
+    extra["t0_forward"] = {"direction": direction_stats(forward["run_local"], B=a.B)}
+    direction.append(direction_row("T0 (forward run)", extra["t0_forward"]["direction"]))
     for t in TYPES:
         result_path = a.runs / t / "bridge_result.json"
         if not result_path.exists():
@@ -101,12 +140,14 @@ def main(argv=None) -> int:
         if "not_run" in r:
             continue
         stats = subset_stats(a.runs / t, EVALTYPE / t, B=a.B)
-        extra[t] = stats
+        d = direction_stats(a.runs / t, B=a.B)
+        extra[t] = {"subsets": stats, "direction": d}
+        direction.append(direction_row(t, d))
         for g, s in stats.items():
             splits.append(f"| {t} | {g} | {s['n_prompts']} | {s['n_pairs']} | {pct(s['replace_q8'])} "
                           f"| {pct(s['replace'])} | {pct(s['none'])} | {num(s['transfer_share'])} | {pct(s['text'])} "
                           f"| {pct(s['moveto'])} | {pct(s['moveto_q8'])} |")
-    text = "\n".join(lines + splits) + "\n"
+    text = "\n".join(lines + splits + direction) + "\n"
     print(text)
     if a.out:
         a.out.write_text(text)

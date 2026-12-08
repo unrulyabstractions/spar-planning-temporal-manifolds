@@ -419,6 +419,11 @@ def test_evals_table_splits_by_variant_and_unit(tmp_path):
     assert stats["twin (T0 template)"]["n_prompts"] == 10
     for g in stats.values():
         assert 0.6 < g["replace_q8"]["est"] < 1 and g["replace_q8"]["lo"] <= g["replace_q8"]["est"] <= g["replace_q8"]["hi"]
+    d = bridge_evals_table.direction_stats(out, B=200)
+    assert d["n_pairs_far_fits"] + d["n_pairs_far_misses"] == stats["all"]["n_pairs"]
+    for arm in ("replace_q8", "replace", "none"):
+        assert d[arm]["balanced"]["est"] == pytest.approx((d[arm]["far_fits"]["est"] + d[arm]["far_misses"]["est"]) / 2)
+    assert 0.4 < d["null max balanced (shuffled map)"] < 0.75 < d["replace_q8"]["balanced"]["est"]
 
 
 # --- the box driver ------------------------------------------------------------------------------------------
