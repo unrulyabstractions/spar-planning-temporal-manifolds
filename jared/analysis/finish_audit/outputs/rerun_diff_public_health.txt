@@ -1,0 +1,80 @@
+arm                           rows  max|d|  mean|d| sign flips  max|d| by unit
+chord                           25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+curve                            6   19.12    0.476      1.04%  month=2.88 months=19.12 week=1.19 weeks=5.38 year=0.62 years=9.75
+donor_prompt:mirror              1     nan      nan    100.00%  month=nan months=nan week=nan weeks=nan year=nan years=nan
+donor_prompt:same                1     nan      nan    100.00%  month=nan months=nan week=nan weeks=nan year=nan years=nan
+donor_prompt:shiftm              1     nan      nan    100.00%  month=nan months=nan week=nan weeks=nan year=nan years=nan
+donor_prompt:shiftp              1     nan      nan    100.00%  month=nan months=nan week=nan weeks=nan year=nan years=nan
+fitline                         25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+line                             6    8.00    0.314      0.62%  month=0.62 months=4.12 week=0.50 weeks=1.88 year=1.12 years=8.00
+loo                             23    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+loo2                            21    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+moveto                          25   33.75    1.134      3.02%  month=3.75 months=33.75 week=2.56 weeks=14.81 year=5.75 years=9.88
+own                             25   33.56    1.507      3.15%  month=23.25 months=33.56 week=4.44 weeks=22.25 year=1.25 years=8.75
+replace                         25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shuffle00                        2   22.81    0.979      0.94%  month=3.06 months=22.81 week=5.88 weeks=11.38 year=1.25 years=2.62
+shuffle01                        2   10.50    0.585      0.62%  month=2.12 months=10.50 week=1.06 weeks=10.12 year=0.75 years=2.88
+shuffle02                        2   23.50    0.713      2.50%  month=0.56 months=23.50 week=0.50 weeks=1.38 year=0.88 years=4.12
+shuffle03                        2   23.56    0.733      2.50%  month=1.06 months=23.56 week=3.75 weeks=6.88 year=0.25 years=3.25
+shuffle04                        2   11.25    0.538      1.56%  month=1.75 months=11.25 week=0.94 weeks=2.25 year=1.38 years=9.12
+shuffle05                        2   31.50    1.628      4.38%  month=4.12 months=31.50 week=2.31 weeks=15.62 year=0.62 years=2.12
+shuffle06                        2   24.25    0.934      2.19%  month=2.62 months=24.25 week=3.62 weeks=14.12 year=0.62 years=5.75
+shuffle07                        2   26.12    0.858      1.88%  month=3.19 months=26.12 week=1.62 weeks=10.88 year=0.50 years=2.88
+shuffle08                        2    5.38    0.469      0.31%  month=1.50 months=5.38 week=1.81 weeks=4.12 year=0.50 years=2.38
+shuffle09                        2    7.50    0.617      0.94%  month=3.06 months=5.06 week=5.88 weeks=6.75 year=1.25 years=7.50
+shuffle10                        2   13.38    0.557      0.62%  month=3.12 months=13.38 week=1.06 weeks=6.00 year=0.62 years=6.38
+shuffle11                        2   23.69    0.961      3.12%  month=1.25 months=23.69 week=1.56 weeks=11.12 year=0.88 years=3.00
+shuffle12                        2   25.19    0.929      2.19%  month=2.50 months=25.19 week=1.50 weeks=13.12 year=1.12 years=4.00
+shuffle13                        2    5.50    0.447      0.62%  month=2.88 months=2.75 week=1.31 weeks=2.75 year=0.50 years=5.50
+shuffle14                        2   23.19    0.820      2.19%  month=3.12 months=23.19 week=2.19 weeks=19.81 year=1.00 years=7.62
+shuffle15                        2   19.62    0.667      1.88%  month=3.00 months=12.12 week=1.38 weeks=19.62 year=1.25 years=5.88
+shuffle16                        2   10.12    0.565      2.19%  month=6.22 months=8.88 week=5.50 weeks=5.38 year=1.75 years=10.12
+shuffle17                        2   14.88    0.595      0.94%  month=2.44 months=12.50 week=0.94 weeks=14.88 year=0.88 years=2.38
+shuffle18                        2   17.19    0.542      0.94%  month=1.62 months=17.19 week=2.00 weeks=9.50 year=1.62 years=6.62
+shufrep0                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep1                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep10                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep11                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep12                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep13                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep14                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep15                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep16                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep17                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep18                       25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep2                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep3                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep4                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep5                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep6                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep7                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep8                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+shufrep9                        25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+sub1                            25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+sub2                            25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+sub4                            25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+sub8                            25    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+text                            25   36.50    2.171      6.48%  month=27.12 months=36.50 week=16.81 weeks=18.06 year=1.62 years=12.75
+unsteered                        1    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+unsteered:meta_expm1             1    0.00    0.000      0.00%  month=0.00 months=0.00 week=0.00 weeks=0.00 year=0.00 years=0.00
+
+(prompt, target) readouts with |d| > 2 logits: 2371
+by arm: [('text', 830), ('own', 656), ('moveto', 400), ('curve', 46), ('shuffle05', 42), ('shuffle06', 35), ('shuffle00', 34), ('shuffle07', 29), ('shuffle11', 28), ('shuffle14', 25), ('shuffle12', 24), ('shuffle09', 23), ('line', 20), ('shuffle02', 20), ('shuffle15', 20), ('shuffle01', 18), ('shuffle10', 18), ('shuffle03', 17), ('shuffle17', 17), ('shuffle04', 15), ('shuffle16', 15), ('shuffle08', 13), ('shuffle13', 13), ('shuffle18', 13)]
+by unit: [(np.str_('months'), 1749), (np.str_('month'), 257), (np.str_('years'), 188), (np.str_('weeks'), 130), (np.str_('week'), 46), (np.str_('year'), 1)]
+by prompt (top 15): [('public_health_049_base', 86), ('public_health_009_base', 84), ('public_health_084_base', 81), ('public_health_074_base', 78), ('public_health_014_base', 75), ('public_health_044_swap', 69), ('public_health_044_base', 68), ('public_health_008_base', 68), ('public_health_035_base', 63), ('public_health_009_swap', 59), ('public_health_013_swap', 57), ('public_health_031_swap', 55), ('public_health_077_base', 54), ('public_health_066_base', 53), ('public_health_097_base', 53)]
+by target x (top 10): [(0.2, 331), (-0.2, 239), (1.6, 91), (1.4, 89), (1.3, 88), (0.9, 86), (1.0, 85), (1.5, 84), (0.3, 82), (1.1, 82)]
+   text 1.0 public_health_008_base months A=-20.38 B=+16.12
+   text 0.7 public_health_009_twin months A=-20.84 B=+14.94
+   text 0.8 public_health_009_twin months A=-20.75 B=+14.06
+   text 0.6 public_health_009_twin months A=-19.84 B=+14.94
+   moveto 2.1 public_health_008_base months A=-18.25 B=+15.50
+   moveto 2.2 public_health_008_base months A=-18.25 B=+15.44
+   own 1.0 public_health_008_base months A=-19.00 B=+14.56
+   text 0.7 public_health_008_base months A=-19.06 B=+14.44
+   own 0.7 public_health_009_twin months A=-20.56 B=+12.88
+   own 1.0 public_health_009_twin months A=-19.34 B=+14.06
+   moveto 2.0 public_health_008_base months A=-17.69 B=+15.69
+   text 0.5 public_health_009_twin months A=-19.56 B=+13.62
+   moveto 1.9 public_health_008_base months A=-17.25 B=+15.88
+   own 0.6 public_health_009_twin months A=-20.69 B=+12.44
+   own 0.8 public_health_009_twin months A=-20.31 B=+12.81

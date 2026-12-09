@@ -1,0 +1,6 @@
+text: far chosen / towards-far pairs, by (far delay in years, own-horizon unit)
+    (0.167, 'week'): 0/25, (0.5, 'month'): 33/120, (1.0, 'month'): 0/63, (2.0, 'week'): 0/17, (3.0, 'month'): 47/48, (3.0, 'year'): 18/32, (5.0, 'month'): 36/70, (5.0, 'year'): 14/14, (10.0, 'month'): 13/55, (10.0, 'year'): 31/44
+replace: far chosen / towards-far pairs, by (far delay in years, own-horizon unit)
+    (0.167, 'week'): 25/25, (0.5, 'month'): 67/120, (1.0, 'month'): 0/63, (2.0, 'week'): 0/17, (3.0, 'month'): 48/48, (3.0, 'year'): 16/32, (5.0, 'month'): 38/70, (5.0, 'year'): 14/14, (10.0, 'month'): 11/55, (10.0, 'year'): 31/44
+none: far chosen / towards-far pairs, by (far delay in years, own-horizon unit)
+    (0.167, 'week'): 0/25, (0.5, 'month'): 0/120, (1.0, 'month'): 0/63, (2.0, 'week'): 0/17, (3.0, 'month'): 0/48, (3.0, 'year'): 0/32, (5.0, 'month'): 0/70, (5.0, 'year'): 0/14, (10.0, 'month'): 0/55, (10.0, 'year'): 0/44
