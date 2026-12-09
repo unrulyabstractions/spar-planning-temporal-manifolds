@@ -1,6 +1,8 @@
 """Round 4 (SPEC_think_steer4.md): T0's offset-0 verification pairs with the horizon stated without a number.
 
-  banks   write <out>/{implied,vague,open,newborn_age}/prompts.jsonl from T0 (local, no model)
+  banks   write <out>/{implied,vague,open,newborn_age}/prompts.jsonl from T0 (local, no model); --pairs picks the
+          T0 pairs: offset0 (default, rounds 4-5), confirmatory (EvalsPreregPhraseSteer.md: every other verification
+          pair) or a file of pair ids
   states  the residual stream at the stated phrase's last token and at the prompt's last token, for the probe readout
           (box: needs the model)
 
@@ -99,9 +101,26 @@ def offset0_pairs(nh_bank: Path) -> list[str]:
     return json.loads((nh_bank / "manifest.json").read_text())["pairs"]
 
 
+def confirmatory_pairs(t0_rows: list[dict], nh_bank: Path) -> list[str]:
+    """The pre-registered pairs (EvalsPreregPhraseSteer.md): every T0 verification pair not in offset 0, bank order."""
+    spent = set(offset0_pairs(nh_bank))
+    verification = dict.fromkeys(r["pair_id"] for r in t0_rows if r["split"] == "verification")
+    return [p for p in verification if p not in spent]
+
+
+def select_pairs(spec: str, t0_rows: list[dict], nh_bank: Path) -> list[str]:
+    """--pairs: "offset0", "confirmatory", or a file of whitespace-separated pair ids."""
+    if spec == "offset0":
+        return offset0_pairs(nh_bank)
+    if spec == "confirmatory":
+        return confirmatory_pairs(t0_rows, nh_bank)
+    return Path(spec).read_text().split()
+
+
 def cmd_banks(args) -> None:
-    pairs = offset0_pairs(Path(args.nh_bank))
-    for condition, rows in condition_rows(read_jsonl(Path(args.t0_bank) / "prompts.jsonl"), pairs).items():
+    t0_rows = read_jsonl(Path(args.t0_bank) / "prompts.jsonl")
+    pairs = select_pairs(args.pairs, t0_rows, Path(args.nh_bank))
+    for condition, rows in condition_rows(t0_rows, pairs).items():
         d = Path(args.out) / condition
         d.mkdir(parents=True, exist_ok=True)
         with open(d / "prompts.jsonl", "w") as f:
@@ -185,6 +204,8 @@ def main(argv=None):
         s.add_argument("--t0-bank", required=True)
         s.add_argument("--nh-bank", required=True, help="the no-horizon twins (its manifest lists the 24 pairs)")
         s.add_argument("--out", required=True)
+    sub.choices["banks"].add_argument("--pairs", default="offset0",
+                                      help="offset0, confirmatory, or a file of pair ids (module docstring)")
     states = sub.choices["states"]
     states.add_argument("--model", default="Qwen/Qwen3-8B")
     states.add_argument("--layers", type=int, nargs="+", default=[8, 16])
