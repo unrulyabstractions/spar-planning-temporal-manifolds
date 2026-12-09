@@ -151,7 +151,8 @@ def build_item(tok, chat_text: Callable[[str], str], rec: dict, template: str = 
             "selection_half": selection_half(rec), "donors": {}, "d_far": d_far, "unit": unit, "unit_years": unit_years(unit), "span": [a, b],
             "phrasing_id": rec.get("phrasing_id"), "text": text}
     for name, f in DONORS.items():
-        for h in donor_candidates(d_far * 10 ** f(l) / item["unit_years"], len(idx) - 1, unit, donor_fallback):
+        for h in donor_candidates(d_far * 10 ** f(l) / item["unit_years"], len(idx) - 1, unit, donor_fallback,
+                                  own_decimals=len(number.partition(".")[2])):
             if h == rec["horizon"]:
                 continue
             dtext, didx, ddecoded = locate_rewrite(tok, chat_text, item, h)
