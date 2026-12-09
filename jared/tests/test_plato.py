@@ -13,6 +13,17 @@ from plato.steer import run_arms
 GEMMA, QWEN = "google/gemma-4-31B-it", "Qwen/Qwen3-8B"
 
 
+def from_cache(load, repo, **kwargs):
+    """load(repo, local_files_only=True, **kwargs): these tests never download. A repo missing from the HuggingFace
+    cache fails the test (it is not skipped) with the command that caches every repo the tests use."""
+    try:
+        return load(repo, local_files_only=True, **kwargs)
+    except OSError as e:
+        error = e                # failed outside the except block, so the report is not the chain of load errors
+    pytest.fail(f"tokenizer {repo} not cached; run: python jared/tests/cache_tokenizers.py\n"
+                f"({type(error).__name__}: {error})", pytrace=False)
+
+
 # --- the map -------------------------------------------------------------------------------------------------
 
 def planted(n=300, d_a=20, d_b=30, scale=2.5, noise=0.0, seed=0):
@@ -56,7 +67,7 @@ def test_controls_do_not_recover_map():
 @pytest.fixture(scope="module", params=[GEMMA, QWEN])
 def tok(request):
     from transformers import AutoTokenizer
-    return AutoTokenizer.from_pretrained(request.param, local_files_only=True)
+    return from_cache(AutoTokenizer.from_pretrained, request.param)
 
 
 @pytest.fixture(scope="module")
@@ -116,7 +127,7 @@ def test_fact_and_text_anchors(tok):
 
 def tiny_model(name, **overrides):
     from transformers import AutoConfig, AutoModelForCausalLM
-    config = AutoConfig.from_pretrained(name, local_files_only=True)
+    config = from_cache(AutoConfig.from_pretrained, name)
     text = getattr(config, "text_config", config)
     small = dict(hidden_size=64, intermediate_size=128, num_attention_heads=4, num_key_value_heads=2, head_dim=16,
                  num_hidden_layers=6)
@@ -134,7 +145,7 @@ def tiny_model(name, **overrides):
 @pytest.fixture(scope="module", params=[GEMMA, QWEN])
 def tiny(request):
     from transformers import AutoTokenizer
-    return AutoTokenizer.from_pretrained(request.param, local_files_only=True), tiny_model(request.param)
+    return from_cache(AutoTokenizer.from_pretrained, request.param), tiny_model(request.param)
 
 
 def test_kept_layers_follow_fracs(tiny):
@@ -188,7 +199,7 @@ def test_run4_recipients_steer_paths(name):
     soft-capping) is built from Gemma2Config and read through Gemma 4's tokenizer."""
     from transformers import AutoTokenizer, AutoModelForCausalLM, Gemma2Config
     if name == "gemma-2":
-        tok = AutoTokenizer.from_pretrained(GEMMA, local_files_only=True)
+        tok = from_cache(AutoTokenizer.from_pretrained, GEMMA)
         torch.manual_seed(0)
         config = Gemma2Config(vocab_size=len(tok), hidden_size=64, intermediate_size=128, num_attention_heads=4,
                               num_key_value_heads=2, head_dim=16, num_hidden_layers=6, sliding_window=8)
@@ -199,7 +210,7 @@ def test_run4_recipients_steer_paths(name):
         overrides = {}
         if "granite" in name:
             overrides = dict(attention_multiplier=0.25, logits_scaling=1.0, residual_multiplier=1.0, initializer_range=0.1)
-        tok, model = AutoTokenizer.from_pretrained(name, local_files_only=True), tiny_model(name, **overrides)
+        tok, model = from_cache(AutoTokenizer.from_pretrained, name), tiny_model(name, **overrides)
     item = inputs.horizon_items()[0]
     enc = inputs.encode_item(tok, item)
     assert 0 <= enc["key"] < enc["tail"] < enc["last"]

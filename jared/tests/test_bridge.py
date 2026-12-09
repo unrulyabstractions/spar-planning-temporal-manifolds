@@ -14,9 +14,10 @@ import pytest
 
 from plato import bridge, inputs, keys
 from plato.rotation import map_states
-from test_plato import GEMMA, QWEN, tiny_model
+from test_plato import GEMMA, QWEN, from_cache, tiny_model
 
 LIMIT, CENTROID_PROMPTS, LAYER = 6, 4, 2           # 6 items (3 pairs), 4 centroid prompts, layer 2 of 6
+EVAL_BANK = bridge.REPO / "prompt_bank" / "data" / "evaltype" / "city_values"     # BridgeEvalsSpec.md
 
 
 # --- pieces --------------------------------------------------------------------------------------------------
@@ -53,6 +54,10 @@ def test_alan_args_are_mains_own_defaults():
     assert (args.batch, args.meta_out, args.template) == (50, "meta_expq8.json", "bank")   # main()'s defaults
     with pytest.raises(SystemExit):
         bridge.alan_args(["--model", "m"])                          # main()'s own checks: --out is required
+    assert args.split == "verification"
+    evals = bridge.alan_args(bridge.alan_argv("m", Path("/tmp/x"), "pk", 20, (), EVAL_BANK, "transfer"))
+    assert evals.bank == EVAL_BANK and evals.split == "transfer" and evals.centroid_bank == bridge.CENTROID_BANK
+    assert evals.absolute and evals.centroid_split == "extraction" and evals.site_layers == [20]
 
 
 def test_preflight_on_both_real_tokenizers(tmp_path):
@@ -61,6 +66,18 @@ def test_preflight_on_both_real_tokenizers(tmp_path):
         assert bridge.preflight(tok_dir, tmp_path), json.loads(next(tmp_path.glob("preflight_*.json")).read_text())
     result = json.loads((tmp_path / f"preflight_{Path(_cached_snapshot(GEMMA)).name}.json").read_text())
     assert result["n_items"] == 200 and result["n_rewrites_checked"] == 25 * (200 + result["n_centroid_bank_prompts"])
+
+
+def test_preflight_on_an_eval_type_bank(tmp_path):
+    """BridgeEvalsSpec.md §6: every rewrite of an eval-type item ends on the item's own unit (Alan's stage writes
+    the absolute target in it), and the centroid bank's rewrites on " years"."""
+    tok_dir = _cached_snapshot(GEMMA)
+    assert bridge.preflight(tok_dir, tmp_path, EVAL_BANK, "transfer")
+    result = json.loads(next(tmp_path.glob("preflight_*.json")).read_text())
+    assert result["n_items"] == 160 and result["split"] == "transfer" and result["n_failures"] == 0
+    units = {r["horizon_unit"] for r in bridge.read_jsonl(EVAL_BANK / "prompts.jsonl")}
+    assert {"years", "months"} <= units                              # not only " years" is checked
+    assert not bridge.preflight(tok_dir, tmp_path, EVAL_BANK, "verification")      # no such split: not ok
 
 
 def test_preflight_reports_a_model_pbank_cannot_load(tmp_path):
@@ -74,7 +91,7 @@ def test_preflight_reports_a_model_pbank_cannot_load(tmp_path):
 
 def _cached_snapshot(name):
     from huggingface_hub import snapshot_download
-    return snapshot_download(name, local_files_only=True, allow_patterns=["*.json", "*.jinja", "*.model", "*.txt"])
+    return from_cache(snapshot_download, name, allow_patterns=["*.json", "*.jinja", "*.model", "*.txt"])
 
 
 # --- Alan's stage end to end on tiny models ------------------------------------------------------------------
@@ -85,7 +102,7 @@ class TinyChatModel:
     def __init__(self, model_id, allow_offload=False):
         from transformers import AutoTokenizer
         self.model_id = model_id
-        self.tok = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+        self.tok = from_cache(AutoTokenizer.from_pretrained, model_id)
         self.tok.padding_side = "left"
         self.model = tiny_model(model_id)
         self.input_device = "cpu"
@@ -96,12 +113,12 @@ class TinyChatModel:
         return {"model_id": self.model_id, "tiny": True}
 
 
-def write_base_replies(out, model_id):
+def write_base_replies(out, model_id, bank=bridge.BANK, split="verification"):
     """A random model does not answer "I choose: <label>", so the unedited generation the stage reads its openings
     from is written beforehand (Session uses a saved one): items alternate near and far."""
     from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
-    recs = [r for r in bridge.read_jsonl(bridge.BANK / "prompts.jsonl") if r["split"] == "verification"][:LIMIT]
+    tok = from_cache(AutoTokenizer.from_pretrained, model_id)
+    recs = [r for r in bridge.read_jsonl(bank / "prompts.jsonl") if r["split"] == split][:LIMIT]
     replies = []
     for n, r in enumerate(recs):
         far = r["labels"][1] if r["near_first"] else r["labels"][0]
@@ -137,6 +154,12 @@ def runs(tmp_path_factory):
         assert bridge.run_recipient(models[rec], out, f"s{src}", root / f"src_{src}" / f"centroids_s{src}.npz",
                                     f"L{LAYER:02d}", root / f"src_{src}" / f"anchors_L{LAYER}.npz", LAYER,
                                     nulls=k, extra=STEER_ARGS)
+    # BridgeEvalsSpec.md: A -> B again on an eval-type bank, with A -> B's key and mapped centroids reused
+    out = root / "rec_AB_eval"
+    write_base_replies(out, GEMMA, EVAL_BANK, "transfer")
+    assert bridge.run_recipient(GEMMA, out, "sA", root / "src_A" / "centroids_sA.npz", f"L{LAYER:02d}",
+                                root / "src_A" / f"anchors_L{LAYER}.npz", LAYER, nulls=1, extra=STEER_ARGS,
+                                bank=EVAL_BANK, split="transfer", reuse=root / "rec_AB")
     yield root, mp
     mp.undo()
     torch.set_num_threads(threads)
@@ -216,6 +239,45 @@ def test_swapped_roles_across_architectures(runs):
     a_src = bridge.load_anchors(root / "src_A" / f"anchors_L{LAYER}.npz")
     a_rec = bridge.load_anchors(root / "rec_BA" / f"anchors_L{LAYER}.npz")
     assert np.array_equal(a_src["states"], a_rec["states"])
+
+
+def test_eval_type_run_reuses_the_key_and_mapped_centroids(runs):
+    root, _ = runs
+    out, forward = root / "rec_AB_eval", root / "rec_AB"
+    assert np.array_equal(np.load(out / "mapped_sA.npz")["mapped"], np.load(forward / "mapped_sA.npz")["mapped"])
+    key = json.loads((out / "key_sA.json").read_text())
+    assert key["reused_from"] == str(forward) and key["choice"] == json.loads((forward / "key_sA.json").read_text())["choice"]
+    assert not (out / f"anchors_L{LAYER}.npz").exists() and not (out / "key_sA.npz").exists()    # nothing refit
+    record = json.loads((out / "bridge_sA.json").read_text())
+    assert record["bank"] == str(EVAL_BANK) and record["split"] == "transfer" and record["reused_key_from"] == str(forward)
+    items = bridge.read_jsonl(out / "items.jsonl")
+    assert len(items) == LIMIT and all(it["uid"].startswith("city_values_") for it in items)
+    rows = rows_of(out)
+    for arm in ("replace_sA", "moveto_sA", "shufmap0", "shufkey0", "replace", "moveto", "own"):
+        assert sorted(by_arm(rows, arm)) == bridge.TARGETS, arm
+
+
+def test_load_saved_key_refuses_anything_but_the_saved_mapping(runs, tmp_path):
+    root, _ = runs
+    forward = root / "rec_AB"
+    points = np.load(root / "src_A" / "centroids_sA.npz")[f"L{LAYER:02d}"].astype(np.float64)
+    chosen, mapped = bridge.load_saved_key(forward, "sA", LAYER, points)
+    assert np.array_equal(mapped, np.load(forward / "mapped_sA.npz")["mapped"])
+    assert chosen["choice"] == json.loads((forward / "key_sA.json").read_text())["choice"]
+    with pytest.raises(SystemExit):
+        bridge.load_saved_key(forward, "sA", LAYER, points * (1 + 1e-9))           # other source centroids
+    with pytest.raises(SystemExit):
+        bridge.load_saved_key(forward, "sA", LAYER + 1, points)                     # another layer's key
+    for name in ("key_sA.json", "key_sA.npz", "mapped_sA.npz"):
+        (tmp_path / name).write_bytes((forward / name).read_bytes())
+    z = dict(np.load(tmp_path / "mapped_sA.npz"))
+    z["mapped"] = z["mapped"] * (1 + 1e-15)                                        # rounding: accepted, and the
+    np.savez(tmp_path / "mapped_sA.npz", **z)                                       # saved vectors are what is used
+    assert np.array_equal(bridge.load_saved_key(tmp_path, "sA", LAYER, points)[1], z["mapped"])
+    z["mapped"] = z["mapped"] * (1 + 1e-6)
+    np.savez(tmp_path / "mapped_sA.npz", **z)
+    with pytest.raises(SystemExit):
+        bridge.load_saved_key(tmp_path, "sA", LAYER, points)                        # another key's mapping
 
 
 def test_resume_skips_done_arms_and_deadline_stops_new_ones(runs):
@@ -351,6 +413,52 @@ def test_score_validity_checks_from_files(tmp_path):
     assert not r["validity"]["checks"]["centroids_match_m1"]["holds"] and not r["validity"]["all_hold"]
 
 
+def test_score_on_an_eval_type_bank_has_no_main_run_share(tmp_path):
+    """BridgeEvalsSpec.md §6: the 90.5% is the main run's on t0_eval_s1; on an eval-type bank only the centroid check
+    against m1 (the centroids still come from t0_s0) and the preflight decide validity."""
+    out = planted_run(tmp_path / "e", 0.8, replace_follows=0.6)         # 0.905 is outside replace's interval
+    (out / "bridge_q8.json").write_text(json.dumps({"k_planned": 19, "k_final": 19, "layer": 20,
+                                                    "bank": "/workspace/x/evaltype/city_values"}))
+    c = np.random.default_rng(0).normal(size=(25, 32)) * 10
+    np.savez(out / "centroids_pk.npz", targets=np.array(bridge.TARGETS), L20=c)
+    np.savez(tmp_path / "m1.npz", targets=np.array(bridge.TARGETS), L20=c * (1 + 1e-3))
+    pre = tmp_path / "preflight_x.json"
+    pre.write_text(json.dumps({"tokenizer": "x", "ok": True, "n_failures": 0}))
+    r = bridge.score(out, "q8", "pk", 20, tmp_path / "r.json", m1=tmp_path / "m1.npz", preflights=[pre], B=200)
+    checks = r["validity"]["checks"]
+    assert checks["replace_reproduces_main_run"] is None and checks["centroids_match_m1"]["holds"]
+    assert r["validity"]["all_hold"]
+    (out / "bridge_q8.json").write_text(json.dumps({"k_planned": 19, "k_final": 19, "layer": 20}))   # t0_eval_s1
+    r = bridge.score(out, "q8", "pk", 20, tmp_path / "r.json", m1=tmp_path / "m1.npz", preflights=[pre], B=200)
+    assert not r["validity"]["checks"]["replace_reproduces_main_run"]["holds"] and not r["validity"]["all_hold"]
+
+
+def test_evals_table_splits_by_variant_and_unit(tmp_path):
+    from plato import bridge_evals_table
+    out = planted_run(tmp_path / "run", 0.8)
+    items = bridge.read_jsonl(out / "items.jsonl")
+    variants = ["base", "swap", "twin", "base"]
+    for n, it in enumerate(items):
+        it["unit"] = "years" if n % 3 else "months"
+    (out / "items.jsonl").write_text("".join(json.dumps(it) + "\n" for it in items))
+    bank = tmp_path / "bank"
+    bank.mkdir()
+    (bank / "prompts.jsonl").write_text("".join(json.dumps({"uid": it["uid"], "notes": {"variant": variants[n % 4]}})
+                                                + "\n" for n, it in enumerate(items)))
+    stats = bridge_evals_table.subset_stats(out, bank, B=200)
+    assert stats["all"]["n_prompts"] == 40
+    assert stats["twin (T0 template)"]["n_prompts"] + stats["base + swap"]["n_prompts"] == 40
+    assert stats["unit years"]["n_prompts"] + stats["unit not years"]["n_prompts"] == 40
+    assert stats["twin (T0 template)"]["n_prompts"] == 10
+    for g in stats.values():
+        assert 0.6 < g["replace_q8"]["est"] < 1 and g["replace_q8"]["lo"] <= g["replace_q8"]["est"] <= g["replace_q8"]["hi"]
+    d = bridge_evals_table.direction_stats(out, B=200)
+    assert d["n_pairs_far_fits"] + d["n_pairs_far_misses"] == stats["all"]["n_pairs"]
+    for arm in ("replace_q8", "replace", "none"):
+        assert d[arm]["balanced"]["est"] == pytest.approx((d[arm]["far_fits"]["est"] + d[arm]["far_misses"]["est"]) / 2)
+    assert 0.4 < d["null max balanced (shuffled map)"] < 0.75 < d["replace_q8"]["balanced"]["est"]
+
+
 # --- the box driver ------------------------------------------------------------------------------------------
 
 def run_driver(tmp_path, out):
@@ -442,3 +550,63 @@ def test_reverse_driver_skips_recipients_without_enough_time(tmp_path):
 @pytest.mark.parametrize("name", ["bridge", "plato6", "main_20261204"])
 def test_reverse_driver_refuses_other_runs_results(tmp_path, name):
     assert run_rev_driver(tmp_path, tmp_path / name).returncode == 2
+
+
+# --- the eval-type run's driver (BridgeEvalsSpec.md) -------------------------------------------------------------
+
+EVAL_TYPES = ["city_values", "public_health", "coding_agent", "role_fund_manager"]
+
+
+def run_evals_driver(tmp_path, out, hours=16.0):
+    driver = Path(__file__).resolve().parents[1] / "plato" / "box_driver_bridge_evals.sh"
+    env = {**os.environ, "DRY_RUN": "1", "BRIDGE_OUT": str(out), "BRIDGE_MODELS": str(tmp_path / "models"),
+           "BRIDGE_PYTHON": "python", "HF_HOME": str(tmp_path / "hf"), "BRIDGE_SOURCE_DIR": str(tmp_path / "src")}
+    return subprocess.run(["bash", str(driver), str(int(time.time() + hours * 3600))], env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def evals_steps(stdout):
+    dry = [line.split("DRY: ", 1)[1] for line in stdout.splitlines() if line.startswith("DRY: ")]
+    return [(line.split("-m plato.bridge ")[1].split()[0], line.split("--out " if " score " not in line else "--run ")
+             [1].split()[0].split("/")[-1]) for line in dry if "-m plato.bridge " in line]
+
+
+def test_evals_driver_dry_run_steps_and_resume(tmp_path):
+    out = tmp_path / "bridge_evals"
+    first = run_evals_driver(tmp_path, out)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert evals_steps(first.stdout) == [(step, t) for t in EVAL_TYPES for step in ("preflight", "recipient", "score")]
+    dry, src, models = first.stdout, tmp_path / "src", tmp_path / "models"
+    banks = bridge.REPO / "prompt_bank" / "data" / "evaltype"
+    for t in EVAL_TYPES:
+        assert (f"preflight --tokenizer {models}/gemma-4-31B-it --out {out}/{t} --bank {banks}/{t} --split transfer"
+                in dry)
+        assert (f"recipient --model {models}/gemma-4-31B-it --out {out}/{t} --tag q8 --layer 20 --exp pk "
+                f"--source-centroids {src}/qwen/centroids_q8.npz --source-centroid-key L12 --source-anchors "
+                f"{src}/qwen/anchors_L12.npz --nulls 19 --deadline") in dry
+        assert f"--bank {banks}/{t} --split transfer --reuse {src}/gemma" in dry
+        assert (f"score --run {out}/{t} --tag q8 --exp pk --layer 20 --m1 {out}/m1/steering/results/main_20261204/"
+                f"centroids_m1.npz --preflight {out}/{t}/preflight_gemma-4-31B-it.json "
+                f"--result {out}/{t}/bridge_result.json") in dry
+    assert "Qwen3-8B --out" not in dry and " source " not in dry          # no Qwen GPU work
+    # type i may run until the deadline minus 135 min per later type (§7's rate check uses the same deadline)
+    deadlines = [int(line.split("--deadline ")[1].split()[0]) for line in dry.splitlines() if " recipient " in line]
+    assert [b - a for a, b in zip(deadlines, deadlines[1:])] == [135 * 60] * 3
+    assert not list(models.iterdir())                              # Gemma dropped at the end
+    again = run_evals_driver(tmp_path, out)
+    assert again.returncode == 0 and evals_steps(again.stdout) == []
+
+
+def test_evals_driver_skips_types_without_enough_time(tmp_path):
+    out = tmp_path / "bridge_evals"
+    done = run_evals_driver(tmp_path, out, hours=4.6)         # 276 min: 4 x 135 do not fit; the first two cannot start
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert {t for _, t in evals_steps(done.stdout)} == {"coding_agent", "role_fund_manager"}
+    for t in ("city_values", "public_health"):
+        assert json.loads((out / t / "bridge_result.json").read_text()) == {
+            "type": t, "tag": "q8", "not_run": "not enough time left before the GPU deadline"}
+
+
+@pytest.mark.parametrize("name", ["bridge", "bridge_rev", "main_20261204"])
+def test_evals_driver_refuses_other_runs_results(tmp_path, name):
+    assert run_evals_driver(tmp_path, tmp_path / name).returncode == 2

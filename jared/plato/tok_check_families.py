@@ -1,6 +1,7 @@
 """Tokenizer-only check of non-Qwen/Gemma candidates against plato.inputs/extract assumptions."""
 import sys, traceback
-sys.path.insert(0, "/home/Jared/SPAR/spar-planning-temporal-manifolds/jared")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # jared/, so `plato` imports from a checkout anywhere
 from transformers import AutoTokenizer
 from plato import inputs
 from plato.extract import label_pair

@@ -1,6 +1,8 @@
 # Plato's Key results: the horizon manifold across models, and zero-shot steering (runs 2-5, 2026-12-03 to 06)
 
-Spec: `PlatoKeySpec.md` (run 3: §9). Code: `plato/` (tests: `tests/test_plato.py`). Shareable write-up: https://claude.ai/artifact/RZ7xD9S5KPPGGQAvcE9BLN (includes the next model families to test).
+Spec: `PlatoKeySpec.md` (run 3: §9). Code: `plato/` (tests: `tests/test_plato.py`). Write-up page: https://claude.ai/artifact/RZ7xD9S5KPPGGQAvcE9BLN (may not open for teammates; everything in it is in this file).
+
+**Raw outputs (shared):** HF dataset `CodeReclaimers/spar-steering-gemma-4-31b`, folder `jared_bridge_plato/` (`plato/run3, run4, run5: analysis.json and logs; per-model states stay on Jared's machine`), with `SHA256SUMS` and a README giving each run's commit.
 
 # Run 5 (2026-12-06): the B1 swap ranked among 200 random and 200 shuffled keys (pre-registered, `PlatoKeySpec.md` §11)
 
@@ -31,25 +33,35 @@ pass condition).
 | granite-3.3 text | 1.60 | 0.02 | 2% | −0.43 / −0.44 | 0.005 | pass | 30/48, p 0.04 |
 | granite-3.3 chat | 1.90 | −0.68 | −36% | −0.41 / 0.10 | 0.73 / 0.68 | fail | 20/48, p 0.9 |
 
-**Pre-registered tally: 9 of 10 units pass**, every recipient with at least one key except granite. p = 0.005 is
-the floor with 200 keys: the mapped key beat every null key in all nine.
+**Headline in §11.2's form:** 6 of the 7 cross-family units included in run 4 pass (all but granite chat); Gemma 4
+chat passes; Qwen3-14B passes 2 of 2 (within family, reported apart). Every passing unit's mapped key is above all
+200 draws of each null family (p = 0.005 is the floor at K = 200). The pass threshold, 0.01 per unit, is not
+corrected for the 10 units, but the floor also meets Bonferroni at α = 0.05 (0.05 / 10 = 0.005), so no verdict
+changes.
 
-**What the tally hides, and the defensible reading:**
+**§11.2's labels.** §11.2 reports a unit that passes but does not move the answer by horizon (side test p < 0.01) as
+"the key carries horizon pairing, the swap does not transfer". By that rule:
+
+| label (pre-registered) | units | share of own swap |
+|---|---|---:|
+| passes and transfers | phi-4 text, Mistral-7B text, gemma-2-9b chat, phi-4 chat; Qwen3-14B text (within family) | 83%, 38%, 63%, 44%; 63% |
+| carries horizon pairing, the swap does not transfer | **Gemma 4 31B chat**, gemma-2-9b text, granite-3.3 text; Qwen3-14B chat (within family) | 85%, 29%, 2%; 16% |
+| fails | granite-3.3 chat | −36% |
+
+So, as pre-registered, the swap transfers into 3 models from 3 other developers (gemma-2-9b from Google, phi-4 from
+Microsoft, Mistral-7B from Mistral) and into Qwen3-14B. granite (IBM) does not take it; neither did Olmo (AI2) in
+run 3. Gemma 4 chat is "carries pairing, does not transfer".
+
+**Exploratory readings (after the pre-registered labels, not instead of them):**
 - **Beating the null keys is not the same as moving the answer towards the donor.** In Qwen3-14B and granite the
   null keys push the answer *away* from the donor on average (99th percentiles below zero), so a mapped key that does
-  nothing outranks all of them. granite text passes with a 0.02-logit shift: no transfer. Qwen3-14B chat passes
-  with 16% of its own swap and no horizon-level movement.
-- **Units that pass §11, move the answer by horizon (p < 0.01) and carry ≥ 38% of the own swap:** Qwen3-14B text,
-  gemma-2 chat, phi-4 text and chat, Mistral text. Plus Gemma 4, whose horizon test fails for the reason below. That
-  is 5 recipient models from 4 developers (Google ×2, Microsoft, Mistral, Alibaba; Qwen3-14B is the source's own
-  family).
-  granite (IBM) does not take the swap; neither did Olmo in run 3.
-- **The horizon sign test is the wrong yardstick for Gemma 4** (exploratory): Gemma 4's own swap moves the answer
-  towards the donor in only 32/48 horizons, so a faithful transfer can't do much better. See the correlation below.
-- **Count, corrected (2026-12-06):** that list is 5 recipient models. Outside the source's own developer it is 4
-  models from 3 developers (Gemma 4 and gemma-2 from Google, phi-4 from Microsoft, Mistral-7B from Mistral), against
-  2 developers whose models do not take it (granite from IBM; Olmo from AI2 in run 3). Earlier wording in this file
-  and in chat ("5 of 6 developers") counted Google twice.
+  nothing outranks all of them. granite text passes with a 0.02-logit shift. That is why the "moves" label matters.
+- **Gemma 4 may be a transfer the sign test cannot see.** Its mapped swap carries 85% of its own swap, and the own
+  swap itself moves the answer towards the donor in only 32/48 horizons, so a faithful transfer can't do much
+  better than the mapped key's 29/48. The mapped and own swaps correlate per horizon at r = 0.99 (next section).
+  This argument was made after seeing the result.
+- An earlier version of this section listed the transferring units with a "≥ 38% of the own swap" cutoff. That cutoff
+  equals Mistral's share, so it was chosen after the fact; it is dropped, and the shares are listed per unit above.
 
 ## Does the mapped swap reproduce the recipient's own swap? (exploratory, not pre-registered)
 
@@ -80,11 +92,13 @@ The null keys' r is the median / max over each family's 200 keys.
 
 ## For the report
 
-"A horizon state taken from Qwen3-8B, mapped by a key fit without horizon data, beat 200 random and 200 shuffled
-keys in 9 of 10 pre-registered units (p = 0.005 each, the floor). In 4 models from 3 other developers (Google,
-Microsoft, Mistral), and in Qwen3-14B, it moved the answer towards the donor horizon by 38-85% of each model's own
-swap; granite (IBM) and Olmo (AI2) did not take it.
-Null keys can push the answer away from the donor, so the rank test alone overstates transfer."
+"A horizon state taken from Qwen3-8B, mapped by a key fitted without horizon data, ranked above all 200 random and
+200 shuffled keys in 6 of 7 pre-registered cross-family units and in Gemma 4 31B chat. By the pre-registered rule,
+the swap transferred (moved the answer towards the donor horizon) in 3 models from 3 other developers: gemma-2-9b
+(Google), phi-4 (Microsoft) and Mistral-7B (Mistral), at 38-83% of each model's own swap, and in Qwen3-14B. In Gemma 4
+the key carried horizon pairing (85% of the own swap) but the swap did not pass the pre-registered transfer test.
+granite (IBM) and Olmo (AI2) did not take it. Null keys can push the answer away from the donor, so the rank test
+alone overstates transfer."
 Do not say "universal" or "all models".
 
 # Run 4 (2026-12-06): the B1 swap into four more developers' models (pre-registered, `PlatoKeySpec.md` §10)
@@ -164,13 +178,19 @@ The box's own analysis (`analysis_log.txt`) stopped at A3 on an Apertus float16 
 
 ## Answers
 
-1. **The horizon manifold holds in every one of 16 models, from 8 developers.**
+1. **log10 horizon is linearly decodable in all 16 models, from 8 developers (A1); raw RSA between models is high,
+   but the partial test finds no shared structure beyond log h and unit words, except in pairs with granite.**
+   (Reworded 2026-12-09; this line first read "the horizon manifold holds in every one of 16 models". A1 shows log h
+   is decodable, which is expected when the horizon is stated in the prompt; it does not show a shared manifold.)
    - New families: Llama-3.1-8B, Olmo-3-7B, Olmo-3.1-32B, phi-4, Mistral-7B-v0.3, granite-3.3-8B, SmolLM3-3B,
      Apertus-8B, Falcon3-10B. Re-extracted: Qwen3 1.7/4/8/14B, Qwen3.5-2B, Gemma-2-9B, Gemma 4 31B.
    - A1: a probe reads log10 horizon at pre-label with held-out R² 0.97-0.99 in every model; on implied-horizon
      rows it gives rho 0.54-0.91.
-   - A2: all 120 model pairs have the same geometry, rho 0.32-0.91 (median 0.67), every one above its
+   - A2: all 120 model pairs have raw RSA rho 0.32-0.91 (median 0.67), every one above its
      99th-percentile null (at most 0.22), p ≤ 0.001.
+     *Superseded (2026-12-09):* this null is passed by any two models that both read out log h (`PlatoKeySpec.md`
+     §10.1). §10.1's partial test finds no shared horizon structure beyond log h and unit words, except in pairs
+     with granite (run 3 and run 4 A2).
 2. **Zero-shot readout through a key works only within Qwen3.**
    - Text key (Plato's Key, run 2's anchors): A3 passes for Qwen3-1.7B, 4B and 14B; it fails for Qwen3.5-2B and all
      11 models of other families.
@@ -267,7 +287,10 @@ same distribution (`analyze.random_key_rhos`; tested against drawn keys).
 
 ## Answers
 
-1. **The horizon manifold holds across all 7 models.**
+1. **Raw RSA between the 7 models' horizon geometries is high.** *Superseded by §10.1 / run 4 A2:* this free-
+   permutation null is passed by any two models that both read out log h; the partial test finds no shared
+   structure beyond log h and unit words, except in pairs with granite. (This line first read "the horizon
+   manifold holds across all 7 models".)
    - The 7 models:
      - Qwen3 1.7B, 4B, 8B and 14B;
      - Qwen3.5-2B;
@@ -386,8 +409,9 @@ The donor is the same item rendered with "100 years" (if its own horizon is shor
 
 ## Reading
 
-- **The shape is shared across families; the coordinates are not.**
-  - The horizon manifold has the same geometry in every model tested.
+- **log h is readable in every family; a shared shape beyond that is not shown, and the coordinates are not shared.**
+  - Every model tested reads out log h linearly, and raw RSA between models is high; beyond log h and unit words,
+    shared geometry is not shown (§10.1 partial test; only granite pairs pass).
   - A rotation fit on generic text recovers its coordinates within the Qwen3 family only.
 - **The Plato-style state swap does transfer horizon information into Gemma 4.**
   - Mapped states move the answer in the donor's direction.

@@ -42,3 +42,13 @@ def test_choose_points_keeps_a_correct_arm_and_remaps_a_shifted_one():
     eff = S.eff(ts)[4:]
     ok = np.abs(eff) >= cvl.MARGIN - 1e-9
     assert (((shifted[j][4:] > 0) == (eff > 0))[ok]).all()
+
+
+def test_repeated_crossfit_uses_distinct_splits_and_split_text_takes_the_median():
+    run = SimpleNamespace(pair=[f"p{k // 3}" for k in range(60)])  # 20 pairs of 3 items
+    folds = [cvl.pair_folds(run, seed) for seed in range(cvl.N_SPLITS)]
+    assert all(len(set(f)) == 2 for f in folds)
+    assert len({tuple(f) for f in folds}) > 1                        # seeds give different splits, not one repeated
+    samples = [np.array([0.1 * k, 0.1 * k - 0.05, 0.1 * k + 0.05]) for k in (1, 2, 9)]   # [estimate, two draws]
+    text = cvl.split_text(samples, "pts")
+    assert text.startswith("+20.0 [") and "splits +10.0 to +90.0" in text      # median estimate 0.2, min-max 0.1 to 0.9

@@ -3,6 +3,14 @@
 Spec: `BridgeSpec.md` (pre-registered 2026-12-06, before any output). Code: `plato/bridge.py`,
 `plato/box_driver_bridge.sh`; tests `tests/test_bridge.py`.
 
+**When the spec was committed.** §1-8 are in commit `ab964af` (2026-12-06 16:06 UTC), before the forward box started
+(17:02 UTC). §6's thresholds paragraph was written before launch but first committed with the forward results in
+`9d2503d` (21:29 UTC); it decided nothing (centroid error 0.0002 against 0.02; `replace` 90.5%, exactly the main
+run's). §8's Mistral decision is also first in `9d2503d`, 4 minutes before the reverse box started (21:33 UTC).
+Both commits are on branch `bridge-evaltypes`; the squash into this PR's first commit dropped them.
+
+**Raw outputs (shared):** HF dataset `CodeReclaimers/spar-steering-gemma-4-31b`, folder `jared_bridge_plato/` (`bridge_forward/, bridge_reverse/`), with `SHA256SUMS` and a README giving each run's commit.
+
 ## Forward run (2026-12-06), §1-7
 
 **Data:** `~/SPAR/results/bridge/bridge/` (`qwen/`, `gemma/`, `bridge_result.json`, `log.txt`). Box `bridge`, A100
@@ -21,11 +29,18 @@ horizon-free rule only. Qwen3-8B layer 12 → Gemma 4 layer 20.
 deadline; K dropped to 9 per family as pre-registered (p floor 0.1). The run finished 1.5 h before the deadline, so
 the drop was needed for 19 but not for 9.
 
+**What each null family tests.** The shuffled-key map is a ridge fit on shuffled anchor pairs, so it carries almost
+no source information: all 25 mapped Qwen centroids land near Gemma's anchor mean, and the arm writes roughly the
+same vector for every target. Its median (52.2%) equals unedited (52.1%). It is a control for a target-independent
+write, not for the key's alignment. The shuffled-map family (the real key's mapped centroids, assigned to the wrong
+targets) is the null doing the real work: its max is 58.3%. A random-key family (`rotation.random_key`, as in Plato
+run 5) would test the alignment more directly; it was not run.
+
 | arm | follows target | minus unedited | transfer share | null max (shuffled map / shuffled key) | §5 |
 |---|---:|---:|---:|---:|---|
 | **`replace_q8`** (primary) | **72.6%** [66.6, 78.3] | +20.6 [+14.3, +27.0] | **0.53** [0.40, 0.66] | 58.3% / 53.8% | **pass** (p = 0.1 each, the floor at K = 9) |
 | `moveto_q8` (secondary) | 56.4% [51.7, 60.7] | +4.3 [+1.0, +7.7] | 0.11 [0.03, 0.19] | 58.3% / 53.8% | fail (below the shuffled-map max) |
-| Gemma `replace` (reference) | 90.5% | +38.4 | 1 | | |
+| Gemma `replace` (reference) | 90.5% [86.8, 93.6] | +38.5 [+33.2, +43.7] | 1 | | |
 | Gemma `moveto` / `own` / text rewrite | 89.8% / 90.3% / 92.4% | | | | |
 | unedited | 52.1% | | | | |
 
@@ -55,7 +70,10 @@ text rewrite 80.0%).
 `test_more_nulls_adds_only_the_missing_draws_as_run_recipient_would`. Box `bridge19`, A100 80 GB at $1.216/h,
 2026-12-09 03:21-05:16 UTC, every step exit 0. Cost $2.25.
 
-**The pre-registered verdict stays the K = 9 one above.** §7 dropped K from 19 to 9 during the run, from the measured
+**The pre-registered verdict stays the K = 9 one above.** The top-up was decided on 2026-12-08, after the K = 9
+result was known, and its result is reported whatever it showed. Adding draws can only turn a pass into a fail, so
+it is conservative. Resuming with `--nulls 19` alone would not add draws (`run_bridge_arms` keeps the earlier
+`k_reduced_to`), so `plato/bridge_more_nulls.py` moves that record under `forward_run` and runs the missing draws. §7 dropped K from 19 to 9 during the run, from the measured
 rate alone, before any output was seen. This run adds the 10 missing draws per family (shufmap9..18, shufkey9..18,
 the same seeds and code as draws 0..8), which completes the 19 draws the spec planned. Nothing else was rerun: draws
 0..8, the primary and secondary arms and the reference arms are the forward run's own rows (its 643 readout rows are

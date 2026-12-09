@@ -3,6 +3,11 @@
 Status: approved 2026-12-03; run 2026-12-03, results in `PlatoKeyResults.md`. Budget: **$5-6 hard cap** (Jared, 2026-12-03, after a brief $4; first $5-9; starting
 `just burn` reading: $85.53). §7b supersedes §7 and the model list in §2.
 
+**Read order:** sections were appended as runs happened, so the file is out of numeric order. Read §1-8 (the
+original plan), then §7b (rescope, run 2), §9 (run 3), §10 (run 4) and §11 (run 5). Code lives in `plato/inputs.py`
+(anchors and prompt sets), `plato/keys.py`, `plato/rotation.py`, `plato/extract.py`, `plato/steer.py`,
+`plato/analyze.py`.
+
 ## 9. Run 3: new families and a chat-anchor key (2026-12-04, before any run-3 result)
 
 Jared, 2026-12-04: "rent a box budget 10$ and try to get results cross model, if you need to generate a better
@@ -83,7 +88,8 @@ Gemma 4 31B rotation fit **only on generic anchors**, with no horizon data from 
 
 Qwen3-8B think-off raw pre-label states (E0 full bank, 471 prompts with a horizon) vs the Qwen3-14B
 think-off curve saved in `steering_inputs/inputs_Qwen3-14B_answer_slot_off.npz` (48 per-horizon means,
-top-8 PCs, L27/30/33; same seed-0 bank). Script: `/tmp/claude-1000/s/957680968625/scratchpad/recheck_8b_14b.py`.
+top-8 PCs, L27/30/33; same seed-0 bank). Script: `plato/precheck_8b_14b.py` (moved from a session scratchpad on 2026-12-09; rerun then, it reproduces the
+numbers below).
 
 - RSA (Spearman of the 48x48 distances), at matched depth (8B L24-27 vs 14B L27-33): rho 0.48-0.51.
   Permutation null 99th percentile: 0.15-0.19, p < 0.001. Early 8B layers (L6-18): 0.19-0.32.
@@ -200,8 +206,8 @@ layer x |s R d_q| / |mean state|. The exact scaling is fixed in code before the 
 | File | Does | Tested how |
 |---|---|---|
 | `rotation.py` | closed-form fit and apply; random-rotation and shuffled-pair controls | pure numpy tests: recovers a planted rotation and scale, dims A != B |
-| `anchors.py` | CounterFact facts, wikitext boundary-aligned tokens | tokenizer tests (Qwen3, Gemma 4 cached) |
-| `prompts.py` | S, N and I sets with their kept positions, thinking off | tokenizer tests: positions land on the intended tokens for both models |
+| `anchors.py` (built as `inputs.py`) | CounterFact facts, wikitext boundary-aligned tokens | tokenizer tests (Qwen3, Gemma 4 cached) |
+| `prompts.py` (built as `inputs.py`) | S, N and I sets with their kept positions, thinking off | tokenizer tests: positions land on the intended tokens for both models |
 | `extract.py` | all-layer states at the kept positions, label log-odds, fact recall | box |
 | `steer.py` | B1-B4 hooks (replace, add) via `steer.layers.decoder_layers` | tiny random Qwen3 test, as in `tests/` |
 | `analyze.py` | A1-A3 and B summaries, figures | CPU, on synced results |
@@ -209,6 +215,9 @@ layer x |s R d_q| / |mean state|. The exact scaling is fixed in code before the 
 Results go to `PlatoKeyResults.md`, plus a published page if you want one.
 
 ## 10. Run 4, pre-registered 2026-12-05, before any output
+
+*Commit record (added 2026-12-09):* §10 was first committed in `ec5088c` (2026-12-06 02:59 UTC), 5 minutes after run
+4's box started (02:54 UTC) and 49 minutes before it finished. There is no earlier timestamp.
 
 Written 2026-12-05, before any run-4 box output exists. §10.1 is an analysis change on run 3's saved data (written
 while its rerun was in progress, so not pre-registered); §10.2-10.6 fix run 4 before it runs.
@@ -288,11 +297,15 @@ scales B2-B4, which run 4 does not run.
 
 ### 10.6 Analysis
 
-    cd jared && ~/miniconda3/envs/mp/bin/python -m plato.analyze ~/SPAR/results/plato5/plato5 --skip-a3
+    cd jared && python -m plato.analyze ~/SPAR/results/plato5/plato5 --skip-a3
 
 (the box runs the same into `analysis_log.txt`). Results go to a "Run 4" section of `PlatoKeyResults.md`.
 
 ## 11. Run 5, pre-registered 2026-12-06, before any output: B1 against many keys
+
+*Commit record (added 2026-12-09):* written before any run-5 output, but first committed together with run 5's
+results in `ab964af` (2026-12-06 16:06 UTC; the box ran 07:28-11:44 UTC). There is no other timestamp, so "before any
+output" cannot be checked from git. `ab964af` survives on branch `bridge-evaltypes`.
 
 Written 2026-12-06, before any run-5 output exists, after a horizon-clustered recheck of runs 3-4 (`PlatoKeyResults.md`,
 Run 4) showed that §5's test compares the mapped key with **one** random and **one** shuffled key, item by item. Its

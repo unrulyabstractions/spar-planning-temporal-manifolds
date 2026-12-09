@@ -2,8 +2,12 @@
 
 The main run (Gemma 4 31B, L20 " years") found replace - fitline = +7.3 points, and the explainer's post-hoc split put
 +21 of it within 0.2-0.4 decades of the boundary. These checks ask whether that gap is the line's *shape* or something
-cheaper. The definitions below were fixed before running on Alan's 9a readouts, which serve as the replication
-(the main run's band numbers were already seen in the explainer, so on the main run everything here is exploratory).
+cheaper. 9a (Alan's pilot, the run whose pooled gap set the C4 bar, +7.2 [+4.1, +10.6]) is an out-of-sample check on
+the pilot data (different prompts, same model), not an independent replication; what is new on 9a is the band split.
+The band definitions were fixed on the main run before 9a was scored in this analysis; whether anyone had looked at a
+band split on 9a earlier is not known. The main run's band numbers were already seen in the explainer, so on the main
+run everything here is exploratory. The 9a L20 and L26 columns use the same pairs, so they are not independent of
+each other, and L26 is not the main run's layer.
 
 1. Bands. follows(arm) by distance of the target from the boundary, |effective l| in the explainer's bins, and the
    paired difference replace - fitline per bin (pair bootstrap, as report_card.py). A pair exactly on a bin edge
@@ -14,8 +18,14 @@ cheaper. The definitions below were fixed before running on Alan's 9a readouts, 
    Paired statistic: slope(replace) / slope(fitline) per bootstrap draw.
 3. Recalibrated line. Is the line only badly parametrised? For each target t, write the line point (one of the 25 the
    run evaluated) that follows best on one half of the pairs, and score it on the other half (2-fold cross-fit by
-   pair). Also the in-sample oracle (chosen on all pairs: an upper bound for any reparametrisation of the line).
-   The same is done for replace, so both arms get the same help.
+   pair), repeated over R = 20 random pair splits (seeds 0..19; one split would make every interval conditional on
+   that split). Also the in-sample oracle (chosen on all pairs: an upper bound only over the 25 line points the run
+   evaluated, not over every reparametrisation of the line; it piles up at the grid edges, so the true best line point
+   may lie past the grid). The same is done for replace, so both arms get the same help.
+   Cross-fit reporting: the point estimate is the median over the R splits. The interval is the percentile interval of
+   the draw-wise median: in each of the B pair-bootstrap draws, take the median over the R splits, then the 2.5/97.5
+   percentiles over draws (the bootstrap resamples pairs with each split's chosen points held fixed). The min-max of
+   the R per-split point estimates is shown as "splits a to b", so split sensitivity is visible.
 4. Round numbers. The targets written as round numerals ("1.00", "2.00", "10.00", "100.00 years": t = 0, 0.3, 1, 2)
    sit furthest off the line (explainer). replace - fitline with those targets left out, and on them alone. On runs
    with a centroid file, each centroid's distance from the least-squares line is printed too.
@@ -46,6 +56,7 @@ BAND_ARMS = ("text", "own", "replace", "fitline", "lineto_m", "sub1", "sub2", "s
 SLOPE_ARMS = ("text", "own", "replace", "fitline", "lineto_m", "sub4", "none")
 ROUND_TARGETS = (0.0, 0.3, 1.0, 2.0)
 B, SEED, MARGIN = 2000, 0, 0.2
+N_SPLITS = 20
 
 
 # ------------------------------------------------------------------------------------------------ shared helpers
@@ -125,6 +136,11 @@ def recalibrated(S: rc.Scorer, arm: str, ts, folds: np.ndarray | None) -> tuple[
     return out, chosen
 
 
+def repeated_crossfit(S: rc.Scorer, arm: str, ts, n_splits: int = N_SPLITS) -> list[np.ndarray]:
+    """Cross-fit readouts [T, N] of `arm` under n_splits random 2-fold pair splits (seeds 0..n_splits-1)."""
+    return [recalibrated(S, arm, ts, pair_folds(S.run, seed))[0] for seed in range(n_splits)]
+
+
 def pair_folds(run: rc.Run, seed: int = SEED) -> np.ndarray:
     ids = sorted(set(run.pair))
     perm = np.random.default_rng(seed).permutation(len(ids))
@@ -146,17 +162,36 @@ def line_residuals(path: Path, key: str) -> tuple[np.ndarray, np.ndarray, np.nda
 
 # ------------------------------------------------------------------------------------------------ report
 
-def diff_stat(S, ya, yb, ts, mask=None) -> rc.Stat:
+def diff_samples(S, ya, yb, ts, mask=None) -> tuple[np.ndarray, int]:
     ha, oka = hits_and_counted(S, ya, ts)
     hb, okb = hits_and_counted(S, yb, ts)
     ok = oka & okb & (True if mask is None else mask)
-    return rc.Stat.of(S.share(ha, ok) - S.share(hb, ok), int(ok.sum()))
+    return S.share(ha, ok) - S.share(hb, ok), int(ok.sum())
+
+
+def share_samples(S, y, ts, mask=None) -> tuple[np.ndarray, int]:
+    h, ok = hits_and_counted(S, y, ts)
+    ok = ok & (True if mask is None else mask)
+    return S.share(h, ok), int(ok.sum())
+
+
+def diff_stat(S, ya, yb, ts, mask=None) -> rc.Stat:
+    return rc.Stat.of(*diff_samples(S, ya, yb, ts, mask))
 
 
 def share_stat(S, y, ts, mask=None) -> rc.Stat:
-    h, ok = hits_and_counted(S, y, ts)
-    ok = ok & (True if mask is None else mask)
-    return rc.Stat.of(S.share(h, ok), int(ok.sum()))
+    return rc.Stat.of(*share_samples(S, y, ts, mask))
+
+
+def split_text(samples: list[np.ndarray], fmt: str) -> str:
+    """Repeated cross-fit summary of per-split [B + 1] samples: median estimate, interval of the draw-wise median over
+    splits, and the min-max of the per-split estimates. fmt: "pct" or "pts"."""
+    stack = np.stack(samples)                                       # [R, B + 1], column 0 is the point estimate
+    st = rc.Stat.of(np.median(stack, axis=0))
+    lo, hi = 100 * stack[:, 0].min(), 100 * stack[:, 0].max()
+    if fmt == "pct":
+        return f"{st.pct()} (splits {lo:.1f} to {hi:.1f})"
+    return f"{st.pts()} (splits {lo:+.1f} to {hi:+.1f})"
 
 
 def report_run(name: str, d: Path, exp: str, layer: int, subset: str) -> list[str]:
@@ -192,29 +227,44 @@ def report_run(name: str, d: Path, exp: str, layer: int, subset: str) -> list[st
         if other in slopes:
             out.append(f"| **slope ratio replace / {other}** | {rc.Stat.of(slopes['replace'] / slopes[other]).num('.2f')} | |")
 
-    # 3. recalibrated line
-    folds = pair_folds(run)
+    # 3. recalibrated line. Rows hold one readout array (as run, oracle) or a list of them (one per cross-fit split).
     near = masks[0]
     out += ["", "### 3. Recalibrated line (each target's point chosen to follow best)", "",
+            f"Cross-fit rows: median over {N_SPLITS} random pair splits, interval from the draw-wise median over "
+            "splits, 'splits a to b' = min to max of the per-split estimates.", "",
             "| arm | all bands | 0.2–0.4 | replace - arm, all | replace - arm, 0.2–0.4 |", "|---|---|---|---|---|"]
     rows = {"fitline (as run)": Y["fitline"], "replace (as run)": Y["replace"]}
     chosen = {}
     for arm in ("fitline", "replace"):
-        rows[f"{arm}, cross-fit"], _ = recalibrated(S, arm, ts, folds)
+        rows[f"{arm}, cross-fit"] = repeated_crossfit(S, arm, ts)
         rows[f"{arm}, in-sample oracle"], (chosen[arm],) = recalibrated(S, arm, ts, None)
+
+    def cell(kind, ya, yb=None, mask=None):
+        """Text for a share (kind 'share') or a difference of two arms; either arm may be a list of split readouts."""
+        n_splits = max(len(y) for y in (ya, yb) if isinstance(y, list)) if isinstance(ya, list) or isinstance(yb, list) else 0
+        pick = lambda y, r: y[r] if isinstance(y, list) else y
+        samples = [(share_samples(S, pick(ya, r), ts, mask) if kind == "share"
+                    else diff_samples(S, pick(ya, r), pick(yb, r), ts, mask))[0] for r in range(max(n_splits, 1))]
+        if n_splits:
+            return split_text(samples, "pct" if kind == "share" else "pts")
+        st = rc.Stat.of(samples[0])
+        return st.pct() if kind == "share" else st.pts()
+
     for label, y in rows.items():
-        out.append(f"| {label} | {share_stat(S, y, ts).pct()} | {share_stat(S, y, ts, near).pct()} | "
-                   f"{diff_stat(S, Y['replace'], y, ts).pts()} | {diff_stat(S, Y['replace'], y, ts, near).pts()} |")
+        out.append(f"| {label} | {cell('share', y)} | {cell('share', y, mask=near)} | "
+                   f"{cell('diff', Y['replace'], y)} | {cell('diff', Y['replace'], y, near)} |")
     out += ["", "Like for like (both arms recalibrated the same way):", "",
             "| comparison | all bands | 0.2–0.4 |", "|---|---|---|"]
     for how in ("cross-fit", "in-sample oracle"):
         ya, yb = rows[f"replace, {how}"], rows[f"fitline, {how}"]
-        out.append(f"| replace - fitline, both {how} | {diff_stat(S, ya, yb, ts).pts()} | "
-                   f"{diff_stat(S, ya, yb, ts, near).pts()} |")
+        out.append(f"| replace - fitline, both {how} | {cell('diff', ya, yb)} | {cell('diff', ya, yb, near)} |")
     for arm in ("fitline", "replace"):
         moved = [f"{ts[k]:.1f}→{ts[j]:.1f}" for k, j in enumerate(chosen[arm]) if j != k]
+        at_low, at_high = int((chosen[arm] == 0).sum()), int((chosen[arm] >= len(ts) - 2).sum())
         out.append(f"\nIn-sample oracle, {arm}: {len(moved)} of {len(ts)} targets take another point"
-                   + (f" ({', '.join(moved)})." if moved else "."))
+                   + (f" ({', '.join(moved)})" if moved else "")
+                   + f". Targets whose chosen point is the lowest grid point ({ts[0]:.1f}): {at_low}; one of the "
+                   f"highest two ({ts[-2]:.1f}, {ts[-1]:.1f}): {at_high}.")
 
     # 4. round numbers
     is_round = np.isin(np.round(ts, 4), ROUND_TARGETS)[:, None]
@@ -239,7 +289,21 @@ def main(argv=None) -> None:
     args = p.parse_args(argv)
     lines = ["# Curve vs line: checks on existing readouts", "",
              f"Generated by `jared/analysis/curve_vs_line.py` (definitions in its docstring). 95% intervals: {B} "
-             "bootstrap draws over prompt pairs. Main run: exploratory (its bands were seen first). 9a: replication.", ""]
+             "bootstrap draws over prompt pairs. Main run: exploratory (its bands were seen first).", "",
+             "- 9a is an out-of-sample check on the pilot data (different prompts, same model), not an independent "
+             "replication: the pilot's pooled gap set the C4 bar (+7.2 [+4.1, +10.6]); what is new on 9a is the band "
+             "split. The band definitions were fixed on the main run before 9a was scored in this analysis; whether "
+             "anyone had looked at a band split on 9a earlier is not known. The 9a L20 and L26 columns use the same "
+             "pairs, so they are not independent of each other, and L26 is not the main run's layer.",
+             "- Cross-fit rows are repeated cross-fitting: the median over "
+             f"{N_SPLITS} random pair splits; 'splits a to b' is the range of the per-split estimates, so it shows how "
+             "much the answer depends on the split.",
+             "- The in-sample oracle is an upper bound only over the 25 line points the run evaluated (the grid). It "
+             "piles up at the grid edges, so the true best line point may lie past the grid.",
+             "- Comparing arms: 'replace - arm' in the first table pairs replace as run or helped against the arm "
+             "helped by an oracle or cross-fit, which is uneven (replace gets less help). On 9a L26 the "
+             "near-boundary 'replace (as run) - fitline oracle' is about zero for that reason; the like-for-like "
+             "rows, where both arms get the same help (cross-fit and oracle), stay positive near the boundary.", ""]
     for name, spec in RUNS.items():
         lines += report_run(name, *spec)
     args.out.write_text("\n".join(lines))

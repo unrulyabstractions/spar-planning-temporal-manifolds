@@ -1,9 +1,9 @@
 # Bridge on eval-type banks: the forward run's mapped Qwen3-8B centroids in Gemma 4 31B, on prompts further from T0
 
-> **On `main`** this spec comes with its results, [`BridgeEvalsResults.md`](BridgeEvalsResults.md), and tables
-> ([`bridge_evals/`](bridge_evals/table.md)) only. `BridgeSpec.md`, `BridgeResults.md`, `plato/`, `tests/` and
-> `autoresearch/` paths below are relative to `jared/` on branch `bridge-evaltypes` at
-> [`2e196ae`](https://github.com/unrulyabstractions/spar-planning-temporal-manifolds/tree/2e196aed2290a7fe1a2b81e83704a0dad5dd8a5b/jared).
+> Results: [`BridgeEvalsResults.md`](BridgeEvalsResults.md), tables [`bridge_evals/`](bridge_evals/table.md). Paths
+> below are relative to `jared/`. The code (`plato/bridge.py`, `plato/box_driver_bridge_evals.sh`,
+> `plato/bridge_evals_table.py`, `tests/test_bridge.py`), `BridgeSpec.md` and `BridgeResults.md` are on `main` (PR #42);
+> the runs used them as of branch `bridge-evaltypes` at [`2e196ae`](https://github.com/unrulyabstractions/spar-planning-temporal-manifolds/tree/2e196aed2290a7fe1a2b81e83704a0dad5dd8a5b/jared).
 
 Pre-registered 2026-12-07, before any output on these banks. Extends `BridgeSpec.md` (forward run, §1-7; result in
 `BridgeResults.md`) from the T0 items (`t0_eval_s1`) to four eval-type banks. Cap **$20** all-in for box `platoev`.

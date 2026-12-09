@@ -1,19 +1,19 @@
 """The bridge (BridgeSpec.md): one model's horizon centroids, mapped by a Plato chat-anchor key, written by Alan's
 centroid edit into another model, scored by Augusto's report card.
 
-    python -m plato.bridge preflight --tokenizer DIR_OR_ID [DIR_OR_ID ...] --out OUT
+    python -m plato.bridge preflight --tokenizer DIR_OR_ID [DIR_OR_ID ...] --out OUT [--bank DIR --split transfer]
     python -m plato.bridge source --model DIR --out OUT/qwen --tag q8 [--layer 12]
     python -m plato.bridge anchors --model DIR --out FILE.npz [--layer L]
     python -m plato.bridge recipient --model DIR --out OUT/gemma --tag q8 --source-centroids OUT/qwen/centroids_q8.npz \
         --source-centroid-key L12 --source-anchors OUT/qwen/anchors_L12.npz [--layer 20] [--exp pk] [--nulls 19] \
-        [--deadline UNIX]
+        [--deadline UNIX] [--bank DIR --split transfer] [--reuse FORWARD_RUN/gemma]
     python -m plato.bridge score --run OUT/gemma --tag q8 [--exp pk] [--layer 20] [--m1 centroids_m1.npz] \
         [--source-run OUT/qwen --source-exp q8 --source-layer 12] [--preflight FILE ...] [--result FILE]
 
 Steps (--layer defaults to round(n_layers / 3), the key depth: Qwen3-8B 12, Gemma 4 31B 20):
   preflight  tokenizer only: every prompt the centroid stage rewrites (the bank's items and the centroid bank's
-             extraction prompts, at the 25 absolute targets) has " years" as its last horizon token (§6).
-             Writes OUT/preflight_<name>.json; exit 1 if any fails.
+             extraction prompts, at the 25 absolute targets) has its unit (" years" in T0 banks) as its last horizon
+             token (§6). Writes OUT/preflight_<name>.json; exit 1 if any fails.
   source     Alan's steering/steer_horizon.py, stage `centroids`, unmodified, with the main run's bank flags and no
              controls (exp = --tag, one site layer: centroids_<tag>.npz, the model's own reference arms), and the
              model's chat anchors at that layer (anchors_L<layer>.npz).
@@ -33,6 +33,10 @@ Steps (--layer defaults to round(n_layers / 3), the key depth: Qwen3-8B 12, Gemm
              skipped when present (resume). No arm starts past --deadline (exit 3 then). If finishing the nulls at
              the rate of their first 10 minutes would pass the deadline, they drop to 9 per family (§7).
              bridge_<tag>.json records what was done.
+             --bank/--split: the items (default t0_eval_s1 verification; an eval-type bank with --split transfer,
+             BridgeEvalsSpec.md). --reuse DIR: the key, the mapped centroids and the recipient's anchors are read from
+             an earlier recipient run (key_<tag>.json/.npz, mapped_<tag>.npz, anchors_L<layer>.npz) instead of fit
+             again; the step stops unless the saved key maps the source centroids to exactly the saved mapped ones.
   score      report_card.py on the recipient's run (--subset all), with the two null families added at runtime:
              card_<exp>_<tag>_L<layer>.md/.json, and bridge_result.json with the pass rule (§5), the transfer share
              (bootstrap interval) and the validity checks (§6) that the files allow.
@@ -83,6 +87,7 @@ RATE_WINDOW_S = 600       # §7: the null rate is measured over the first 10 min
 MAIN_RUN_REPLACE = 0.905  # §1: main run m1, Gemma's own replace at layer 20
 CENTROID_MATCH = 0.02     # §6 "to bf16 noise": largest per-target |ours - m1| / |m1| allowed (fixed before the run)
 BRIDGE_NULLS = {"shuffled map": r"shufmap\d+", "shuffled key": r"shufkey\d+"}
+RELOAD_TOL = 1e-9         # BridgeEvalsSpec.md §3: a reused key must give back its mapped centroids to rounding
 
 
 # pbank's model_revision is documented to return None for a local directory, but huggingface_hub 1.x raises on a
@@ -120,17 +125,17 @@ def alan_args(argv: list[str]) -> argparse.Namespace:
     raise RuntimeError("steer_horizon.main() did not reach Session")
 
 
-def alan_argv(model, out, exp, layer, extra=()) -> list[str]:
+def alan_argv(model, out, exp, layer, extra=(), bank=BANK, split="verification") -> list[str]:
     """The main run's bank flags (BridgeSpec.md §2); centroids only, one layer, no controls, shuffles, generation
-    check or damage (none of them changes the centroids or the reference arms)."""
-    return ["--model", str(model), "--bank", str(BANK), "--centroid-bank", str(CENTROID_BANK),
+    check or damage (none of them changes the centroids or the reference arms). bank/split: the items."""
+    return ["--model", str(model), "--bank", str(bank), "--split", split, "--centroid-bank", str(CENTROID_BANK),
             "--centroid-split", "extraction", "--out", str(out), "--stages", "centroids", "--site-layers", str(layer),
             "--tag", exp, "--absolute", "--n-shuffles", "0", "--meta-out", f"meta_exp{exp}.json", *extra]
 
 
-def alan_session(model, out, exp, layer, extra=()):
+def alan_session(model, out, exp, layer, extra=(), bank=BANK, split="verification"):
     """Alan's Session, prepared as main() prepares it (items, unedited generation, unedited readout)."""
-    S = steer_horizon.Session(alan_args(alan_argv(model, out, exp, layer, extra)))
+    S = steer_horizon.Session(alan_args(alan_argv(model, out, exp, layer, extra, bank, split)))
     S.prepare_items()
     S.prepare_base()
     S.prepare_readout0()
@@ -173,6 +178,31 @@ def extract_anchors(tok, model, layer: int, path: Path) -> dict:
 def load_anchors(path) -> dict:
     with np.load(path) as z:
         return {k: z[k] for k in z.files}
+
+
+def load_saved_key(run_dir: Path, tag: str, layer: int, points: np.ndarray) -> tuple[dict, np.ndarray]:
+    """An earlier recipient run's key (key_<tag>.json/.npz) and its mapped centroids (mapped_<tag>.npz), for the same
+    source centroids `points`. The saved mapped centroids are returned as they are: the edit writes the very vectors
+    the earlier run wrote. The key was fit in float32 and saved as float32, so mapping `points` through it again gives
+    them back up to the float64 product's rounding, which depends on the machine's BLAS (bit-equal on the laptop, not
+    on the box); a reload further off than RELOAD_TOL (relative) means another key or other source centroids, and the
+    step stops."""
+    run_dir = Path(run_dir)
+    meta = json.loads((run_dir / f"key_{tag}.json").read_text())
+    if meta["recipient_layer"] != layer:
+        raise SystemExit(f"{run_dir}: key for layer {meta['recipient_layer']}, not {layer}")
+    with np.load(run_dir / f"key_{tag}.npz") as z:
+        key = {k: z[k].astype(np.float64) for k in z.files}
+    with np.load(run_dir / f"mapped_{tag}.npz") as z:
+        saved_source, saved_mapped = z["source"], z["mapped"]
+    again = map_states(key, points)
+    error = float(np.linalg.norm(again - saved_mapped) / np.linalg.norm(saved_mapped))
+    print(f"bridge: reused key from {run_dir}; reload vs saved mapped centroids: relative error {error:.1e}, "
+          f"bit-equal {np.array_equal(again, saved_mapped)}", flush=True)
+    if not (np.array_equal(saved_source, points) and error <= RELOAD_TOL):
+        raise SystemExit(f"{run_dir}: the saved key does not reproduce mapped_{tag}.npz from these source centroids "
+                         f"(relative error {error:.1e})")
+    return {"choice": meta["choice"], "table": meta["table"], "key": key, "reload_relative_error": error}, saved_mapped
 
 
 def shuffled_order(n: int, seed: int) -> np.ndarray:
@@ -281,19 +311,22 @@ def run_anchors(model, path: Path, layer: int | None) -> None:
 
 
 def run_recipient(model, out: Path, tag: str, source_centroids, source_key: str, source_anchors, layer: int,
-                  exp: str = "pk", nulls: int = 19, deadline: float = math.inf, extra=()) -> bool:
-    """Returns False if the deadline stopped it before every arm ran."""
+                  exp: str = "pk", nulls: int = 19, deadline: float = math.inf, extra=(), bank=BANK,
+                  split: str = "verification", reuse=None) -> bool:
+    """Returns False if the deadline stopped it before every arm ran. reuse: an earlier recipient run directory whose
+    key, mapped centroids and anchors are used as they are (load_saved_key)."""
     device = compute_device()
     with np.load(source_centroids) as z:
         targets, points = z["targets"], z[source_key].astype(np.float64)
     if [round(float(t), 1) for t in targets] != TARGETS:
         raise SystemExit(f"{source_centroids}: targets {targets} are not the 25 absolute targets")
-    S = alan_session(model, out, exp, layer, extra)
+    S = alan_session(model, out, exp, layer, extra, bank, split)
     out = Path(out)
     record_path = out / f"bridge_{tag}.json"
     record = json.loads(record_path.read_text()) if record_path.exists() else {
         "tag": tag, "exp": exp, "layer": layer, "model": str(model), "source_centroids": str(source_centroids),
-        "source_centroid_key": source_key, "source_anchors": str(source_anchors),
+        "source_centroid_key": source_key, "source_anchors": str(source_anchors), "bank": str(bank),
+        "split": split, "reused_key_from": None if reuse is None else str(reuse),
         "started_utc": utc_now(), "arms_run": []}
     record["k_planned"] = nulls
     record["deadline"] = None if math.isinf(deadline) else deadline
@@ -301,13 +334,19 @@ def run_recipient(model, out: Path, tag: str, source_centroids, source_key: str,
 
     # the key first: a failure here costs minutes, not the centroid stage
     src = {"chat": load_anchors(source_anchors)}
-    rec = {"chat": extract_anchors(S.lcm.tok, S.lcm.model, layer, out / f"anchors_L{layer}.npz")}
-    chosen = keys.choose(src, rec, KEY_FRAC, "words", device)
+    if reuse is None:
+        rec = {"chat": extract_anchors(S.lcm.tok, S.lcm.model, layer, out / f"anchors_L{layer}.npz")}
+        chosen = keys.choose(src, rec, KEY_FRAC, "words", device)
+        np.savez(out / f"key_{tag}.npz", **{k: np.asarray(v, np.float32) for k, v in chosen["key"].items()})
+        mapped = map_states(chosen["key"], points)
+    else:
+        rec = {"chat": load_anchors(Path(reuse) / f"anchors_L{layer}.npz")}
+        chosen, mapped = load_saved_key(reuse, tag, layer, points)
     (out / f"key_{tag}.json").write_text(json.dumps(
         {"choice": chosen["choice"], "table": chosen["table"], "frac": KEY_FRAC, "criterion": "words",
-         "source_layer": int(src["chat"]["layer"]), "recipient_layer": layer}, indent=1) + "\n")
-    np.savez(out / f"key_{tag}.npz", **{k: np.asarray(v, np.float32) for k, v in chosen["key"].items()})
-    mapped = map_states(chosen["key"], points)
+         "source_layer": int(src["chat"]["layer"]), "recipient_layer": layer,
+         "reused_from": None if reuse is None else str(reuse),
+         "reload_relative_error": chosen.get("reload_relative_error")}, indent=1) + "\n")
     np.savez(out / f"mapped_{tag}.npz", targets=targets, mapped=mapped, source=points)
     print(f"bridge: key {chosen['choice']}; mapped {len(targets)} centroids into {mapped.shape[1]} dims", flush=True)
     save(record)
@@ -326,10 +365,11 @@ def run_recipient(model, out: Path, tag: str, source_centroids, source_key: str,
 
 # ---- preflight (tokenizer only) ---------------------------------------------------------------------------------
 
-def preflight(tokenizer, out: Path) -> bool:
-    """§6: " years" is the last horizon token of every rewrite the centroid stage makes: the items (t0_eval_s1
-    verification, written as steer_horizon.stage_centroids writes them) and every horizon prompt of the centroid
-    bank's extraction split (a superset of the centroid prompts), at every target. §8: the chat template renders the
+def preflight(tokenizer, out: Path, bank=BANK, split: str = "verification") -> bool:
+    """§6: the unit is the last horizon token of every rewrite the centroid stage makes: the items (the bank's split,
+    t0_eval_s1 verification by default, written as steer_horizon.stage_centroids writes them, in the item's unit:
+    " years" in T0 banks) and every horizon prompt of the centroid bank's extraction split (a superset of the
+    centroid prompts, rewritten in years), at every target. §8: the chat template renders the
     bank's prompts (one user turn, no system message: pbank's LocalChatModel.chat_text), and pbank knows the model's
     end-of-turn token (LocalChatModel refuses to load a model without one, so Alan's stage cannot run on it)."""
     from transformers import AutoTokenizer
@@ -337,7 +377,7 @@ def preflight(tokenizer, out: Path) -> bool:
     # exactly the model input LocalChatModel gives the stage (thinking off), without loading a model
     chat_text = lambda text: local_model.LocalChatModel.chat_text(SimpleNamespace(tok=tok), text, False)
     checked, failures, problems = 0, [], {}
-    items = [r for r in read_jsonl(BANK / "prompts.jsonl") if r["split"] == "verification"]
+    items = [r for r in read_jsonl(Path(bank) / "prompts.jsonl") if r["split"] == split]
     try:
         chat_text(items[0]["text"])
     except Exception as e:                      # a template error is a result here, not a crash
@@ -355,7 +395,7 @@ def preflight(tokenizer, out: Path) -> bool:
             ids = tok(chat_text(text), add_special_tokens=False)["input_ids"]
             last = tok.decode([ids[idx[-1]]])
             checked += 1
-            if decoded.strip() != h or last.strip() != "years":
+            if decoded.strip() != h or last.strip() != unit:
                 failures.append({"uid": uid, "target": t, "decoded": decoded, "last_token": last})
 
     for r in items if "chat_template" not in problems else ():
@@ -370,7 +410,7 @@ def preflight(tokenizer, out: Path) -> bool:
     for r in extraction if "chat_template" not in problems else ():
         text = render(r, "bank")
         check(r["uid"], {"text": text, "span": list(horizon_span(text, r["horizon"], "bank"))}, "years")
-    result = {"tokenizer": str(tokenizer), "n_items": len(items), "n_centroid_bank_prompts": len(extraction),
+    result = {"tokenizer": str(tokenizer), "bank": str(bank), "split": split, "n_items": len(items), "n_centroid_bank_prompts": len(extraction),
               "n_rewrites_checked": checked, "n_failures": len(failures), "failures": failures[:20],
               "chat_template_renders": "chat_template" not in problems,
               "pbank_end_of_turn_known": "pbank_end_of_turn" not in problems, "problems": problems,
@@ -459,8 +499,11 @@ def score(run_dir: Path, tag: str, exp: str, layer: int | None, result_path: Pat
 
     checks = {}
     rep = out["arms"].get("replace")
-    # both main-run checks are about Gemma 4 at layer 20; a run scored without --m1 (another recipient) skips them
-    checks["replace_reproduces_main_run"] = None if rep is None or m1 is None else {
+    # both main-run checks are about Gemma 4 at layer 20; a run scored without --m1 (another recipient) skips them.
+    # The 90.5% is the main run's on t0_eval_s1: another bank's items (BridgeEvalsSpec.md) have no reference share,
+    # but its centroids still come from t0_s0 extraction prompts, so they are checked against m1's.
+    main_run_items = Path(record.get("bank", BANK)).name == BANK.name
+    checks["replace_reproduces_main_run"] = None if rep is None or m1 is None or not main_run_items else {
         "main_run": MAIN_RUN_REPLACE, "here": stat(rep["follows"]),
         "holds": bool(rep["follows"].lo <= MAIN_RUN_REPLACE <= rep["follows"].hi)}
     checks["centroids_match_m1"] = centroid_match(run_dir / f"centroids_{exp}.npz", m1, layer)
@@ -472,8 +515,9 @@ def score(run_dir: Path, tag: str, exp: str, layer: int | None, result_path: Pat
         "holds": len(found) == len(preflights) and all(f["ok"] for f in found)}
     checks["identity_rows_equal"] = "checked by tests/test_bridge.py (CPU, tiny model), not from the run's files"
     # the main-run checks are Gemma's own (forward run); without --m1 they are not part of validity
-    needed = ("replace_reproduces_main_run", "centroids_match_m1", "years_last_token") if m1 is not None \
-        else ("years_last_token",)
+    needed = ("centroids_match_m1", "years_last_token") if m1 is not None else ("years_last_token",)
+    if m1 is not None and main_run_items:
+        needed = ("replace_reproduces_main_run", *needed)
     result["validity"] = {"checks": checks,
                           "all_hold": all(checks[k] is not None and checks[k]["holds"] for k in needed)}
 
@@ -508,6 +552,8 @@ def main(argv=None) -> int:
     q = sub.add_parser("preflight")
     q.add_argument("--tokenizer", nargs="+", required=True)
     q.add_argument("--out", type=Path, required=True)
+    q.add_argument("--bank", type=Path, default=BANK, help="the items' bank (default t0_eval_s1)")
+    q.add_argument("--split", default="verification", help="the items' split (eval-type banks: transfer)")
     for name in ("source", "recipient"):
         q = sub.add_parser(name)
         q.add_argument("--model", required=True)
@@ -521,6 +567,9 @@ def main(argv=None) -> int:
     q.add_argument("--source-anchors", type=Path, required=True)
     q.add_argument("--nulls", type=int, default=19, help="draws per null family (BridgeSpec.md: 19, or 9)")
     q.add_argument("--deadline", type=float, default=math.inf, help="unix time: no arm starts after it")
+    q.add_argument("--bank", type=Path, default=BANK, help="the items' bank (default t0_eval_s1)")
+    q.add_argument("--split", default="verification", help="the items' split (eval-type banks: transfer)")
+    q.add_argument("--reuse", type=Path, help="an earlier recipient run: its key, mapped centroids and anchors")
     q = sub.add_parser("anchors")
     q.add_argument("--model", required=True)
     q.add_argument("--out", type=Path, required=True, help="the .npz to write")
@@ -542,7 +591,7 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
 
     if a.step == "preflight":
-        oks = [preflight(t, a.out) for t in a.tokenizer]
+        oks = [preflight(t, a.out, a.bank, a.split) for t in a.tokenizer]
         return 0 if all(oks) else 1
     if a.step == "anchors":
         run_anchors(a.model, a.out, a.layer)
@@ -560,7 +609,7 @@ def main(argv=None) -> int:
         run_source(a.model, a.out, a.tag, layer, extra)
         return 0
     finished = run_recipient(a.model, a.out, a.tag, a.source_centroids, a.source_centroid_key, a.source_anchors,
-                             layer, a.exp, a.nulls, a.deadline, extra)
+                             layer, a.exp, a.nulls, a.deadline, extra, a.bank, a.split, a.reuse)
     return 0 if finished else 3
 
 

@@ -108,7 +108,9 @@ def run(model, run_dir: Path, tag: str, source_centroids, source_key: str, sourc
     device = bridge.compute_device()
     targets, points, mapped, choice, za, zb = load_inputs(run_dir, tag, source_centroids, source_key,
                                                           source_anchors, layer)
-    S = bridge.alan_session(model, run_dir, exp, layer, extra)
+    # the run's own items: a record from before --bank/--split is the forward run's (t0_eval_s1 verification)
+    S = bridge.alan_session(model, run_dir, exp, layer, extra, record.get("bank", bridge.BANK),
+                            record.get("split", "verification"))
     save(record)
     null_mapped = lambda j: map_states(bridge.shuffled_anchor_key(choice, za, zb, j, device), points)
     finished = bridge.run_bridge_arms(S, exp, layer, tag, targets, mapped, null_mapped, nulls, deadline, record, save)
