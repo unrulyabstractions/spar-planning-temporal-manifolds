@@ -9,7 +9,7 @@ Spec: `BridgeSpec.md` (pre-registered 2026-12-06, before any output). Code: `pla
 run's). §8's Mistral decision is also first in `9d2503d`, 4 minutes before the reverse box started (21:33 UTC).
 Both commits are on branch `bridge-evaltypes`; the squash into this PR's first commit dropped them.
 
-**Raw outputs (shared):** HF dataset `CodeReclaimers/spar-steering-gemma-4-31b`, folder `jared_bridge_plato/` (`bridge_forward/, bridge_reverse/`), with `SHA256SUMS` and a README giving each run's commit.
+**Raw outputs (shared):** HF dataset [`JaredE-D/spar-bridge-plato`](https://huggingface.co/datasets/JaredE-D/spar-bridge-plato) (public), folder `jared_bridge_plato/` (`bridge_forward/, bridge_reverse/`), with `SHA256SUMS` and a README giving each run's commit.
 
 ## Forward run (2026-12-06), §1-7
 

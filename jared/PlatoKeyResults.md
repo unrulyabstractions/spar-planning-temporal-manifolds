@@ -2,7 +2,7 @@
 
 Spec: `PlatoKeySpec.md` (run 3: §9). Code: `plato/` (tests: `tests/test_plato.py`). Write-up page: https://claude.ai/artifact/RZ7xD9S5KPPGGQAvcE9BLN (may not open for teammates; everything in it is in this file).
 
-**Raw outputs (shared):** HF dataset `CodeReclaimers/spar-steering-gemma-4-31b`, folder `jared_bridge_plato/` (`plato/run3, run4, run5: analysis.json and logs; per-model states stay on Jared's machine`), with `SHA256SUMS` and a README giving each run's commit.
+**Raw outputs (shared):** HF dataset [`JaredE-D/spar-bridge-plato`](https://huggingface.co/datasets/JaredE-D/spar-bridge-plato) (public), folder `jared_bridge_plato/` (`plato/run3, run4, run5: analysis.json and logs; per-model states stay on Jared's machine`), with `SHA256SUMS` and a README giving each run's commit.
 
 # Run 5 (2026-12-06): the B1 swap ranked among 200 random and 200 shuffled keys (pre-registered, `PlatoKeySpec.md` §11)
 
