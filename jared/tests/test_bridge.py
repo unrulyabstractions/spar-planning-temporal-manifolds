@@ -232,6 +232,39 @@ def test_resume_skips_done_arms_and_deadline_stops_new_ones(runs):
     assert record["stopped_at_deadline"] and [a["arm"] for a in record["arms_run"]].count("shufmap1") == 1
 
 
+def test_more_nulls_adds_only_the_missing_draws_as_run_recipient_would(runs, tmp_path):
+    """plato/bridge_more_nulls.py on a run whose §7 drop kept 2 draws: draws 2 and 3 are added, the earlier rows stay
+    as they were, and the new rows equal the ones bridge.run_recipient writes when it runs all 4 draws itself."""
+    import shutil
+    from plato import bridge_more_nulls
+    root, _ = runs
+    source = (root / "src_A" / "centroids_sA.npz", f"L{LAYER:02d}", root / "src_A" / f"anchors_L{LAYER}.npz")
+    ours, theirs = tmp_path / "ours", tmp_path / "theirs"
+    for out in (ours, theirs):
+        shutil.copytree(root / "rec_AA", out)
+    record = json.loads((ours / "bridge_sA.json").read_text())
+    record["k_reduced_to"] = 2                                  # as the forward run's §7 drop left its record
+    (ours / "bridge_sA.json").write_text(json.dumps(record))
+    before = (ours / "readout.jsonl").read_text()
+
+    assert bridge_more_nulls.check(ours, "sA", *source, nulls=4)
+    assert bridge_more_nulls.run(QWEN, ours, "sA", *source, nulls=4, extra=STEER_ARGS)
+    after = (ours / "readout.jsonl").read_text()
+    assert after.startswith(before)
+    added = [json.loads(line) for line in after[len(before):].splitlines()]
+    assert sorted({r["arm"] for r in added}) == ["shufkey2", "shufkey3", "shufmap2", "shufmap3"]
+    assert len(added) == 4 * len(bridge.TARGETS)
+    record = json.loads((ours / "bridge_sA.json").read_text())
+    assert record["k_final"] == 4 and "k_reduced_to" not in record and record["forward_run"]["k_reduced_to"] == 2
+
+    assert bridge.run_recipient(QWEN, theirs, "sA", source[0], source[1], source[2], LAYER, nulls=4, extra=STEER_ARGS)
+    theirs_rows = rows_of(theirs)
+    for arm in ("shufmap2", "shufmap3", "shufkey2", "shufkey3"):
+        mine, reference = by_arm(added, arm), by_arm(theirs_rows, arm)
+        assert sorted(mine) == sorted(reference) == bridge.TARGETS
+        assert all(np.allclose(mine[t], reference[t], atol=1e-6) for t in bridge.TARGETS), arm
+
+
 # --- scoring on planted readouts -------------------------------------------------------------------------------
 
 def planted_run(out, q8_follows, k=19, seed=0, replace_follows=0.9):

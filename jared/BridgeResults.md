@@ -47,6 +47,33 @@ text rewrite 80.0%).
   explanation, not tested.
 - Expectation written before the run was "partial"; the point estimate landed at the strong/partial boundary.
 
+## Forward run: nulls completed to 19 (2026-12-09), supplement
+
+**Data:** `~/SPAR/results/bridge19/bridge/` (the forward run's directory with the new rows appended:
+`bridge_result_k19.json`, `gemma/card_pk_q8_L20.md`, the K = 9 card kept as `gemma/card_pk_q8_L20_k9.md`,
+`log19.txt`). Code: `plato/bridge_more_nulls.py`, `plato/box_driver_bridge19.sh`; test
+`test_more_nulls_adds_only_the_missing_draws_as_run_recipient_would`. Box `bridge19`, A100 80 GB at $1.216/h,
+2026-12-09 03:21-05:16 UTC, every step exit 0. Cost $2.25.
+
+**The pre-registered verdict stays the K = 9 one above.** §7 dropped K from 19 to 9 during the run, from the measured
+rate alone, before any output was seen. This run adds the 10 missing draws per family (shufmap9..18, shufkey9..18,
+the same seeds and code as draws 0..8), which completes the 19 draws the spec planned. Nothing else was rerun: draws
+0..8, the primary and secondary arms and the reference arms are the forward run's own rows (its 643 readout rows are
+a byte-identical prefix of the new file). The mapped centroids are the saved `mapped_q8.npz`; Gemma's centroid stage
+was not repeated (its `replace` stays 90.5%). The new draws ran at 539 s per pair, and all 19 per family finished.
+
+| arm | follows target | null max, K = 19 (shuffled map / shuffled key) | null median | p (map / key) | §5 at K = 19 |
+|---|---:|---:|---:|---:|---|
+| **`replace_q8`** | 72.6% [66.6, 78.3] | 59.4% / 54.6% | 55.7% / 52.2% | **0.05 / 0.05** | pass (above all 19 draws of each family) |
+| `moveto_q8` | 56.4% [51.7, 60.7] | 59.4% / 54.6% | 55.7% / 52.2% | 0.45 / 0.05 | fail (8 of 19 shuffled-map draws ≥ 56.4%) |
+
+Draws 0..8 alone still give 58.3% / 53.8% (the K = 9 numbers). The new maxima come from draws 9..18; the medians are
+unchanged. The transfer share (0.53 [0.40, 0.66]) and every validity check are unchanged.
+
+**Reading:** the primary arm clears all 19 draws of both null families, so the forward run now reaches the p = 0.05
+floor the spec planned. Quote it as a completed supplement: "above all 19 draws per family (completed after the
+K = 9 verdict)". The pre-registered result itself is still "above all 9 draws per family, p = 0.1".
+
 ## Reverse run (2026-12-06), §8
 
 **Data:** `~/SPAR/results/bridgerev/bridge_rev/` (`Qwen3-8B/`, `phi-4/`, `Mistral-7B-Instruct-v0.3/`, `log.txt`).
