@@ -78,6 +78,8 @@ if [ ! -e "$RES/done/model" ]; then
         touch "$RES/done/model"
     fi
 fi
+# Offline, transformers resolves the name through refs/main, which a download by commit hash does not write.
+mkdir -p "$CACHE/refs" && printf %s "$REVISION" > "$CACHE/refs/main"
 export HF_HUB_OFFLINE=1
 stamp "weights: $(du -shL "$CACHE" | cut -f1) (offline from here)"
 
