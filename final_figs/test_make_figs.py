@@ -114,7 +114,7 @@ def test_phrase_matches_analysis_table():
 
 def test_second_model_matches_cards():
     data = mf.second_model_data()
-    phi = (DATA / "card_reverse_phi-4.md").read_text()
+    phi = (DATA / "phi4_m1_L12.md").read_text()
     for arm in ("replace", "none", "text"):
         row = next(l for l in phi.splitlines() if l.startswith(f"| {arm} |"))
         assert re.findall(INTERVAL, row)[0] == tuple(as_text(data["phi-4"][arm])), arm

@@ -36,7 +36,7 @@ import report_card as rc  # noqa: E402
 MAIN_RUN = FIGSTYLE_PARENT / "main_experiment/data/hf_main/steering/results/main_20261204"
 EVALS = Path("/home/Jared/SPAR/results/evals2/evals")
 PHRASE = DATA / "phrase_analysis.json"
-PHI4_CARD = DATA / "card_reverse_phi-4.json"
+PHI4_CARD = DATA / "phi4_m1_L12.json"  # full main protocol, crossmodel-main-run 609f6e5
 
 # bank key -> (label, run directory, card json, null families compared with replace, high-return prompts)
 BANKS = {
