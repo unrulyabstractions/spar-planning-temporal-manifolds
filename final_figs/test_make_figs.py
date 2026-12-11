@@ -2,6 +2,7 @@
 
 Run: ~/miniconda3/envs/mp/bin/python -m pytest -q final_figs/test_make_figs.py   (about a minute: the band
 figure rescored from raw readouts, bootstrap B = 2000)
+Needs the raw readouts that make_figs.py's docstring says how to download (or SPAR_MAIN_RUN / SPAR_EVALS).
 """
 import re
 import sys

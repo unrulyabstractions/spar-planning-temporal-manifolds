@@ -6,9 +6,20 @@ data/ (sources in data/README_sources below). Run:
     python make_figs.py [--phi4-card PATH] [--only transfer,bands,slope,phrase,second_model]
 
 Writes figs/<name>.{pdf,png} and figs/numbers.json (every plotted number).
+
+transfer, phrase and second_model build from the cards in data/. bands and slope rescore raw readouts, which are not
+in git; download them once into main_experiment/data/ (gitignored), from the repo root:
+
+    python -c "from huggingface_hub import snapshot_download as s; s('CodeReclaimers/spar-steering-gemma-4-31b', \
+        repo_type='dataset', allow_patterns=['steering/results/main_20261204/*'], local_dir='main_experiment/data/hf_main')"
+    python -c "from huggingface_hub import snapshot_download as s; s('JaredE-D/spar-bridge-plato', \
+        repo_type='dataset', allow_patterns=['jared_transfer_phi4/*'], local_dir='main_experiment/data/hf_jared')"
+
+or point SPAR_MAIN_RUN and SPAR_EVALS at copies elsewhere.
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -22,19 +33,15 @@ ME = HERE.parent / "main_experiment"
 DATA = HERE / "data"
 OUT = HERE / "figs"
 
-# figstyle is untracked in the main checkout; import it read-only from there (or from a copy next to the repo)
-FIGSTYLE_PARENT = Path("/home/Jared/SPAR/spar-planning-temporal-manifolds")
-for parent in (HERE.parent, FIGSTYLE_PARENT):
-    if (parent / "figstyle" / "__init__.py").exists():
-        sys.path.insert(0, str(parent))
-        break
+sys.path.insert(0, str(HERE.parent))  # figstyle/ at the repo root
 import figstyle as fs  # noqa: E402
 
 sys.path.insert(0, str(ME))
 import report_card as rc  # noqa: E402
 
-MAIN_RUN = FIGSTYLE_PARENT / "main_experiment/data/hf_main/steering/results/main_20261204"
-EVALS = Path("/home/Jared/SPAR/results/evals2/evals")
+# raw readouts for bands and slope (download commands in the docstring)
+MAIN_RUN = Path(os.environ.get("SPAR_MAIN_RUN", ME / "data/hf_main/steering/results/main_20261204"))
+EVALS = Path(os.environ.get("SPAR_EVALS", ME / "data/hf_jared/jared_transfer_phi4/evaltype_unitfix"))
 PHRASE = DATA / "phrase_analysis.json"
 PHI4_CARD = DATA / "phi4_m1_L12.json"  # full main protocol, crossmodel-main-run 609f6e5
 
@@ -122,7 +129,10 @@ def fig_transfer(data):
 # ------------------------------------------------------------------------------------------------ 2. bands, slope
 
 def load_scored(key):
-    run = rc.Run(BANKS[key][1], "m1", 20, subset="all")
+    run_dir = BANKS[key][1]
+    if not run_dir.is_dir():
+        raise FileNotFoundError(f"raw readouts not found at {run_dir}: download them as the make_figs.py docstring says")
+    run = rc.Run(run_dir, "m1", 20, subset="all")
     return run, rc.Scorer(run, B=B, seed=SEED, margin=MARGIN)
 
 
