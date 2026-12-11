@@ -1,0 +1,13 @@
+curve                                        | off-line share | |b| per decade | rms spread | arc / chord | along ref, cosine
+Gemma 4 31B own, main m1 L20                 |          0.620 |           20.9 |       24.4 |        9.53 | 
+Gemma 4 31B own, bridge pk L20               |          0.620 |           20.9 |       24.4 |        9.53 | 
+Qwen3-8B mapped into Gemma (bridge q8)       |          0.615 |           22.4 |       26.0 |        9.29 | 0.31x, 0.29
+Qwen3-8B own, q8 L12 (its source)            |          0.572 |           20.2 |       22.2 |        9.04 | 
+Qwen3-8B own, rev pk L12                     |          0.572 |           20.2 |       22.2 |        9.04 | 
+Gemma mapped into Qwen3-8B (rev g4)          |          0.628 |           27.8 |       32.9 |        9.63 | 0.25x, 0.18
+phi-4 own, main m1 L12                       |          0.497 |           11.8 |       12.0 |        7.23 | 
+phi-4 own, rev pk L13                        |          0.483 |           13.1 |       13.2 |        7.00 | 
+Gemma mapped into phi-4 (rev g4)             |          0.618 |           12.5 |       14.6 |        9.59 | 0.18x, 0.19
+key /home/Jared/SPAR/results/bridge19/bridge/gemma/key_q8.npz: R (4096, 5376), scale 1.000; singular values of R: min 0.0058, max 22.2202 (all equal for a scaled rotation)
+key /home/Jared/SPAR/results/bridgerev/bridge_rev/Qwen3-8B/key_g4.npz: R (5376, 4096), scale 1.000; singular values of R: min 0.1149, max 30.7920 (all equal for a scaled rotation)
+key /home/Jared/SPAR/results/bridgerev/bridge_rev/phi-4/key_g4.npz: R (5376, 5120), scale 1.000; singular values of R: min 0.0044, max 6.2439 (all equal for a scaled rotation)
