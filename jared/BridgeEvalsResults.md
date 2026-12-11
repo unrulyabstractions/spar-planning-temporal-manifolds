@@ -1,10 +1,10 @@
 # Bridge on eval-type banks: results
 
-> **What is on `main`:** this write-up, [`BridgeEvalsSpec.md`](BridgeEvalsSpec.md) and the run's summary tables,
+> Spec: [`BridgeEvalsSpec.md`](BridgeEvalsSpec.md). The run's summary tables are
 > [`bridge_evals/table.md`](bridge_evals/table.md) and `bridge_evals/table.json` (copies of the `table.md`/`table.json`
-> named below). The code (`plato/`, `tests/test_bridge.py`), the forward run's `BridgeSpec.md` and `BridgeResults.md`
-> and the Plato key are not on `main`: paths below are relative to `jared/` on branch `bridge-evaltypes` at
-> [`2e196ae`](https://github.com/unrulyabstractions/spar-planning-temporal-manifolds/tree/2e196aed2290a7fe1a2b81e83704a0dad5dd8a5b/jared).
+> named below). Paths below are relative to `jared/`. The code (`plato/`, `tests/test_bridge.py`), the forward run's
+> `BridgeSpec.md` and `BridgeResults.md` and the Plato key are on `main` (PR #42); the runs used the code as of branch
+> `bridge-evaltypes` at [`2e196ae`](https://github.com/unrulyabstractions/spar-planning-temporal-manifolds/tree/2e196aed2290a7fe1a2b81e83704a0dad5dd8a5b/jared).
 > `table.md` labels every transfer share by its size; for public_health §5 says the share is not read (below).
 > The unit caveat at the end was fixed after these runs, on branch `fix-horizon-units` (`dd05310`).
 
