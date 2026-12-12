@@ -6,12 +6,16 @@
 # Steps leave markers in $RES/done, so a relaunch skips what finished. A type starts only if its projected run time
 # (the last finished type's wall time, scaled by mean prompt length) ends before the deadline; otherwise the next type
 # in priority order that fits is tried. DRY_RUN=1 prints the commands instead.
+# EVALTYPE_RERUN names types finished before the unit fix (PR #37) to rerun first, on the fixed runner, as
+# $RES/<type>_unitfix: seeded with the old run's rows the bug could not touch (unitfix_seed.py), the command without
+# --extra-arms and --controls recomputes the unit-dependent arms (text, own, moveto) and skips the rest.
 set -uo pipefail
 DEADLINE=${1:?gpu deadline (unix seconds)}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)                 # the pushed checkout
 RES=${EVALTYPE_RES:-/workspace/results/evals}
 MODEL=${EVALTYPE_MODEL_DIR:-/workspace/models/gemma-4-31B-it}
 TYPES=${EVALTYPE_TYPES:-"city_values public_health coding_agent role_fund_manager"}
+RERUN=${EVALTYPE_RERUN:-}
 HF_DATASET=CodeReclaimers/spar-steering-gemma-4-31b
 M1=steering/results/main_20261204
 GEMMA_REVISION=842da3794eaa0b77d5f08bae87a17459d91ff475  # the main run's (meta_expm1.json)
@@ -36,12 +40,29 @@ mean_chars() {      # mean prompt length (characters) of a bank's transfer split
         "$REPO/prompt_bank/data/evaltype/$1/prompts.jsonl"
 }
 
-stamp "evaltype run: types [$TYPES] into $RES; GPU deadline $(date -d @"$DEADLINE" '+%m-%d %H:%M')"
+steer() {     # steer OUT TYPE ARM_FLAGS: the main run's command (EVALTYPE_PLAN.md) on one type, into OUT
+    local out=$1 t=$2 arm_flags=$3
+    mkdir -p "$out/inputs"
+    cp "$RES/inputs/hf/$M1/inputs/"* "$out/inputs/"
+    run "$out/run.log" bash -c "cd steering && '$P' -u steer_horizon.py --model '$MODEL' \
+            --bank ../prompt_bank/data/evaltype/$t --split transfer \
+            --centroid-bank ../prompt_bank/data/t0_s0 --centroid-split extraction --out '$out' \
+            --stages centroids --site-layers 20 --tag m1 --absolute $arm_flags \
+            --n-shuffles 19 --directions '$out/inputs/directions_nothink.npz' \
+            --gen-check $GEN_N --damage $GEN_N --damage-batch 4 --meta-out meta_expm1.json"
+}
+card() {      # card OUT NAME: the report card of a finished run, beside it
+    run "$RES/logs/card_$2.log" "$P" main_experiment/report_card.py "$1" --exp m1 --layer 20 --subset all \
+        --out "$1/card_m1_L20" || stamp "report card FAILED for $2 (scored again at home)"
+}
+
+stamp "evaltype run: reruns [$RERUN], types [$TYPES] into $RES; GPU deadline $(date -d @"$DEADLINE" '+%m-%d %H:%M')"
 
 # 0. What code ran: sha256 of the pushed steering, pbank, scorer and banks (compared with git at home).
 cd "$REPO"
 sha256sum steering/steer_horizon.py steering/steer/*.py prompt_bank/pbank/*.py main_experiment/*.py \
-    main_experiment/evaltype/* prompt_bank/data/t0_s0/prompts.jsonl prompt_bank/data/evaltype/*/prompts.jsonl \
+    main_experiment/evaltype/*.sh main_experiment/evaltype/*.py main_experiment/evaltype/unitfix_seed_data/*/* \
+    prompt_bank/data/t0_s0/prompts.jsonl prompt_bank/data/evaltype/*/prompts.jsonl \
     > "$RES/code_sha256.txt"
 
 # 1. Python: the main run's lockfile (steering/uv.lock: torch 2.11.0+cu128, transformers 5.22.2) if uv can build it and
@@ -104,7 +125,24 @@ export HF_HUB_OFFLINE=1
 MODEL=google/gemma-4-31B-it
 stamp "weights: $(du -shL "$SNAP" | cut -f1) in $SNAP (offline)"
 
-# 4. The types. The command is the main run's (EVALTYPE_PLAN.md) with: --bank the type, --split transfer, --stages
+# 4a. Unit-fix reruns: about 42,000 prompt passes each (an hour on an A100), so started with 90 min left.
+for t in $RERUN; do
+    OUT=$RES/${t}_unitfix
+    if [ -e "$RES/done/${t}_unitfix" ]; then stamp "skip (done before): ${t}_unitfix"; continue; fi
+    left=$(( DEADLINE - 600 - $(date +%s) ))
+    if [ "$left" -lt 5400 ]; then stamp "not starting ${t}_unitfix: $(( left / 60 )) min left"; continue; fi
+    [ -d "$OUT" ] || cp -r "$REPO/main_experiment/evaltype/unitfix_seed_data/$t" "$OUT"
+    t0=$(date +%s)
+    if steer "$OUT" "$t" ""; then
+        echo "$(( $(date +%s) - t0 ))" > "$RES/done/${t}_unitfix"
+        stamp "${t}_unitfix finished in $(( ($(date +%s) - t0) / 60 )) min; $(grep -c . "$OUT/readout.jsonl") readout rows"
+        card "$OUT" "${t}_unitfix"
+    else
+        stamp "${t}_unitfix did NOT finish (see $OUT/run.log)"
+    fi
+done
+
+# 4b. The types. The command is the main run's (EVALTYPE_PLAN.md) with: --bank the type, --split transfer, --stages
 #    centroids (no donor fits a whole-number horizon), --gen-check/--damage $GEN_N (61 prompts, as the main run's 60).
 last_secs=""; last_chars=""
 for t in $TYPES; do
@@ -122,20 +160,12 @@ for t in $TYPES; do
         fi
         stamp "starting $t: projected $(( need / 60 )) min, $(( left / 60 )) min left"
     fi
-    mkdir -p "$OUT/inputs"
-    cp "$RES/inputs/hf/$M1/inputs/"* "$OUT/inputs/"
     t0=$(date +%s)
-    if run "$OUT/run.log" bash -c "cd steering && '$P' -u steer_horizon.py --model '$MODEL' \
-            --bank ../prompt_bank/data/evaltype/$t --split transfer \
-            --centroid-bank ../prompt_bank/data/t0_s0 --centroid-split extraction --out '$OUT' \
-            --stages centroids --site-layers 20 --tag m1 --absolute --extra-arms --controls 20 \
-            --n-controls 19 --n-shuffles 19 --directions '$OUT/inputs/directions_nothink.npz' \
-            --gen-check $GEN_N --damage $GEN_N --damage-batch 4 --meta-out meta_expm1.json"; then
+    if steer "$OUT" "$t" "--extra-arms --controls 20 --n-controls 19"; then
         last_secs=$(( $(date +%s) - t0 )); last_chars=$chars
         echo "$last_secs $last_chars" > "$RES/done/$t"
         stamp "$t finished in $(( last_secs / 60 )) min; $(grep -c . "$OUT/readout.jsonl") readout rows"
-        run "$RES/logs/card_$t.log" "$P" main_experiment/report_card.py "$OUT" --exp m1 --layer 20 --subset all \
-            --out "$OUT/card_m1_L20" || stamp "report card FAILED for $t (scored again at home)"
+        card "$OUT" "$t"
     else
         stamp "$t did NOT finish (see $OUT/run.log)"
         break

@@ -124,3 +124,20 @@ numbers for the 20 twins vs the 140 base and swap prompts (via `report_card.py`'
   - Fixed after these runs (2026-12-08), on branch `fix-horizon-units` (`dd05310`): targets are converted into the
     item's unit before formatting, and `l` is read in years (donors too). Prompts stated in years, and so the
     year-only rows and main_20261204, are unchanged by it. The cards here predate the fix.
+
+## Outcome, second round (added 2026-12-10, after the unit-fix reruns)
+
+- **Ran (box `evals2`, one A100, about 9.8 h, about $12; raw outputs `~/SPAR/results/evals2/evals/`, not uploaded):**
+  unit-fix reruns of `city_values` and `public_health` with the fixed runner (PR #37), and the full protocol on
+  `role_fund_manager`. The reruns recompute the arms the bug touched (text, own, moveto); the rows it could not touch
+  (replace, none, shufrepJ, ...) are carried over from the earlier runs, and the edits sized or signed by the prompt's
+  own horizon (randrepJ, randtoJ, shuftoJ, lineto, lineto_m, dirto_*) were not rerun, so those null cells are '-' in
+  `reports/evaltype_summary.md`. Cards: `reports/evaltype_{city_values,public_health,role_fund_manager}.md`.
+- **Not run:** `coding_agent`. The stop rule projected 521 min against 309 min left, so the driver did not start it.
+- **Hardware note for `public_health`.** The rerun's card mixes H100 rows (replace, no-edit, from the third attempt
+  above) with A100 rows (text, own, moveto). An independent A100 run (the bridge) is bit-identical to the rerun on
+  year-prompt text, own and moveto (max |difference| 0.00 logits), and differs from the H100 rows by median 0.125
+  logits (largest 12.75 on text). Rescoring the headline with all-A100 readouts moves every number by 0.2 points or
+  less (years only: replace 66.1% vs 66.3%, text 73.9% vs 73.9%; all units: replace 73.2% vs 73.3%). Evidence:
+  `jared/analysis/finish_audit/outputs/{rerun_diff_public_health,three_way_public_health,ph_a100_rescore}.txt`
+  (branch `finish-audit`).

@@ -78,3 +78,33 @@ def test_summary_carries_g3_over_and_lists_every_row(tmp_path):
     assert "| toy | years only | 22 (14) |" in md and "| toy | other units | 8 (4) |" in md
     # replace beats its 3 replace-sized draws of each family: p at the floor 1 / (K + 1)
     assert "0.25 / 0.25" in md
+
+
+def test_before_fix_rows_and_rerun_agreement(tmp_path):
+    before = make_evaltype_run(tmp_path)
+    fixed = tmp_path / "fixed"
+    fixed.mkdir()
+    (fixed / "items.jsonl").write_text((before / "items.jsonl").read_text())
+    # the rerun: the replace-sized random draws and the moveto nulls are not rerun; text flips sign on one year prompt
+    # at one target and moves by 0.5 logit elsewhere
+    rows = []
+    for line in (before / "readout.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        if r["arm"].startswith(("randrep", "randto", "shufto")):
+            continue
+        if r["arm"] == "text":
+            r["y"] = [v + 0.5 for v in r["y"]]
+            if r["x"] == TARGETS[0]:
+                r["y"][0] = -r["y"][0]
+        rows.append(r)
+    (fixed / "readout.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    main = ec.card(before, "all", B=50)
+    md, cards = ec.summarize(main, {"toy": fixed}, B=50, before={"toy": before})
+    assert "| toy | years only, before the fix | 22 (14) |" in md
+    # the fixed run has only the shuffled replace-form family; the run before the fix has both
+    assert "- / 0.25" in md and "0.25 / 0.25" in md
+    ag = cards["toy"]["rerun agreement on year prompts"]
+    n_year = 22 * len(TARGETS)
+    assert ag["text"]["n"] == n_year and ag["text"]["same_sign"] == (n_year - 1) / n_year
+    assert ag["moveto"]["same_sign"] == 1.0 and ag["moveto"]["max_abs_diff"] == 0.0
+    assert ag["text"]["max_abs_diff"] == 7.5          # -4 before, -(-4 + 0.5) = +3.5 after, at the flipped readout
