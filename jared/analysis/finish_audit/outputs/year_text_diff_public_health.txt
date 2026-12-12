@@ -1,0 +1,17 @@
+text: year-prompt readouts with |d| > 1 logit: 95 of 2550
+by prompt: [('public_health_041_swap', 16), ('public_health_045_swap', 13), ('public_health_045_base', 5), ('public_health_025_base', 5), ('public_health_041_base', 4), ('public_health_032_swap', 3), ('public_health_025_swap', 3), ('public_health_070_base', 3), ('public_health_094_base', 3), ('public_health_011_swap', 3), ('public_health_003_twin', 3), ('public_health_004_swap', 2)]
+by target: [(-0.2, 3), (-0.1, 1), (0.0, 1), (0.1, 5), (0.2, 2), (0.3, 2), (0.4, 3), (0.5, 4), (0.6, 1), (0.7, 1), (0.8, 2), (0.9, 4), (1.0, 5), (1.1, 5), (1.2, 3), (1.3, 6), (1.4, 9), (1.5, 6), (1.6, 6), (1.7, 9), (1.8, 3), (1.9, 5), (2.0, 4), (2.1, 2), (2.2, 3)]
+year-prompt |d| quantiles 50/90/99/max: [ 0.125  0.625  3.25  12.75 ]
+share exactly 0: 0.18
+  x=+1.3 public_health_041_swap       50 years   ntok=149 A=+6.62 B=-6.12
+  x=+1.1 public_health_041_swap       50 years   ntok=149 A=+2.38 B=-9.12
+  x=+1.2 public_health_041_swap       50 years   ntok=149 A=+6.12 B=-4.88
+  x=+0.9 public_health_041_swap       50 years   ntok=149 A=+2.62 B=-8.00
+  x=+1.1 public_health_045_swap       5 years    ntok=148 A=+2.88 B=-7.75
+  x=+0.9 public_health_045_swap       5 years    ntok=148 A=+3.38 B=-7.12
+  x=+1.3 public_health_045_swap       5 years    ntok=148 A=+6.50 B=-3.62
+  x=+1.6 public_health_041_swap       50 years   ntok=149 A=+3.88 B=-6.25
+  x=+0.8 public_health_045_swap       5 years    ntok=148 A=+2.25 B=-7.50
+  x=+1.6 public_health_045_swap       5 years    ntok=148 A=+4.38 B=-4.62
+  x=+2.1 public_health_045_swap       5 years    ntok=148 A=+5.12 B=-2.88
+  x=+0.8 public_health_041_swap       50 years   ntok=149 A=-0.12 B=-8.00

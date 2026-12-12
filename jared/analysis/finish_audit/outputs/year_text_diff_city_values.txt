@@ -1,0 +1,6 @@
+text: year-prompt readouts with |d| > 1 logit: 1 of 2925
+by prompt: [('city_values_096_base', 1)]
+by target: [(0.0, 1)]
+year-prompt |d| quantiles 50/90/99/max: [0.    0.    0.188 1.625]
+share exactly 0: 0.957
+  x=+0.0 city_values_096_base         3 years    ntok=189 A=+1.12 B=-0.50
