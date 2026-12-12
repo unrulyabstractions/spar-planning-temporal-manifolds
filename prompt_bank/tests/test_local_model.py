@@ -6,7 +6,7 @@ cache; run with HF_HUB_OFFLINE=1 to make sure nothing is downloaded.
 
 import pytest
 
-from pbank.local_model import split_reply
+from pbank.local_model import END_OF_TURN_TOKENS, single_token_id, split_reply
 
 
 def tokenizer(model_id):
@@ -48,6 +48,23 @@ def test_qwen35_thinking_template_and_split(model_id):
     assert thought == "Both pay; b is larger." and answer == "I choose: b). My reasoning: y"
     # A thought that happens to start with the word "thought" is not trimmed (that is Gemma-only).
     assert split_reply(tok, ids(tok, "thought about it</think>ok"), thinking=True) == ("thought about it", "ok")
+
+
+@pytest.mark.parametrize("model_id,generation_prompt", [
+    ("Qwen/Qwen3-14B", "<|im_start|>assistant\n<think>\n\n</think>\n\n"),     # thinking off: an empty thinking block
+    ("microsoft/phi-4", "<|im_start|>assistant<|im_sep|>"),                   # no thinking mode; the flag is ignored
+])
+def test_thinking_off_template_and_split(model_id, generation_prompt):
+    # the thinking-off runs (steering/steer_horizon.py) of the cross-model replication: LocalChatModel's chat_text and
+    # end-of-turn token, and a reply read whole as the answer
+    tok = tokenizer(model_id)
+    chat = tok.apply_chat_template([{"role": "user", "content": "Q"}], tokenize=False, add_generation_prompt=True,
+                                   enable_thinking=False)
+    print(repr(chat))
+    assert chat.endswith(generation_prompt) and chat.count("Q") == 1
+    assert single_token_id(tok, END_OF_TURN_TOKENS, "end-of-turn") == tok.convert_tokens_to_ids("<|im_end|>")
+    assert split_reply(tok, ids(tok, "I choose: b). My reasoning: y"), thinking=False) == \
+        (None, "I choose: b). My reasoning: y")
 
 
 def test_unverified_family_is_refused():

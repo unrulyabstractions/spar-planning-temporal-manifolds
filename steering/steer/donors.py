@@ -34,12 +34,20 @@ def donor_horizon(value: float, n_number_tokens: int, unit: str) -> Optional[str
     return f"{value:.{decimals}f} {unit}"
 
 
-def donor_candidates(value: float, n_number_tokens: int, unit: str, fallback: bool = False) -> list[str]:
-    """Ways to write the donor's horizon, best first: donor_horizon's, then (fallback, for tokenisers that do not
-    split numbers digit by digit) the value with 1, 2 and 3 decimals. The caller keeps the first whose tokens line
-    up with the recipient's."""
+def donor_candidates(value: float, n_number_tokens: int, unit: str, fallback: bool = False,
+                     own_decimals: Optional[int] = None) -> list[str]:
+    """Ways to write the donor's horizon, best first: donor_horizon's; with fallback (for tokenisers that do not
+    split numbers digit by digit), the value with the recipient's own number of decimals (own_decimals, if 1 to 3)
+    ahead of it, and the value with 1, 2 and 3 decimals after it. The caller keeps the first whose tokens line up
+    with the recipient's.
+
+    A tokeniser that writes digits in chunks (phi-4: "10.71" is "10" "." "71") fits several decimal counts into the
+    same tokens; the recipient's own count keeps the bank's format and lands closest to the intended horizon
+    (donor_horizon's count can round a mirror donor near the boundary onto the recipient's side: "1.98" -> "2.0"
+    for a far delay of 2). With one token per digit only one count fits, so the order does not matter there."""
     first = donor_horizon(value, n_number_tokens, unit)
-    out = [first] if first else []
-    if fallback:
-        out += [h for h in (f"{value:.{dec}f} {unit}" for dec in (1, 2, 3)) if h != first]
-    return out
+    if not fallback:
+        return [first] if first else []
+    own = [f"{value:.{own_decimals}f} {unit}"] if own_decimals in (1, 2, 3) else []
+    others = [f"{value:.{dec}f} {unit}" for dec in (1, 2, 3)]
+    return list(dict.fromkeys(own + ([first] if first else []) + others))

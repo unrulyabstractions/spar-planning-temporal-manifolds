@@ -1,5 +1,5 @@
-"""steer/items.py: wordings, the horizon's place, donor prompts. The tokenizer checks run on the real Gemma 4 and
-Qwen3.5 tokenizers over the bank's 200 verification prompts (skipped if a tokenizer is not cached)."""
+"""steer/items.py: wordings, the horizon's place, donor prompts. The tokenizer checks run on the real Gemma 4,
+Qwen3.5, Qwen3 and phi-4 tokenizers over the bank's 200 verification prompts (skipped if a tokenizer is not cached)."""
 
 import math
 from collections import Counter
@@ -75,12 +75,17 @@ def test_with_horizon_changes_only_the_span():
     assert with_horizon(item, "12.5 years") == "pick over: 12.5 years. Go."
 
 
-@pytest.mark.parametrize("model_id", ["Qwen/Qwen3.5-2B", "google/gemma-4-31B-it"])
+# phi-4 writes digits in chunks ("10.71" is "10" "." "71"), so its donors need --donor-fallback
+REAL_TOKENIZERS = [("Qwen/Qwen3.5-2B", False), ("google/gemma-4-31B-it", False), ("Qwen/Qwen3-14B", False),
+                   ("microsoft/phi-4", True)]
+
+
+@pytest.mark.parametrize("model_id,donor_fallback", REAL_TOKENIZERS)
 @pytest.mark.parametrize("template", TEMPLATES)
-def test_items_and_donors_on_real_tokenizers(model_id, template):
+def test_items_and_donors_on_real_tokenizers(model_id, donor_fallback, template):
     tok = tokenizer(model_id)
     chat_text = chat_text_of(tok)
-    items = [build_item(tok, chat_text, rec, template) for rec in verification()]
+    items = [build_item(tok, chat_text, rec, template, donor_fallback) for rec in verification()]
     ids_of = lambda text: tok(chat_text(text), add_special_tokens=False)["input_ids"]
     n_donors, worst = Counter(), 0.0
     for it in items:
@@ -110,6 +115,26 @@ def test_items_and_donors_on_real_tokenizers(model_id, template):
     if template == "bank":             # the same tokens as steer.sites.locate_horizon
         for rec, it in zip(verification(), items):
             assert locate_horizon(tok, chat_text(rec["text"]), rec["text"], rec["horizon"]).token_indices == it["token_indices"]
+
+
+@pytest.mark.parametrize("model_id,donor_fallback", REAL_TOKENIZERS)
+def test_centroid_rewrites_on_real_tokenizers(model_id, donor_fallback):
+    # steer_horizon.py --absolute: every item, and every extraction prompt the centroids are averaged over, rewritten
+    # to each of the 25 targets must decode back to the target, with the edited site (the last horizon token) the unit
+    tok = tokenizer(model_id)
+    chat_text = chat_text_of(tok)
+    targets = [round(-0.2 + 0.1 * k, 1) for k in range(25)]
+    extraction = [r for r in read_jsonl(BANK / "prompts.jsonl") if r["split"] == "extraction" and r["horizon"]]
+    prompts = [build_item(tok, chat_text, rec, "bank", donor_fallback) for rec in verification()]
+    prompts += [{"text": rec["text"], "span": list(horizon_span(rec["text"], rec["horizon"], "bank")), "unit": "years",
+                 "unit_years": 1.0} for rec in extraction]
+    for pr in prompts:
+        for t in targets:
+            h = horizon_in_unit(pr, 10 ** t)
+            text, idx, decoded = locate_rewrite(tok, chat_text, pr, h)
+            ids = tok(chat_text(text), add_special_tokens=False)["input_ids"]
+            assert decoded.strip() == h and tok.decode([ids[idx[-1]]]) == " years"
+    print(f"{model_id}: {len(prompts)} prompts x {len(targets)} targets rewritten, each decodes back and ends at ' years'")
 
 
 def test_locate_rewrite_follows_the_new_horizon():

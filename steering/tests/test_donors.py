@@ -36,3 +36,13 @@ def test_donor_candidates():
     assert got == ["8.95 years", "8.9 years", "8.950 years"]         # the digit-per-token form first, no repeats
     assert len(got) == len(set(got))
     assert donor_candidates(27.93, 3, "years", fallback=True) == ["27.9 years", "27.93 years", "27.930 years"]
+
+
+def test_donor_candidates_try_the_recipients_decimals_first():
+    # a recipient written "10.71 years": its own 2 decimals first, then the usual order without repeats
+    got = donor_candidates(27.934, 3, "years", fallback=True, own_decimals=2)
+    assert got == ["27.93 years", "27.9 years", "27.934 years"]
+    # without fallback, or with a count outside 1..3, nothing changes
+    assert donor_candidates(8.95, 4, "years", own_decimals=1) == ["8.95 years"]
+    assert donor_candidates(27.93, 3, "years", fallback=True, own_decimals=0) == \
+        donor_candidates(27.93, 3, "years", fallback=True)
