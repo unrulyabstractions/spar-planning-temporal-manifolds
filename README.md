@@ -8,12 +8,19 @@ horizon the model acts on by writing a point of the manifold into its activation
 
 ## Authors
 
+**Mentors**
+
 | Name | Email |
 | --- | --- |
-| Shantanu Darveshi | shantanu.darveshi@gmail.com |
-| Alan McIntyre | alan@codereclaimers.com |
 | Ian Rios-Sialer | iansebas@umich.edu |
+| Shantanu Darveshi | shantanu.darveshi@gmail.com |
+
+**Mentees**
+
+| Name | Email |
+| --- | --- |
 | Jared Eng-Denbaars | jengdenbaars@gmail.com |
+| Alan McIntyre | alan@codereclaimers.com |
 | Augusto Nicola | anicola@dc.uba.ar |
 | Soham Takawadekar | sohamtakawadekar17@outlook.com |
 
