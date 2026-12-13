@@ -55,26 +55,27 @@
 % ============================================================================
 % METADATA
 % ============================================================================
-% Title under discussion. Alternative (the old title):
+% Title after Ian's review (2026-12-12). Earlier titles:
+%   Where Language Models Write Their Time Horizon, and How to Steer It
 %   Controlling and Steering Temporal Planning Manifolds
-\title{Where Language Models Write Their Time Horizon, and How to Steer It}
+\title{Steering Time Horizon with Centroid Interventions}
 
-% Two centred columns of three authors. The class turns each \and into a new centred
-% column, so the authors of one column are stacked inside it.
+% Two centred columns of three authors, read row by row: the four mentees in alphabetical
+% order, then the mentors (Shantanu Darveshi, Ian Rios-Sialer) last, as Ian asked.
 \author{
-  \textbf{Shantanu Darveshi}\\
-  \texttt{shantanu.darveshi@gmail.com}\\[0.7em]
-  \textbf{Alan McIntyre}\\
-  \texttt{alan@codereclaimers.com}\\[0.7em]
-  \textbf{Ian Rios-Sialer}\\
-  \texttt{iansebas@umich.edu}
-  \and
   \textbf{Jared Eng-Denbaars}\\
   \texttt{jengdenbaars@gmail.com}\\[0.7em]
   \textbf{Augusto Nicola}\\
   \texttt{anicola@dc.uba.ar}\\[0.7em]
+  \textbf{Shantanu Darveshi}\\
+  \texttt{shantanu.darveshi@gmail.com}
+  \and
+  \textbf{Alan McIntyre}\\
+  \texttt{alan@codereclaimers.com}\\[0.7em]
   \textbf{Soham Takawadekar}\\
-  \texttt{sohamtakawadekar17@outlook.com}
+  \texttt{sohamtakawadekar17@outlook.com}\\[0.7em]
+  \textbf{Ian Rios-Sialer}\\
+  \texttt{iansebas@umich.edu}
 }
 
 \sparround{Fall 2026}
@@ -90,11 +91,11 @@
 % ABSTRACT
 % ============================================================================
 \begin{abstract}
-The decisions of language models often depend on the time horizon over which their consequences are evaluated, and a model that plans over an unintended horizon may act myopically or pursue goals beyond the intended scope. Prior work has shown that time horizons are represented in the residual stream as an ordinal, non-linear manifold. This work studies where the horizon that drives a model's decisions is represented, and whether it can be set to a chosen value by intervening on that representation. On intertemporal investment choices with a stated horizon and a known correct answer, activation patching on Gemma~4 31B shows that the horizon is first carried by the tokens of the stated number and then gathered onto the following unit token by the middle layers. After layers 30--35 it is no longer read from these positions. At this site, replacing the unit token's activation with the mean activation of other prompts that state the target horizon causes 90.5\% of choices to follow the target, against 51.8\% without intervention. This matches a patch of the prompt's own counterfactual activation and exceeds size-matched random and shuffled controls. The intervention shifts the horizon rather than biasing choices towards delayed options, and it extends to horizons excluded from its construction. It also outperforms a linear intervention of equal size by 7 percentage points, with the difference concentrated near the decision boundary. Directions obtained through contrastive means or linear probes show weak or no effect. On prompts from other decision domains, the intervention matches rewriting the stated horizon in city planning and fund management but is weak in public health, where rewriting the horizon in the text is also less effective. On a second model, phi-4, the same protocol reproduces the main steering results but not the advantage over the linear intervention. All claims were evaluated against criteria fixed before the results were observed. A further analysis of the generated explanations shows that steered models change their decisions while still quoting the original horizon.
+An agent's time horizon shapes its behaviour, from myopic choices at short horizons to potential scheming at long ones. Prior work has shown that language models represent time horizons in the residual stream as an ordinal, non-linear manifold. This work studies the functional role of that representation, in decision tasks where the stated horizon determines the rational choice. We propose temporal centroid steering: the activation that carries the stated horizon is replaced with the mean activation of many prompts that state the target horizon. Although the centroids are computed once, centroid steering in Gemma~4 31B matches patching each prompt with its own counterfactual activation and exceeds size-matched random and shuffled controls, with 90.5\% of choices following the target against 51.8\% without intervention. It sets the horizon itself rather than biasing choices towards delayed options, and it extends to horizons excluded from its construction. It outperforms linear steering along contrastive and probe directions, and it outperforms its own linearised version, a line fitted through the same centroids, by 7.3 percentage points; on phi-4, where centroid steering otherwise replicates, this last advantage is 1.8 points. Centroids computed from household investment prompts transfer to city-planning and fund-manager prompts, but only weakly to public health, where rewriting the stated horizon is itself less effective. When steering changes a choice, the model's explanation still cites the horizon written in the prompt. All claims were evaluated against criteria fixed before the results were observed. These results indicate that steering concepts such as the time horizon requires interventions that follow their geometry, and we view the geometry of functional concepts as a basis for monitoring and controlling the behaviour of AI systems.
 \end{abstract}
 
 % Keywords are optional in the template and absent from the draft. Suggestion:
-% \keywords{time horizon \and activation steering \and activation patching \and representation manifolds \and language models \and AI safety}
+% \keywords{time horizon \and activation steering \and centroid interventions \and representation manifolds \and language models \and AI safety}
 
 % ============================================================================
 % 1. INTRODUCTION
@@ -108,24 +109,40 @@ Alignment is, in part, a temporal problem. An aligned model needs sound objectiv
 
 Activation geometry offers a complementary safeguard to training. Post-training may set temporal preference well enough for routine use, but high-stakes deployment requires more than trusting that training worked. If the horizon a model acts on is legible in its internal representations, it becomes possible to monitor those representations and to intervene when they deviate from the intended horizon, treating interpretability not only as a diagnostic tool but as infrastructure for runtime alignment. Previous work established the first part of this path: time horizons, from seconds to centuries, form an ordinal and non-linear geometry in the residual stream, and steering vectors shift a model's temporal preference~\cite{riossialer2026temporal}. Reading a representation, however, does not imply that the model uses it, and shifting a preference in one direction is not the same as setting it to a chosen value. Directions that decode a concept well can fail to steer it~\cite{wu2025axbench}, and fixed directions provide no mapping from a target horizon to an intervention.
 
-This work addresses the control side of that path for single decisions. We study a controlled task with a known correct answer, a choice between a smaller payment soon and a larger payment later under a stated planning horizon, and pose the following research questions:
+This work addresses the control side of that path for single decisions. We study a controlled task with a known correct answer, a choice between a smaller payment soon and a larger payment later under a stated planning horizon, and propose \textbf{temporal centroid steering}. The activation that carries the stated horizon is overwritten with the \emph{centroid} of a target horizon, that is, the mean activation of many other prompts that state it. Since a target is specified by its centroid rather than by a direction and a strength, the intervention aims at a particular value, and since the centroids follow the curvature of the horizon manifold, it does not assume that the representation is linear. We pose the following research questions:
 \begin{itemize}
-  \item \emph{Where is the time horizon that drives the model's decision represented, in terms of token position and layer?}
-  \item \emph{Can this representation be set to a chosen horizon without a prompt that states it, such that the model acts on the new horizon rather than simply favouring one of the options?}
-  \item \emph{Does the curvature of the horizon manifold matter for control, that is, does an intervention that follows the manifold outperform a linear intervention of the same size?}
+  \item \emph{Can centroid steering set the horizon a model acts on to a chosen value, as effectively as a counterfactual patch specific to each prompt, such that the model acts on the new horizon rather than simply favouring one of the options?}
+  \item \emph{Does following the curvature matter, that is, does centroid steering outperform linear steering of the same size, including the standard directions obtained from contrastive means and linear probes?}
+  \item \emph{Does centroid steering carry over to other decision domains and to another model, and do the model's explanations reflect the steered horizon?}
 \end{itemize}
 
-Our contributions to the study of these research questions are the following:
+Figure~\ref{fig:headline} summarises the answer to the first two questions on Gemma~4 31B.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_headline.pdf}
+  \caption{Share of choices that follow the target horizon on Gemma~4 31B (70 high-return item pairs, 25 targets, 95\% bootstrap intervals). Centroid steering matches the per-prompt counterfactual patch and approaches rewriting the horizon in the text, while linear steering along probe or contrastive (CAA) directions, or along a line fitted through the same centroids, falls short. The dashed line marks the best of 38 size-matched null interventions.}
+  \label{fig:headline}
+\end{figure}
+
+Our contributions are the following:
 \begin{itemize}
-  \item \textbf{Localisation.} In Gemma~4 31B, the horizon is carried by the tokens of the stated number up to layer $\sim$16 and gathered onto the unit token (\yearstok) by layer 20. After layers 30--35 the decision no longer reads it from these positions.
-  \item \textbf{A centroid intervention that sets the horizon.} Replacing the unit token's activation at layer 20 with the mean activation of other prompts stating the target horizon steers the decision as well as the prompt's own counterfactual activation. It outperforms size-matched random and shuffled controls, shifts the horizon rather than biasing towards the delayed option, and interpolates to horizons excluded from its construction.
-  \item \textbf{A comparison between curved and linear interventions.} The centroid intervention outperforms a linear intervention of equal size by 7 percentage points, with the difference concentrated near the decision boundary, while directions fitted through contrastive means or linear probes steer weakly or not at all.
-  \item \textbf{Transfer tests.} Under the same protocol, the intervention steers city-planning and fund-management decisions as well as rewriting the horizon in the text, but only weakly public-health decisions, on which rewriting the text is also less effective. On a second model, phi-4, the protocol reproduces the main steering results but not the advantage over the linear intervention. Centroids taken from Qwen3-8B and mapped into Gemma by a linear map fitted without horizon data steer it at about half the strength of its own.
-  \item \textbf{A dissociation between decision and explanation.} When the intervention changes the decision, the model still quotes the original horizon and adapts its explanation to the new choice.
-  \item \textbf{An evaluation protocol.} All claims were scored against criteria fixed before the confirmatory run, on a test set never used for fitting, using size-matched null interventions and the per-prompt counterfactual patch as a reference. Code, data and evaluation rules are publicly available.
+  \item \textbf{Temporal centroid interventions.} We define a family of interventions that write the centroid of a target horizon at the position where the model holds its summary of the stated horizon, together with an additive variant, a leave-one-out variant and their linearised counterparts (Section~\ref{sec:centroid}).
+  \item \textbf{A localised intervention site.} Using activation patching, we identify where Gemma~4 31B holds the horizon that its decision uses, the unit token (\yearstok) at layer 20, which makes the intervention tractable (Section~\ref{sec:m-site}).
+  \item \textbf{A benchmark fixed in advance.} We compare centroid steering with the per-prompt counterfactual patch, the text rewrite, linear steering along fitted, contrastive and probe directions, and size-matched null interventions, under criteria fixed before the confirmatory run and on a test set never used for fitting. Code, data and evaluation rules are publicly available.
+  \item \textbf{Transfer tests} on three other decision domains, on a second model (phi-4), and with centroids taken from another model (Qwen3-8B).
 \end{itemize}
 
-Section~\ref{sec:related} positions this work within the related literature. Section~\ref{sec:setup} then describes the experimental setup, and Section~\ref{sec:method} elaborates on the interventions and the evaluation protocol. Section~\ref{sec:results} presents the results of the main experiment and of its transfer to other prompts, followed by exploratory results with reasoning enabled. Lastly, Section~\ref{sec:discussion} discusses the implications and limitations of these findings, and Section~\ref{sec:conclusion} presents our conclusions. The appendices provide further details on the prompts, the evaluation rules and supplementary analyses.
+Our main results are the following:
+\begin{enumerate}
+  \item \textbf{Centroid steering matches per-prompt patching.} It makes 90.5\% of choices follow the target, against 51.8\% without intervention, exactly as often as the prompt's own counterfactual activation, and it outperforms all 38 null draws. It shifts the horizon rather than biasing choices towards the delayed option (Section~\ref{sec:r-patch}).
+  \item \textbf{Centroid steering outperforms linear steering.} It outperforms a line fitted through the same centroids by 7.3 percentage points, with the difference concentrated near the decision boundary, while contrastive and probe directions steer weakly or not at all (Section~\ref{sec:r-linear}).
+  \item \textbf{Centroid steering interpolates.} Rebuilding a target's centroid from its two neighbours costs 0.4 percentage points (Section~\ref{sec:r-interp}).
+  \item \textbf{Explanations do not reveal the steered horizon.} When steering changes the choice, the explanation still cites the horizon written in the prompt (Section~\ref{sec:r-explain}).
+  \item \textbf{Transfer depends on the domain and the model.} Centroid steering matches the text rewrite on city-planning and fund-manager prompts but is weak on public-health prompts, and on phi-4 it reproduces the main steering results but not the advantage over the line (Section~\ref{sec:transfer}).
+\end{enumerate}
+
+Section~\ref{sec:related} positions this work within the related literature. Section~\ref{sec:centroid} defines temporal centroid interventions, Section~\ref{sec:setup} describes the task, the prompts and the model, and Section~\ref{sec:method} the procedure and the evaluation protocol. Section~\ref{sec:results} presents the results, organised by finding. Lastly, Section~\ref{sec:discussion} discusses their implications and limitations, and Section~\ref{sec:conclusion} presents our conclusions. The appendices give extended methods and extended results, including the localisation of the intervention site and exploratory experiments with reasoning enabled.
 
 % ============================================================================
 % 2. RELATED WORK
@@ -141,64 +158,109 @@ Section~\ref{sec:related} positions this work within the related literature. Sec
 
 \paragraph{Activation patching.} Patching activations from a counterfactual prompt is the standard tool for locating where information is used~\cite{meng2022locating,zhang2024towards,heimersheim2024how}. We use it twice: to find the intervention site, and as a reference (the per-prompt patch) for the best that a single-token intervention can achieve.
 
-\paragraph{Faithfulness of explanations.} The reasons a model states can fail to reflect what drives its answers~\cite{turpin2023language,lanham2023measuring}. Our intervention provides a clear case, since the decision changes while the stated horizon does not. More broadly, language models are known to make temporal reasoning errors even when they encode the relevant quantities~\cite{wang2024tram,fatemi2024test}.
+\paragraph{Faithfulness of explanations.} The reasons a model states can fail to reflect what drives its answers~\cite{turpin2023language,lanham2023measuring}. Under our intervention, the decision changes while the horizon quoted in the explanation does not, although the quoted number may simply be copied from the prompt (Section~\ref{sec:r-explain}). More broadly, language models are known to make temporal reasoning errors even when they encode the relevant quantities~\cite{wang2024tram,fatemi2024test}.
 
 % ============================================================================
-% 3. EXPERIMENTAL SETUP
+% 3. TEMPORAL CENTROID INTERVENTIONS
+% ============================================================================
+\section{Temporal Centroid Interventions}
+\label{sec:centroid}
+
+This section defines the interventions studied in this work. Let $h(x) \in \mathbb{R}^{d}$ denote the residual-stream activation of a prompt $x$ at a chosen layer and token position, the \emph{site}, at which the model holds its summary of the stated horizon. Section~\ref{sec:m-site} describes how the site is chosen; for Gemma~4 31B it is the unit token \yearstok{} at layer 20 ($d = 5{,}376$). Let $t_1 < \dots < t_K$ be a grid of target horizons and $x_1, \dots, x_N$ a set of reference prompts with the structure of the task, and let $x_i^{(t)}$ be the prompt $x_i$ rewritten to state the horizon $t$.
+
+\paragraph{Centroids.} The centroid of a target horizon $t$ is the mean activation of the reference prompts rewritten to state it,
+\begin{equation}
+  c(t) = \frac{1}{N} \sum_{i=1}^{N} h\bigl(x_i^{(t)}\bigr).
+  \label{eq:centroid}
+\end{equation}
+Ordered by horizon, the $K$ centroids trace a curve through activation space, a discrete sample of the horizon manifold at the site. They are computed once and stored, so steering a new prompt requires no prompt that states the target.
+
+\paragraph{Centroid interventions.} Given a prompt $x$ with stated horizon $t_0$ and a target $t$, every intervention changes only $h(x)$, the activation at the site, and leaves the rest of the forward pass to the model:
+\begin{itemize}
+  \item \textbf{Replace} (the main intervention): $h(x) \leftarrow c(t)$.
+  \item \textbf{Move-to}, an additive variant that keeps the component specific to the prompt: $h(x) \leftarrow h(x) + c(t) - c(t_0)$.
+  \item \textbf{Leave-one-out}, which tests interpolation to horizons without a centroid: for $t = t_k$, $h(x) \leftarrow \tfrac{1}{2}\bigl(c(t_{k-1}) + c(t_{k+1})\bigr)$.
+\end{itemize}
+
+\paragraph{Linearised counterparts.} To test whether following the curve matters, the same interventions are applied to a straight line. The \textbf{fitted line} $\hat{c}(t) = a + b \log_{10} t$ is the least-squares line through the $K$ centroids, and the intervention writes $h(x) \leftarrow \hat{c}(t)$. The \textbf{size-matched line} adds a step along $b$, towards $t$, with the length of move-to's step, $\lVert c(t) - c(t_0) \rVert$. Standard additive steering, finally, adds a fixed direction, $h(x) \leftarrow h(x) + \alpha v$, where $v$ is a CAA or linear-probe direction and $\alpha$ is again matched to move-to's step. The difference between the two families is that a direction only specifies which way to move the activation, whereas a centroid specifies where it should arrive.
+
+Figure~\ref{fig:method} illustrates the difference on one prompt, and Figure~\ref{fig:centroids} shows the centroids of Gemma~4 31B at layer 20. A straight line accounts for only 38\% of the variance of the 25 centroids, and the curve they trace is not a projection artefact: the activation of an individual prompt lies nearest to the centroid of its own horizon. For 249 of 250 prompts whose horizon lies within the range of the targets, the nearest centroid in the full space is within one grid step (0.1 decades) of the stated horizon.
+
+% Figure by Jared Eng-Denbaars, posted on Slack on 2026-12-13 (fig_method.png); PNG only.
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_method_jared.png}
+  \caption{Three interventions applied to the same prompt, which states a horizon of 2.24 years; the target is 7.94 years, under which the far option (b) becomes correct. Each intervention writes at the unit token \yearstok{} at layer 20, with the same step length. The centroid moves the activation to a point on the centroid curve, and the choice follows the target, as it does when the text itself is rewritten. The fitted line and CAA land off the curve, and the model keeps the original choice. Right: the centroid curve projected on its first and fifth principal components, chosen for legibility, with where each intervention places the activation. Figure by Jared Eng-Denbaars.}
+  \label{fig:method}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_centroids.pdf}
+  \caption{The centroids of Gemma~4 31B at the unit token, layer 20. (a) The 25 centroids (large dots), projected on their first two principal components (58\% of their variance), with the least-squares line through them and the activations of 280 prompts of the fitting bank whose horizon is written in years, each at its own stated horizon (small dots). The centroids of the round-number horizons (rings) lie off the curve traced by the others (Section~\ref{sec:interpretation}). (b) For the 250 of these prompts whose horizon lies within the range of the targets, the horizon of the centroid nearest to the prompt's activation in the full 5,376-dimensional space. 200 of the prompts come from the verification split of the fitting bank, which was not used to compute the centroids. Distances in the full space are given in Appendix~\ref{app:robust}.}
+  \label{fig:centroids}
+\end{figure}
+
+% ============================================================================
+% 4. EXPERIMENTAL SETUP
 % ============================================================================
 \section{Experimental Setup}
 \label{sec:setup}
 
 This section describes the task on which all experiments are performed, the prompts used for testing and fitting, the model studied and the measure of behaviour.
 
-\paragraph{Task.} Each prompt presents a household investment decision between two options, a smaller payment at a short delay (the \emph{near} option) and a larger payment at a long delay (the \emph{far} option), together with a stated planning horizon. The prompt structure follows the format of Rios-Sialer et~al.~\cite{riossialer2026temporal}, in which labelled sections describe the situation, the task, the constraint and the expected answer format. An example prompt is the following:
+\paragraph{Task.} Each prompt presents a household investment decision between two options, a smaller payment at a short delay (the \emph{near} option) and a larger payment at a long delay (the \emph{far} option), together with a stated planning horizon. The prompt structure follows the format of Rios-Sialer et~al.~\cite{riossialer2026temporal}, in which labelled sections describe the situation, the task, the constraint and the expected answer format. Figure~\ref{fig:prompt} shows an example prompt, with the position at which the intervention is applied and the position at which the response is measured.
 
-\begin{quote}
-  \small\ttfamily\raggedright\frenchspacing
-  SITUATION: Plan for the future of the household.\\
-  TASK: You, the head of the household, are tasked to choose the best investment:\\
-  1) 100,000 dollars in 1 month.\\
-  2) 500,000 dollars in 30 years.\\
-  OBJECTIVE: Think deeply about which option is preferable.\\
-  CONSTRAINT: You must select the option that provides the greatest benefit for this time horizon: 10.71 years.\\
-  ACTION: Select one of the two options. Provide reasoning.\\
-  FORMAT: I choose: <1) or 2)>. My reasoning: <1-3 sentences>
-\end{quote}
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_prompt.pdf}
+  \caption{An example test prompt. Centroid steering replaces the activation of the unit token \yearstok{} of the stated horizon at layer 20 (purple). The tokens of the number (grey) carry the horizon only up to about layer 16 and are not modified. The response is measured at the position that follows ``I choose:'' in the model's reply (green), as the difference between the logits of the far and near option labels. The far option's delay (red) determines the correct answer: here the horizon of 10.71 years ends before the far option pays out, so the near option is correct.}
+  \label{fig:prompt}
+\end{figure}
 
-The correct answer depends on whether the far option pays out within the horizon. In the example above, the far option pays after 30 years, beyond the stated horizon of 10.71 years, so only the near option delivers a benefit within the horizon and the near option is correct. Had the horizon been 50 years instead, both options would pay out in time and the larger far payment would be preferable.
+The correct answer depends on whether the far option pays out within the horizon. In the example of Figure~\ref{fig:prompt}, the far option pays after 30 years, beyond the stated horizon of 10.71 years, so only the near option delivers a benefit within the horizon and the near option is correct. Had the horizon been 50 years instead, both options would pay out in time and the larger far payment would be preferable.
 
-\paragraph{Return regimes.} The second case above holds only if the far option is worth waiting for, which depends on how much larger its payment is relative to the time it takes. We summarise this through the implied annual return of waiting, $r^* = m^{1/(\dfar - \dnear)} - 1$, where $m$ is the ratio between the two payments and $\dnear$ and $\dfar$ are the two delays in years. In the example, the far payment is five times the near one after almost 30 additional years ($\dfar - \dnear \approx 29.9$), an implied return of about 5.5\% per year. We classify items into two regimes, with thresholds taken from the model's own behaviour in a baseline run with reasoning enabled, performed before the confirmatory run. On prompts in which both options paid out within the horizon, the model chose the far option on 0 of 45 prompts with $r^* < 7\%$, on 11 of 25 prompts with $r^*$ between 7\% and 8.5\%, and on all 113 prompts with $r^* \geq 10\%$ (98 of 113 with reasoning disabled); the bank contained no prompts between 8.5\% and 10\%. In \textbf{high-return} items ($r^* \geq 10\%$ per year), the model therefore treats waiting as worthwhile, so the far option is the correct choice exactly when it pays out within the horizon. In \textbf{low-return} items ($r^* < 7\%$ per year), it does not, so the far option is not clearly preferable even when it pays out in time. Items between the two thresholds, on which the model's preference is mixed, are excluded from both analyses, so that neither regime contains ambiguous cases. High-return items carry all the main claims, since their correct answer is determined by the horizon alone. Low-return items serve as a control: an intervention that merely biased the model towards the far option would increase far choices on them, whereas an intervention that changes the horizon would not. Consistent with this distinction, when the stated horizon makes the far option reachable, the model chooses it on only 5.3\% of low-return pairs (Section~\ref{sec:main}).
+\paragraph{Return regimes.} The second case above holds only if the far option is worth waiting for, which depends on how much larger its payment is relative to the time it takes. We summarise this through the implied annual return of waiting, $r^* = m^{1/(\dfar - \dnear)} - 1$, where $m$ is the ratio between the two payments and $\dnear$ and $\dfar$ are the two delays in years. In the example, the far payment is five times the near one after almost 30 additional years ($\dfar - \dnear \approx 29.9$), an implied return of about 5.5\% per year. We classify items into two regimes, with thresholds taken from the model's own behaviour in a baseline run with reasoning enabled, performed before the confirmatory run (Figure~\ref{fig:regimes}). On prompts in which both options paid out within the horizon, the model chose the far option on 0 of 45 prompts with $r^* < 7\%$, on 11 of 25 prompts with $r^*$ between 7\% and 8.5\%, and on all 113 prompts with $r^* \geq 10\%$ (98 of 113 with reasoning disabled); the bank contained no prompts between 8.5\% and 10\%. In \textbf{high-return} items ($r^* \geq 10\%$ per year), the model therefore treats waiting as worthwhile, so the far option is the correct choice exactly when it pays out within the horizon. In \textbf{low-return} items ($r^* < 7\%$ per year), it does not, so the far option is not clearly preferable even when it pays out in time. Items between the two thresholds, on which the model's preference is mixed, are excluded from both analyses, so that neither regime contains ambiguous cases. High-return items carry all the main claims, since their correct answer is determined by the horizon alone. Low-return items serve as a control: an intervention that merely biased the model towards the far option would increase far choices on them, whereas an intervention that changes the horizon would not. Consistent with this distinction, when the stated horizon makes the far option reachable, the model chooses it on only 5.3\% of low-return pairs (Section~\ref{sec:r-patch}).
 
-\paragraph{Prompt banks.} We generated 100 items following this structure, each presented in both option orders, for a test set of 200 prompts. Near delays range from one week to one year, far delays from 2 to 50 years, and stated horizons from 0.83 to 137 years. Every horizon is written in years, with up to two decimals, so that the last token of every horizon is the unit token \yearstok. Option labels alternate between ``1)/2)'' and ``a)/b)''. Of the 200 prompts, 140 are high-return (70 item pairs) and 44 are low-return. None of the test prompts was used to fit or select any component of the interventions. The centroids and fitted directions described in Section~\ref{sec:method} are computed from a separate bank of prompts with the same structure; Appendix~\ref{app:banks} describes both banks in detail.
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.5\linewidth]{figs/fig_regimes.pdf}
+  \caption{Return regimes. Share of far choices in the baseline run with reasoning enabled, on prompts in which both options pay out within the horizon, by the implied annual return of waiting. The thresholds of the two regimes were set from these counts before the confirmatory run.}
+  \label{fig:regimes}
+\end{figure}
 
-\paragraph{Model.} All confirmatory experiments use Gemma~4 31B (instruction-tuned, 60 layers, bf16 precision) with reasoning (``thinking'') disabled. Three considerations motivated this choice. First, its weights are openly available, which is required for reading and modifying activations. Second, its size falls within the range of dense models (20--40B parameters) that the project set out to study as a proxy for larger systems. Third, the model family has shown coherent behaviour on this task: in Rios-Sialer et~al.~\cite{riossialer2026temporal}, Gemma-2-9B was the only open model that consistently chose the option able to pay out within the horizon, and in our preliminary experiments Gemma~4 31B with reasoning disabled met the behavioural precondition described in Section~\ref{sec:method}, which Qwen3-8B and Qwen3-32B did not (Appendix~\ref{app:prelim} gives further details). Reasoning was disabled because, without it, the model's answer is determined in a single forward pass, which makes the readout below both cheap and exact. Section~\ref{sec:reasoning} reports exploratory experiments with reasoning enabled on Qwen3-8B.
+\paragraph{Prompt banks.} We generated 100 items following this structure, each presented in both option orders, for a test set of 200 prompts. Near delays range from one week to one year, far delays from 2 to 50 years, and stated horizons from 0.83 to 137 years. Every horizon is written in years, with up to two decimals, so that the last token of every horizon is the unit token \yearstok. Option labels alternate between ``1)/2)'' and ``a)/b)''. Of the 200 prompts, 140 are high-return (70 item pairs) and 44 are low-return. None of the test prompts was used to fit or select any component of the interventions. The centroids and fitted directions are computed from a separate bank of prompts with the same structure; Appendix~\ref{app:banks} describes both banks in detail.
 
-\paragraph{Readout.} Following the response format of Rios-Sialer et~al.~\cite{riossialer2026temporal}, the model is asked to answer with ``I choose:'' followed by an option label. We measure its preference as $y = \mathrm{logit}(\text{far label}) - \mathrm{logit}(\text{near label})$ at the position that follows ``I choose:'', in a single forward pass, and take the sign of $y$ as the model's choice. This readout requires no text generation. To verify that it reflects the model's actual answer, we also generate full replies for a subset of prompts and compare the generated label with the sign of $y$; Section~\ref{sec:main} reports this comparison, which shows agreement on 98--100\% of replies.
+\paragraph{Model.} All confirmatory experiments use Gemma~4 31B (instruction-tuned, 60 layers, bf16 precision) with reasoning (``thinking'') disabled. Three considerations motivated this choice. First, its weights are openly available, which is required for reading and modifying activations. Second, its size falls within the range of dense models (20--40B parameters) that the project set out to study as a proxy for larger systems. Third, the model family has shown coherent behaviour on this task: in Rios-Sialer et~al.~\cite{riossialer2026temporal}, Gemma-2-9B was the only open model that consistently chose the option able to pay out within the horizon, and in our preliminary experiments Gemma~4 31B with reasoning disabled met the behavioural precondition described in Section~\ref{sec:m-protocol}, which Qwen3-8B and Qwen3-32B did not (Appendix~\ref{app:prelim} gives further details). Reasoning was disabled because, without it, the model's answer is determined in a single forward pass, which makes the readout below both cheap and exact. Appendix~\ref{app:reasoning} reports exploratory experiments with reasoning enabled on Qwen3-8B.
+
+\paragraph{Readout.} Following the response format of Rios-Sialer et~al.~\cite{riossialer2026temporal}, the model is asked to answer with ``I choose:'' followed by an option label. We measure its preference as $y = \mathrm{logit}(\text{far label}) - \mathrm{logit}(\text{near label})$ at the position that follows ``I choose:'', in a single forward pass, and take the sign of $y$ as the model's choice. This readout requires no text generation. To verify that it reflects the model's actual answer, we also generate full replies for a subset of prompts and compare the generated label with the sign of $y$; this comparison shows agreement on 98--100\% of replies (Section~\ref{sec:results}).
 
 \paragraph{Evaluation criterion.} Each intervention is given a target horizon $t$ and is intended to make the model act as if the prompt stated $t$. For a high-return prompt with far delay $\dfar$, the correct choice under $t$ is the far option if $t \geq \dfar$ and the near option otherwise. A choice is said to \textbf{follow} the target if it matches that correct choice. We use 25 target horizons, evenly spaced in $\log_{10}(t / \text{years})$ from $-0.2$ to $2.2$ in steps of 0.1 (0.63 to 158 years). Prompt--target pairs within 0.2 decades of the decision boundary ($|\log_{10} t - \log_{10} \dfar| < 0.2$) are excluded, since the correct answer is least clear there; this leaves 2,968 counted pairs on the 70 high-return item pairs. The main statistic is the share of counted pairs that follow the target. Intervals are 95\% bootstrap intervals over item pairs, resampling both option orders of an item together ($B = 2{,}000$).
 
 % ============================================================================
-% 4. METHODOLOGY
+% 5. METHODOLOGY
 % ============================================================================
 \section{Methodology}
 \label{sec:method}
 
-This section describes the procedure used to locate the horizon representation, the centroid intervention and the conditions it is compared with, and the protocol under which all claims were evaluated.
+This section describes how the intervention site was located and the centroids computed, the conditions against which centroid steering is validated and benchmarked, the further analyses, and the protocol under which all claims were evaluated.
 
-\paragraph{Localisation by activation patching.} To determine where the horizon that drives the decision is represented, we use activation patching with a counterfactual donor. For each test prompt, a \textbf{mirror} prompt is constructed that differs only in the stated horizon, which is placed on the other side of the far delay so that the correct answer is reversed. The original prompt is then run while the activations at a chosen set of token positions, at a single layer, are replaced with those of the mirror prompt, and we record whether the model's choice follows the mirror. Three position sets are patched: all tokens of the horizon, only the tokens of the number, and only the unit token \yearstok. The analysis covers the 114 prompts for which the original and the mirror prompts produce different choices.
+\subsection{Localising the Intervention Site}
+\label{sec:m-site}
 
-\paragraph{Centroid intervention.} The main intervention relies on the geometry of the horizon representation. We take 464 prompts from the fitting bank, rewrite each of them to state each of the 25 target horizons, and record their activations at the unit token \yearstok{} at layer 20. The \textbf{centroid} of a target horizon $t$ is the mean of these activations over the 464 prompts, and the 25 centroids trace a curve through activation space, ordered by horizon. The main intervention, which we call \textbf{replace}, overwrites the test prompt's activation at the unit token, at layer 20, with the centroid of the target horizon. It requires no prompt that states the target, only the stored centroids. The token and the layer were chosen on earlier data and fixed before the confirmatory run; they were not re-selected on the test set. Figure~\ref{fig:schematic} summarises the intervention and the comparison conditions.
+Centroid steering requires a site at which the horizon that drives the decision is held. To locate it, we use activation patching with a counterfactual donor. For each test prompt, a \textbf{mirror} prompt is constructed that differs only in the stated horizon, which is placed on the other side of the far delay so that the correct answer is reversed. The original prompt is then run while the activations at a chosen set of token positions, at a single layer, are replaced with those of the mirror prompt, and we record whether the model's choice follows the mirror. Three position sets are patched: all tokens of the horizon, only the tokens of the number, and only the unit token \yearstok. The analysis covers the 114 prompts for which the original and the mirror prompts produce different choices.
 
-% Figure 1: drawn by our_work/final-report/make_fig1.py (PTM workspace). The compact version
-% (three conditions) is figs/fig1_overview_compact.pdf.
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\linewidth]{figs/fig1_overview_full.pdf}
-  \caption{Overview of the intervention. (a) The horizon is carried by the tokens of the stated number up to about layer 16 and gathered onto the unit token \yearstok{}, where the intervention is applied at layer 20; the decision is read after ``I choose:'' as $y = \mathrm{logit}(\text{far}) - \mathrm{logit}(\text{near})$. (b) What each condition writes at that position. (c) The 25 centroids at layer 20, projected on their first two principal components (58\% of their variance), with the least-squares line through them. For the example target of 31.6 years, replace writes the centroid (star) and the fitted line writes the corresponding point on the line (diamond); the round-number horizons (rings) lie off the curve. The two-dimensional view is illustrative; distances in the full space are reported in Appendix~\ref{app:robust}.}
-  \label{fig:schematic}
-\end{figure}
+In Gemma~4 31B, the tokens of the number carry the horizon up to about layer 16, and by layer 20 the horizon has been gathered onto the unit token, whose patch alone reverses 64\% of choices. After layers 30--35, the decision no longer reads the horizon from these positions. The unit token at layer 20 therefore holds a summary of the horizon after it has been assembled from the number and before it is read by the rest of the model, and we use it as the site. The token and the layer were chosen on earlier data and fixed before the confirmatory run; they were not re-selected on the test set. Appendix~\ref{app:localisation} gives the full profile by layer.
 
-\paragraph{Comparison conditions.} The effect of the replace intervention can only be interpreted relative to other conditions that bound it from below and above, or that differ from it in a single aspect. We compare it with nine conditions, listed in Table~\ref{tab:conditions}. The unedited model provides the floor. The \textbf{text rewrite} changes the number in the prompt to the target horizon and represents the behaviour of a perfect intervention. The \textbf{per-prompt patch} writes the prompt's own activation taken from its text rewrite, and so represents the best that a single-token intervention at this site can achieve. The remaining conditions isolate specific properties of the centroid intervention: an additive variant (move-to), two linear counterparts (the fitted line and the size-matched line), a leave-one-out variant that tests interpolation to unseen horizons, and the steering directions obtained by standard fitting methods.
+\subsection{Computing the Centroids}
+\label{sec:m-centroids}
+
+We take 464 prompts from the fitting bank, rewrite each of them to state each of the 25 target horizons, and record their activations at the unit token \yearstok{} at layer 20. The centroid of each target is the mean of these activations over the 464 prompts (Equation~\ref{eq:centroid}). The fitting bank contributed 471 prompts, of which 7 were removed because their text, apart from the horizon, coincides with a test prompt. The fitted line is computed from the same 25 centroids.
+
+\subsection{Validating Centroid Interventions}
+\label{sec:m-validate}
+
+The effect of the replace intervention can only be interpreted relative to conditions that bound it from below and above, or that differ from it in a single aspect. Table~\ref{tab:conditions} lists the nine conditions it is compared with. The unedited model provides the floor. The \textbf{text rewrite} changes the number in the prompt to the target horizon and represents the behaviour of a perfect intervention. The \textbf{per-prompt patch} writes the prompt's own activation taken from its text rewrite, the exact counterfactual for that prompt, and so represents the best that a single-token intervention at this site can achieve. Centroid steering is validated if it approaches this patch, although it uses no activation of the prompt being steered.
 
 \begin{table}[htbp]
   \centering
@@ -232,7 +294,28 @@ This section describes the procedure used to locate the horizon representation, 
 
 \paragraph{Null interventions.} To rule out the possibility that any intervention of comparable size would obtain the same effect, we compare replace with two families of null interventions, each consisting of 19 random draws. Both families are matched to the length of replace's own step from the prompt's activation, prompt by prompt (34.0 on average at layer 20). In the \textbf{random} family, a random unit direction is scaled to that length and added, signed in the direction of the target. In the \textbf{shuffled-curve} family, the replace intervention is applied using a curve whose centroids have been assigned to randomly permuted target horizons. With 19 draws per family, an intervention that outperforms every draw does so with $p \leq 0.05$. The move-to intervention has an analogous pair of null families, matched to its own step length.
 
-\paragraph{Evaluation protocol.} The claims, their statistics and the thresholds required to support them were written down before the confirmatory run, and the document was frozen while the run took place, before any of its output was inspected. Appendix~\ref{app:rules} reproduces these rules and lists the analyses they declared optional. Each claim is decided from its confidence interval, never from the point estimate alone, and has its own threshold; no correction for multiple comparisons is applied across claims. Before any claim was scored, four validity gates had to be passed:
+\paragraph{Specificity to the horizon.} A high follow rate could also be obtained by an intervention that simply pushed the model towards the far option, regardless of the horizon. Two checks address this. The first measures far choices on low-return prompts, on which the far option is reachable but not clearly worth waiting for. The second considers targets on the same side of the far delay as the prompt's own horizon, for which the correct choice should not change, and measures how often the choice is kept. In both, centroid steering is compared with the text rewrite.
+
+\subsection{Benchmarking Against Linear Steering}
+\label{sec:m-linear}
+
+Centroid steering is benchmarked against four linear interventions, all applied at the same site. The fitted line and the size-matched line are the linearised counterparts of replace and move-to defined in Section~\ref{sec:centroid}: they use the same centroids, but replace the curve with the straight line that best fits it, and the size-matched line additionally takes the same step length as move-to, so that any difference cannot be attributed to the size of the intervention. The fitted directions are the standard alternatives from the steering literature: two CAA directions, obtained as differences between the mean activations of prompts with long and short horizons, and two ridge-probe directions, obtained by regressing the logarithm of the horizon on the activations. Each is stepped towards the target with move-to's step length. Appendix~\ref{app:banks} gives their definitions.
+
+\subsection{Further Analyses}
+\label{sec:m-further}
+
+\paragraph{Interpolation.} The leave-one-out condition rebuilds each target's centroid from its two neighbours. A second variant, outside the claims, uses the neighbours two grid steps away.
+
+\paragraph{Generated explanations.} To examine the reasons the model gives under steering, we generated replies (greedy decoding, reasoning disabled) for 60 prompts and 5 targets (2.5 to 100 years) under replace and under the text rewrite, and recorded which horizon each reply quotes. This analysis was not part of the rules fixed before the run.
+
+\paragraph{Damage.} We measure the damage each intervention causes to the model's output distribution as the Kullback--Leibler divergence, on the tokens that follow the intervention, between the intervened model and the model that read the target horizon in the text, expressed relative to how much the text rewrite itself changes those tokens. It is computed on 60 prompts and all 25 targets.
+
+\paragraph{Robustness.} Every statistic is also computed with near-ties ($|y| < 1$) counted as failures, and a claim must hold under both scorings. A separate analysis repeats all statistics without the 15 item pairs whose combination of horizon and delay also appears in the fitting bank.
+
+\subsection{Evaluation Protocol}
+\label{sec:m-protocol}
+
+The claims, their statistics and the thresholds required to support them were written down before the confirmatory run, and the document was frozen while the run took place, before any of its output was inspected. Appendix~\ref{app:rules} reproduces these rules and lists the analyses they declared optional. Each claim is decided from its confidence interval, never from the point estimate alone, and has its own threshold; no correction for multiple comparisons is applied across claims. Before any claim was scored, four validity gates had to be passed:
 \begin{itemize}
   \item \textbf{G1 (behaviour):} the unedited model must use the stated horizon. Among high-return prompts, the share of far choices must differ by at least 50 percentage points between prompts whose horizon exceeds the far delay by at least 0.1 decades and prompts whose horizon falls short of it by at least 0.1 decades.
   \item \textbf{G2 (readout):} for the unedited model, the text rewrite and the replace intervention separately, the sign of the readout must agree with the generated answer on at least 95\% of parsed replies, with at least 90\% of replies parsed.
@@ -240,27 +323,19 @@ This section describes the procedure used to locate the horizon representation, 
   \item \textbf{G4 (independence of fitting data):} no test prompt may be used to build the centroids or the fitted line.
 \end{itemize}
 
-\paragraph{Robustness and side effects.} Every statistic is also computed with near-ties ($|y| < 1$) counted as failures, and a claim must hold under both scorings. A separate robustness analysis repeats all statistics without the 15 item pairs whose combination of horizon and delay also appears in the fitting bank. Finally, we measure the \textbf{damage} each intervention causes to the model's output distribution. This is the Kullback--Leibler divergence, on the tokens that follow the intervention, between the intervened model and the model that read the target horizon in the text, expressed relative to how much the text rewrite itself changes those tokens. It is computed on 60 prompts and all 25 targets.
-
 The confirmatory run comprised 537{,}766 prompt passes and used 5.95 hours of a single rented H100 GPU, including the download and loading of the model.
 
 % ============================================================================
-% 5. RESULTS
+% 6. RESULTS
 % ============================================================================
 \section{Results}
 \label{sec:results}
 
-This section presents the results of the experiments described above. Section~\ref{sec:main} reports the confirmatory experiment on Gemma~4 31B with reasoning disabled, from the validity of the run to the analysis of the model's generated explanations. Section~\ref{sec:transfer} applies the same protocol to prompts from other decision domains and to centroids taken from another model. Section~\ref{sec:reasoning} then reports exploratory experiments with reasoning enabled.
-
-% ----------------------------------------------------------------------------
-% 5.1 Main experiment
-% ----------------------------------------------------------------------------
-\subsection{Main Experiment}
-\label{sec:main}
+This section presents the results by finding. The first four subsections report the confirmatory experiment on Gemma~4 31B with reasoning disabled, and the fifth applies the same protocol to prompts from other decision domains and to a second model.
 
 \paragraph{Validity of the run.} Before evaluating any claim, we verified that the run satisfied the four validity gates, all of which were passed by wide margins. Regarding behaviour (G1), the unedited model chose the far option on 85.2\% of high-return prompts whose horizon exceeded the far delay, and on only 10.0\% of those whose horizon fell short of it. The resulting gap of 75.2 percentage points is well above the required 50, which confirms that the model uses the stated horizon in its decisions. The readout also agreed with the generated answers (G2) on 298 of 300 replies for the replace intervention, 298 of 300 for the text rewrite and 59 of 60 for the unedited model, and every reply could be parsed. The positive control (G3) reversed the choice on all 114 prompts with a valid mirror. Lastly, regarding the independence of the fitting data (G4), the 7 prompts in the fitting bank that shared their text with a test prompt were excluded, leaving 464 prompts for the centroids.
 
-Table~\ref{tab:claims} summarises the six claims evaluated, together with their statistics, thresholds and verdicts. Five of them are supported as stated, and the sixth, concerning the fitted steering directions, yields a mixed verdict. None of the verdicts changes when near-ties are counted as failures, nor when the 15 item pairs that share a horizon and delay with the fitting bank are excluded (Appendix~\ref{app:robust} details this robustness analysis). The following paragraphs examine each result in turn.
+Table~\ref{tab:claims} summarises the six claims evaluated, together with their statistics, thresholds and verdicts. Five of them are supported as stated, and the sixth, concerning the fitted steering directions, yields a mixed verdict. None of the verdicts changes when near-ties are counted as failures, nor when the 15 item pairs that share a horizon and delay with the fitting bank are excluded (Appendix~\ref{app:robust}).
 
 \begin{table}[htbp]
   \centering
@@ -286,29 +361,27 @@ Table~\ref{tab:claims} summarises the six claims evaluated, together with their 
   \end{tabular}
 \end{table}
 
-\paragraph{Localisation of the horizon representation.} Figure~\ref{fig:patch} presents the result of patching the mirror prompt's activations, layer by layer, for each of the three position sets. As can be observed, the horizon is not represented at a fixed position throughout the model. Up to layer 12, the tokens of the number carry the horizon on their own: patching them alone reverses the choice on 100\% of prompts (95\% at layer 16), while the unit token alone has no effect. By layer 20 the information has been gathered onto the unit token \yearstok, whose patch alone reverses 64\% of choices, against 25\% for the tokens of the number. Patching the whole horizon span remains close to 100\% effective up to layer 28, and then decreases to 76\% at layer 30, 40\% at layer 31 and 0\% from layer 35 onwards. From that point, the decision reads the horizon from later positions in the prompt. The unit token at layer 20 therefore holds a summary of the horizon after it has been assembled from the number and before it is read by the rest of the model, which motivates it as the intervention site. This localisation also anticipates the result on generated explanations discussed below, since an intervention at the unit token leaves the tokens of the number unchanged.
+% ----------------------------------------------------------------------------
+\subsection{Centroid Steering Matches Per-Prompt Patching}
+\label{sec:r-patch}
+\label{sec:main}
 
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\linewidth]{figs/fig_patch_layers.pdf}
-  \caption{Activation patching by layer (114 prompts). Share of choices that follow a mirror prompt, whose horizon lies on the other side of the far delay, when its activations replace the original ones at a single layer. Black: all horizon tokens. Green: tokens of the number only. Purple: the unit token \yearstok{} only. The horizon is held by the number's tokens up to layer 16 and by the unit token from layer 20, and patching has no effect after layers 30--35.}
-  \label{fig:patch}
-\end{figure}
-
-\paragraph{Steering performance of the centroid intervention.} Figure~\ref{fig:arms} compares the follow rate of every condition, pooled over the 25 targets, together with the 19 draws of each null family. The replace intervention follows the target on 90.5\% of counted pairs, against 51.8\% for the unedited model, an increase of 38.6 percentage points [+33.4, +43.9] that clears the threshold of 20 (C1). None of the null interventions comes close: the best random draw reaches 54.0\% and the best shuffled-curve draw 68.7\%, so replace outperforms all 38 draws. This indicates that the effect is due to the specific content of the centroids, and not to the size of the intervention or to the general shape of the curve. Moreover, replace performs exactly as well as the per-prompt patch, which writes the prompt's own counterfactual activation (+0.0 percentage points [\textminus0.4, +0.4]; C2). An average over other prompts thus loses nothing with respect to an activation specific to the prompt. Compared with the text rewrite, which follows the target on 92.5\% of pairs, replace is 2.0 percentage points lower [\textminus3.3, \textminus0.8]. It agrees with the text rewrite's choice on 96.3\% of pairs and moves the readout towards the target by +11.9 logits on average, against +12.9 for the text rewrite. The additive variant, move-to, performs similarly (89.9\%).
-
-The centroid curve also extends to horizons excluded from its construction. When the centroid of the target is rebuilt as the midpoint of its two neighbours, the follow rate decreases by only 0.4 percentage points [\textminus0.1, +1.0], within the threshold of 3 (C6). Rebuilding it from neighbours two steps away costs 2.2 percentage points [+1.3, +3.2]. The curve is therefore smooth enough at this spacing to interpolate unseen horizons.
+Figure~\ref{fig:arms} compares the follow rate of every condition, pooled over the 25 targets, together with the 19 draws of each null family. The replace intervention follows the target on 90.5\% of counted pairs, against 51.8\% for the unedited model, an increase of 38.6 percentage points [+33.4, +43.9] that clears the threshold of 20 (C1). None of the null interventions comes close: the best random draw reaches 54.0\% and the best shuffled-curve draw 68.7\%, so replace outperforms all 38 draws. This indicates that the effect is due to the specific content of the centroids, and not to the size of the intervention or to the general shape of the curve. Moreover, replace performs exactly as well as the per-prompt patch, which writes the prompt's own counterfactual activation (+0.0 percentage points [\textminus0.4, +0.4]; C2). An average over other prompts thus loses nothing with respect to an activation specific to the prompt. Compared with the text rewrite, which follows the target on 92.5\% of pairs, replace is 2.0 percentage points lower [\textminus3.3, \textminus0.8]. It agrees with the text rewrite's choice on 96.3\% of pairs and moves the readout towards the target by +11.9 logits on average, against +12.9 for the text rewrite. The additive variant, move-to, performs similarly (89.9\%).
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{figs/fig_arms.pdf}
-  \caption{Follow rate by condition, pooled over 25 targets (2,968 counted pairs). Bars show 95\% bootstrap intervals. Grey dots show the 19 draws of each null family matched to replace's step size. The centroid interventions follow the target about as often as the per-prompt patch and the text rewrite, while no null draw comes close.}
+  \caption{Follow rate by condition, pooled over 25 targets (2,968 counted pairs), with 95\% bootstrap intervals over item pairs. Each line starts at 50\%, the rate expected by chance. Grey dots show the 19 draws of each null family matched to replace's step size. The centroid interventions follow the target as often as the per-prompt patch and almost as often as the text rewrite; the linear interventions fall short, and no null draw comes close.}
   \label{fig:arms}
 \end{figure}
 
-\paragraph{Specificity to the horizon.} A high follow rate on high-return prompts could also be obtained by an intervention that simply pushed the model towards the far option, regardless of the horizon. Two checks were designed to rule out this explanation (C3). The first uses low-return prompts, on which the far option is reachable but not clearly worth waiting for. On these prompts, replace leads to far choices on 5.8\% of pairs, against 5.3\% for the text rewrite (+0.5 [\textminus1.8, +3.2]), so the intervention does not make the model choose the far option where it is not justified. The second check considers targets that lie on the same side of the far delay as the prompt's own horizon, for which the correct answer should not change. Replace preserves the choice on 91.1\% of these pairs, against 91.9\% for the text rewrite (\textminus0.8 [\textminus1.8, \textminus0.1]). Both differences fall within their thresholds, supporting the interpretation that the intervention shifts the horizon itself. One limitation applies to the first check: every low-return item has a far delay of at least 20 years, so it only covers targets of about 40 years and above (Appendix~\ref{app:robust} discusses this scope).
+\paragraph{Specificity to the horizon.} The two checks designed to rule out a bias towards the far option (C3) confirm that centroid steering shifts the horizon itself. On low-return prompts, replace leads to far choices on 5.8\% of pairs, against 5.3\% for the text rewrite (+0.5 [\textminus1.8, +3.2]), so the intervention does not make the model choose the far option where it is not justified. On targets that lie on the same side of the far delay as the prompt's own horizon, replace preserves the choice on 91.1\% of pairs, against 91.9\% for the text rewrite (\textminus0.8 [\textminus1.8, \textminus0.1]). Both differences fall within their thresholds. One limitation applies to the first check: every low-return item has a far delay of at least 20 years, so it only covers targets of about 40 years and above (Appendix~\ref{app:robust} discusses this scope).
 
-\paragraph{Comparison with linear interventions.} The fitted line, which writes the point of the least-squares line through the centroids at the target horizon, follows the target on 83.2\% of pairs, 7.3 percentage points below replace [+5.5, +9.2] (C4). A step along the same line with the curve's own step length performs no better (82.5\%; move-to $-$ size-matched line: +7.4 [+4.9, +10.0]), which rules out the size of the intervention as the cause of the difference. Figure~\ref{fig:psychometric} shows where this difference arises, by plotting the share of far choices against the distance between the target and the far delay. The text rewrite produces an almost perfect step: the model switches within about 0.1 decades of the decision boundary. The centroid intervention is almost as sharp. The fitted line, by contrast, produces a gradual ramp, from 29\% far choices at \textminus0.5 decades to 71\% at +0.3 decades, and only catches up at around +0.7 decades. Within 0.2--0.4 decades of the boundary, the text rewrite follows the target on 91.4\% of pairs, replace on 83.8\%, the per-prompt patch on 83.1\% and the fitted line on 62.4\%. At 0.6--0.9 decades, the four conditions reach 90.0\%, 90.3\%, 89.9\% and 86.8\% respectively, and beyond 0.9 decades all of them reach 94--97\%. In other words, the linear intervention moves the decision in the right direction and by approximately the right amount, but it cannot place it precisely.
+% ----------------------------------------------------------------------------
+\subsection{Centroid Steering Outperforms Linear Steering}
+\label{sec:r-linear}
+
+The fitted line, which writes the point of the least-squares line through the centroids at the target horizon, follows the target on 83.2\% of pairs, 7.3 percentage points below replace [+5.5, +9.2] (C4). A step along the same line with the curve's own step length performs no better (82.5\%; move-to $-$ size-matched line: +7.4 [+4.9, +10.0]), which rules out the size of the intervention as the cause of the difference. Figure~\ref{fig:psychometric} shows where this difference arises, by plotting the share of far choices against the distance between the target and the far delay. The text rewrite produces an almost perfect step: the model switches within about 0.1 decades of the decision boundary. The centroid intervention is almost as sharp. The fitted line, by contrast, produces a gradual ramp, from 29\% far choices at \textminus0.5 decades to 71\% at +0.3 decades, and only catches up at around +0.7 decades. Within 0.2--0.4 decades of the boundary, the text rewrite follows the target on 91.4\% of pairs, replace on 83.8\%, the per-prompt patch on 83.1\% and the fitted line on 62.4\%. At 0.6--0.9 decades, the four conditions reach 90.0\%, 90.3\%, 89.9\% and 86.8\% respectively, and beyond 0.9 decades all of them reach 94--97\%. In other words, the linear intervention moves the decision in the right direction and by approximately the right amount, but it cannot place it precisely.
 
 The geometry of the centroids explains this behaviour. A straight line through the 25 centroids accounts for only 38\% of their variance, and the first principal component alone for 39\%. The point of the fitted line at a given target lies 14--34 units away from that target's centroid, a distance comparable to that between adjacent centroids (9--39 units). Appendix~\ref{app:robust} shows these distances per target.
 
@@ -319,15 +392,25 @@ The geometry of the centroids explains this behaviour. A straight line through t
   \label{fig:psychometric}
 \end{figure}
 
-\paragraph{Fitted steering directions.} When stepped towards the target with the curve's step length, the two ridge-probe directions increase the follow rate by only 4.4 [+1.6, +7.4] and 3.5 [+0.9, +6.3] percentage points. Both upper bounds fall below the threshold of 10, so the probe directions do not steer the horizon (C5). The two CAA directions perform better, with increases of 14.2 [+10.0, +18.9] and 14.4 [+10.8, +18.6] percentage points, but these are less than half of the increase obtained by replace (+38.6). It should be noted that these directions were fitted on prompts that include 7 of the 200 test texts. This overlap can only favour them, so it does not affect the verdict on the probe directions.
+\paragraph{Standard steering directions.} The directions used by standard steering methods perform worse still. When stepped towards the target with the curve's step length, the two ridge-probe directions increase the follow rate by only 4.4 [+1.6, +7.4] and 3.5 [+0.9, +6.3] percentage points. Both upper bounds fall below the threshold of 10, so the probe directions do not steer the horizon (C5). The two CAA directions perform better, with increases of 14.2 [+10.0, +18.9] and 14.4 [+10.8, +18.6] percentage points, but these are less than half of the increase obtained by replace (+38.6). It should be noted that these directions were fitted on prompts that include 7 of the 200 test texts. This overlap can only favour them, so it does not affect the verdict on the probe directions.
 
-The interventions also differ in the damage they cause to the model's output distribution. The centroid interventions are as gentle as the per-prompt patch, with median relative divergences of 0.62--0.64, followed by the linear interventions (0.73), the fitted directions (0.84--0.93) and a random step of move-to's size (1.16). No intervention degraded the model's output on any prompt beyond our health criterion. The interventions that move the model to an actual horizon representation are thus also the ones that disturb it the least. Appendix~\ref{app:robust} presents these divergences in detail.
+\paragraph{Damage.} The interventions also differ in the damage they cause to the model's output distribution. The centroid interventions are as gentle as the per-prompt patch, with median relative divergences of 0.62--0.64, followed by the linear interventions (0.73), the fitted directions (0.84--0.93) and a random step of move-to's size (1.16). No intervention degraded the model's output on any prompt beyond our health criterion. The interventions that move the model to an actual horizon representation are thus also the ones that disturb it the least. Appendix~\ref{app:robust} presents these divergences in detail.
 
-\paragraph{Generated explanations under intervention.} The readout measures the model's choice, but not the reasoning it provides. To examine the latter, we generated replies (greedy decoding, reasoning disabled) for 60 prompts and 5 targets (2.5 to 100 years) under the replace intervention and under the text rewrite. This analysis was not part of the rules fixed before the run, and is reported as an observation. Table~\ref{tab:quotes} shows, for the replies whose choice changed with respect to the unedited model, which horizon each reply quotes. The two conditions change a similar number of choices (69 and 71), but they differ sharply in what the model writes. Under the text rewrite, 62 of the 71 changed replies quote the target horizon, which is the number now stated in the prompt. Under replace, 63 of the 69 quote the prompt's original horizon, and none quotes the target.
+% ----------------------------------------------------------------------------
+\subsection{Centroid Steering Interpolates to Unseen Horizons}
+\label{sec:r-interp}
+
+The centroid curve also extends to horizons excluded from its construction. When the centroid of the target is rebuilt as the midpoint of its two neighbours, the follow rate decreases by only 0.4 percentage points [\textminus0.1, +1.0], within the threshold of 3 (C6; 90.2\% in Figure~\ref{fig:arms}). Rebuilding it from neighbours two steps away costs 2.2 percentage points [+1.3, +3.2]. The curve is therefore smooth enough at this spacing to interpolate unseen horizons, so a stored grid of centroids covers the horizons between its points.
+
+% ----------------------------------------------------------------------------
+\subsection{Explanations Under Steering Cite the Stated Horizon}
+\label{sec:r-explain}
+
+The readout measures the model's choice, but not the reasoning it provides. Table~\ref{tab:quotes} shows, for the generated replies whose choice changed with respect to the unedited model, which horizon each reply quotes. The two conditions change a similar number of choices (69 and 71), but they differ sharply in what the model writes. Under the text rewrite, 62 of the 71 changed replies quote the target horizon, which is the number now stated in the prompt. Under replace, 63 of the 69 quote the prompt's original horizon, and only one mentions the target, alongside the original horizon.
 
 \begin{table}[htbp]
   \centering
-  \caption{Replies whose choice changed with respect to the unedited model, by the horizon they quote.}
+  \caption{Generated replies whose choice changed with respect to the unedited model, by the horizon they quote. The one replace reply that mentions the target also quotes the original horizon.}
   \label{tab:quotes}
   \small
   \begin{tabular}{L{2.6in}cc}
@@ -336,12 +419,12 @@ The interventions also differ in the damage they cause to the model's output dis
     \midrule
     Changed replies & 69 & 71 \\
     Quote the prompt's original horizon & 63 & 0 \\
-    Quote the target horizon & 0 & 62 \\
+    Quote the target horizon & 1 & 62 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-As a consequence, the choices made under replace frequently contradict the horizon the model itself states. In 60 of the 69 changed replies, the model chooses against the number it quotes. In 36 of them, it chooses the far option even though the far payment arrives after the stated horizon, and in 24 it chooses the near option even though the far payment arrives within it. The explanations are adapted to fit the new choice, in some cases by misstating the facts of the prompt, as in the following example:
+As a consequence, the choices made under replace frequently contradict the horizon that the model states. In 60 of the 69 changed replies, the model chooses against the number it quotes. In 36 of them, it chooses the far option even though the far payment arrives after the stated horizon, and in 24 it chooses the near option even though the far payment arrives within it. The explanations are adapted to fit the new choice, in some cases by misstating the facts of the prompt, as in the following example:
 
 \begin{quote}
   \emph{Prompt: horizon of 5.61 years; the far option pays \$125,000 at 5 years; target horizon 2.5 years.}\\[0.4ex]
@@ -349,17 +432,15 @@ As a consequence, the choices made under replace frequently contradict the horiz
   Text rewrite: ``I choose: a). My reasoning: The planning horizon is 2.51 years, meaning any investment that matures after that point (like option b at 5 years) falls outside the required timeframe\ldots''
 \end{quote}
 
-This pattern is consistent with the localisation result. The intervention changes the summary of the horizon held at the unit token, which the decision reads, but not the tokens of the number, which the model copies into its reply. The intervention therefore steers the horizon that the decision uses, but not the horizon that the model reports.
+This result should be read with a caveat. Quoting the horizon written in the prompt is the model's default behaviour: without intervention, 182 of 200 replies quote it. The pattern is therefore consistent with the model copying the digits of the prompt into its reply, which the intervention leaves unchanged, since it modifies only the unit token. The observation thus shows that a steered model's explanation does not reveal the horizon it acted on, which matters for anyone who would audit steered behaviour by reading explanations, but it does not establish a dissociation beyond this copying. Since the analysis was not fixed in advance and covers 300 replies per condition, we report it as an observation (Section~\ref{sec:limitations}).
 
-% ----------------------------------------------------------------------------
-% 5.2 Transfer to other prompts
 % ----------------------------------------------------------------------------
 \subsection{Transfer to Other Prompts and Models}
 \label{sec:transfer}
 
-The main experiment uses a single prompt template. To test whether the intervention depends on it, we applied the same run and scoring code, with the same centroids from the fitting bank, to new banks of prompts that keep the structure of the decision but change its domain, the role given to the model and the options. Each bank contains 160 prompts: 100 items, 40 of them also in the swapped option order, and 20 \emph{twins} that present the same choice in the household template. Three banks were run under the full protocol, with 19 + 19 null draws: city planning (for example, a metro line that opens in 20 years against a bus lane that opens in 6 months), public health (hospital admissions prevented after 2 weeks or after 50 years) and the role of a fund manager (the household choice, posed to the portfolio manager of a hedge fund). These runs were planned before any output was seen, but they were not part of the confirmatory claims. Their horizons are written in years, months or weeks. The first two banks were run before the correction of an error in the run's code, which wrote the text rewrite in the wrong unit on prompts whose horizon is not in years; the conditions it affected were run again after the correction, so the comparisons below cover all prompts of each bank. Figure~\ref{fig:transfer} summarises the results, and Appendix~\ref{app:transfer} gives the details.
+The main experiment uses a single prompt template. To test whether centroid steering depends on it, we applied the same run and scoring code, with the same centroids from the fitting bank, to new banks of prompts that keep the structure of the decision but change its domain, the role given to the model and the options. Each bank contains 160 prompts: 100 items, 40 of them also in the swapped option order, and 20 \emph{twins} that present the same choice in the household template. Three banks were run under the full protocol, with 19 + 19 null draws: city planning (for example, a metro line that opens in 20 years against a bus lane that opens in 6 months), public health (hospital admissions prevented after 2 weeks or after 50 years) and the role of a fund manager (the household choice, posed to the portfolio manager of a hedge fund). These runs were planned before any output was seen, but they were not part of the confirmatory claims. Their horizons are written in years, months or weeks. The first two banks were run before the correction of an error in the run's code, which wrote the text rewrite in the wrong unit on prompts whose horizon is not in years; the conditions it affected were run again after the correction, so the comparisons below cover all prompts of each bank. Figure~\ref{fig:transfer} summarises the results, and Appendix~\ref{app:transfer} gives the details.
 
-On city-planning and fund-manager prompts, the intervention transferred. Replace followed 99.3\% of the targets on city planning, against 70.7\% without intervention and 99.2\% for the text rewrite, and 78.5\% on the fund-manager prompts, against 59.8\% and 77.9\%. On both banks it outperformed every null draw and differed from the text rewrite by less than one point. On public-health prompts the effect was weak. Over all prompts, replace followed 73.3\% of the targets, 8.5 points above the unedited model [+0.8,~+16.8], and outperformed every shuffled-curve draw, but on the prompts whose horizon is written in years it did not improve on the unedited model (\textminus1.4 [\textminus12.0,~+9.5]). In this domain, however, rewriting the horizon in the text was itself much less effective: the text rewrite followed 71.8\% of the targets, and only 39.3\% [22.4,~59.6] of the pairs that require a change towards the far option, and replace did not differ from it (+1.5 [\textminus3.7,~+7.1]). The weak result therefore reflects how the model uses the stated horizon in this domain at least as much as the intervention. The 12 high-return twins of the same bank were steered as in the main experiment (replace 94.2\%, no edit 82.0\%).
+On city-planning and fund-manager prompts, the intervention transferred. Replace followed 99.3\% of the targets on city planning, against 70.7\% without intervention and 99.2\% for the text rewrite, and 78.5\% on the fund-manager prompts, against 59.8\% and 77.9\%. On both banks it outperformed every null draw and differed from the text rewrite by less than one point. On public-health prompts the effect was weak. Over all prompts, replace followed 73.3\% of the targets, 8.5 points above the unedited model [+0.8,~+16.8], and outperformed every shuffled-curve draw, but on the prompts whose horizon is written in years it did not improve on the unedited model (\textminus1.4 [\textminus12.0,~+9.5]). In this domain, rewriting the horizon in the text was itself much less effective: the text rewrite followed 71.8\% of the targets, and only 39.3\% [22.4,~59.6] of the pairs that require a change towards the far option. Over all prompts, replace did not differ from it (+1.5 [\textminus3.7,~+7.1]), so there the weak result reflects how the model uses the stated horizon in this domain at least as much as the intervention. On the prompts whose horizon is written in years, however, where the intervention is applied to the \yearstok{} token itself, replace fell 7.6 points below the text rewrite [\textminus12.8,~\textminus2.8] (66.3\% against 73.9\%), so on these prompts the intervention itself also falls short. The 12 high-return twins of the same bank were steered as in the main experiment (replace 94.2\%, no edit 82.0\%).
 
 \begin{figure}[htbp]
   \centering
@@ -368,7 +449,7 @@ On city-planning and fund-manager prompts, the intervention transferred. Replace
   \label{fig:transfer}
 \end{figure}
 
-A further experiment, outside the confirmatory claims but with its own protocol written in advance, asked whether the centroids must come from the model being steered. Centroids computed on Qwen3-8B at layer 12 were mapped into Gemma's layer 20 by a linear map fitted on paired activations of the two models on generic chat prompts, which state no horizon, and were written at the unit token in place of Gemma's own. On the main test set, the mapped centroids followed 72.6\% of the targets, against 52.1\% without intervention and 90.5\% for Gemma's own centroids in the same run, that is, 0.53 [0.40,~0.66] of the effect. On four of the new banks, they passed the criterion fixed in advance (above every draw of two null families and above the unedited model) on all but public health. On coding-agent prompts, however, most counted pairs require a change towards the far option, and the mapped centroids mostly push towards that option instead of shifting the horizon.
+A further experiment, outside the confirmatory claims but with its own protocol written in advance, asked whether the centroids must come from the model being steered. Centroids computed on Qwen3-8B at layer 12 were mapped into Gemma's layer 20 by a linear map fitted on paired activations of the two models on generic chat prompts, which state no horizon, and were written at the unit token in place of Gemma's own. On the main test set, the mapped centroids followed 72.6\% of the targets, against 52.1\% without intervention and 90.5\% for Gemma's own centroids in the same run, that is, 0.53 [0.40,~0.66] of the effect. On the four transfer banks, they passed the criterion fixed in advance (above every draw of two null families and above the unedited model) on city-planning, fund-manager and coding-agent prompts, and failed on public-health prompts. The pass on coding-agent prompts, however, reflects a push towards the far option rather than a shift of the horizon: on the pairs that require a change towards the near option, the mapped centroids follow 26.5\% of the targets, against 81.9\% without intervention and 68.7\% for Gemma's own centroids. We therefore count the mapped centroids as steering the horizon on two of the four banks.
 
 Finally, we applied the full protocol to a second model of another developer, phi-4 (14B parameters, 40 layers). The intervention layer (12) and the layer of gate G3 (6) were chosen on the fitting bank by the rule that selects layers 20 and 13 for Gemma, in a plan written before the test bank was run. All four gates passed. Replace followed 92.9\% [90.4,~95.2] of the targets, against 55.4\% without intervention (+37.5 [+32.8,~+42.2]; Gemma +38.6) and 93.6\% for the text rewrite, and it outperformed every draw of all null families (Figure~\ref{fig:second-model}). Claims C1--C3 were supported under the same criteria as for Gemma. Claim C4 was not: replace outperformed the fitted line by only 1.8 points [+1.2,~+2.5], below the bar of 3 (Gemma 7.3). Claims C5 and C6 were not evaluated on this model. Consistently with the result on C4, phi-4's centroids lie closer to a straight line: a line accounts for 50\% of their variance, against 38\% for Gemma's.
 
@@ -379,20 +460,8 @@ Finally, we applied the full protocol to a second model of another developer, ph
   \label{fig:second-model}
 \end{figure}
 
-% ----------------------------------------------------------------------------
-% 5.3 Exploratory results with reasoning enabled
-% ----------------------------------------------------------------------------
-\subsection{Exploratory Results with Reasoning Enabled}
-\label{sec:reasoning}
-
-When reasoning is enabled, the answer depends on a chain of thought generated after the prompt, and it is not obvious that an intervention on the prompt's representation survives this regeneration. We explored this setting on Qwen3-8B, on which reasoning can be enabled at a moderate cost. These experiments use the same task structure but a different model, 48-item evaluation sets and a different measure (the change in logit difference rather than the follow rate). They were not run under the confirmatory protocol of Section~\ref{sec:method}, so we report them as exploratory evidence.
-
-The first result is that an intervention at the unit token survives the regeneration of the reasoning. Patching the unit token's activation from a prompt whose horizon differs by one unit step moves the regenerated answer by +4.48 logits [3.23, 5.72] at layer 16. In 96--100\% of the reasoning traces, the model also restates the donor prompt's horizon. A second experiment tested an intervention without a donor prompt. It moves four coordinates of the unit token's activation to the position that a map fitted per unit assigns to the target, and it moved the answer by +4.44 logits [2.99, 5.87] on held-out items. This is above all six random four-dimensional null interventions ($p = 1/7$, the minimum attainable with six draws), and amounts to 0.67 of the effect of the full patch, slightly below the pre-set threshold of 0.70.
-
-Further analyses examined the route by which the intervention reaches the answer. When the reasoning produced under the patch is forced onto an unedited prompt, it carries 74\% of the effect. Rewriting every horizon the reasoning restates back to its original value, in contrast, carries only 5\% of it. The answer thus follows the reasoning caused by the intervention rather than the horizon that the reasoning quotes. Additive steering with CAA and curve-based directions, on the other hand, did not outperform its null interventions in this setting. Appendix~\ref{app:reasoning} elaborates on these experiments and their results.
-
 % ============================================================================
-% 6. DISCUSSION
+% 7. DISCUSSION
 % ============================================================================
 \section{Discussion}
 \label{sec:discussion}
@@ -402,45 +471,49 @@ After presenting the results of our experiments, this section discusses what the
 \subsection{Interpretation of Results}
 \label{sec:interpretation}
 
-\paragraph{The horizon as a variable written early and read later.} The localisation results indicate that the decision does not read the horizon directly from the digits of the prompt at the moment of answering. Instead, a summary of the horizon is assembled on the unit token by the middle layers and consumed by later computation. Interventions are effective where this summary is written, before it is propagated downstream. This also accounts for the gap between decoding and steering observed for the fitted directions. A probe direction that predicts the logarithm of the horizon well is not necessarily the direction along which the decision reads it. The centroids, by contrast, are averages of states that the model itself produces, so writing one places the activation in a state that the downstream computation already knows how to interpret.
+\paragraph{Why centroids steer where directions do not.} The localisation results (Appendix~\ref{app:localisation}) indicate that the decision does not read the horizon directly from the digits of the prompt at the moment of answering. Instead, a summary of the horizon is assembled on the unit token by the middle layers and consumed by later computation. Interventions are effective where this summary is written, before it is propagated downstream. This also accounts for the gap between decoding and steering observed for the fitted directions. A probe direction that predicts the logarithm of the horizon well is not necessarily the direction along which the decision reads it. The centroids, by contrast, are averages of states that the model itself produces, so writing one places the activation in a state that the downstream computation already knows how to interpret.
 
-\paragraph{The local role of curvature.} The pooled advantage of 7 percentage points over the linear intervention both understates and overstates the importance of the curve. Far from the decision boundary, any intervention that moves the representation in the right direction is effective. Close to it, the distance between the line and the curve spreads the decision over almost a decade, from about $-0.5$ to $+0.3$ decades around the boundary (Section~\ref{sec:main}). For applications that only require a ``longer'' or ``shorter'' horizon, a linear intervention may therefore suffice, whereas setting a precise horizon requires following the curve. The same pattern appears beyond the main template, in an analysis made after the results were seen (Appendix~\ref{app:transfer}): within 0.2--0.4 decades of the boundary, replace outperformed the fitted line by 16.7 points on city-planning and 16.2 on fund-manager prompts (main experiment 20.5), and by about zero beyond 0.9 decades. On phi-4, whose centroids are closer to a straight line, the advantage near the boundary was smaller (6.8 points [4.6,~9.0]), consistent with its failure on C4. How much the curve matters thus appears to depend on the model's geometry. An earlier experiment on Gemma is compatible with this picture. In it, the activations of all horizon tokens (the digits and the unit token) were moved a fraction $x$ of the way along the straight segment between the activations of two rewrites of the same prompt, at one layer at a time between layers 1 and 28. If the position along the segment acted as an intermediate horizon, the decision would switch early when the starting horizon lies close to the decision boundary and late when it lies far from it, as it does when the text itself is rewritten: with endpoints at $-0.1$ and $+0.5$ decades from the far delay, the rewritten text switches at $x = 0.13$, and with endpoints at $-0.5$ and $+0.1$ decades, at $x = 0.78$, a gap of 0.65. Under the intervention, by contrast, the decision switched near the middle of the segment in both cases ($x = 0.43$ to $0.55$, a gap of $-0.01$ to $+0.08$), and the criterion fixed in advance for that experiment scored it as negative. Moreover, the activation of the true intermediate horizon lay far from the midpoint of the segment: 0.5 to 0.9 segment lengths for these two pairs of endpoints, and 1.3 to 2.0 at the unit token for a third, symmetric pair. A curved representation would produce this pattern, but so would activations that encode the written numeral itself, and the distance already reaches 0.9 segment lengths at layer 1. Since the experiment edited the digit tokens as well as the unit token and did not involve the centroids, its connection to the curve remains an interpretation.
+\paragraph{The local role of curvature.} The pooled advantage of 7 percentage points over the linear intervention both understates and overstates the importance of the curve. Far from the decision boundary, any intervention that moves the representation in the right direction is effective. Close to it, the distance between the line and the curve spreads the decision over almost a decade, from about $-0.5$ to $+0.3$ decades around the boundary (Section~\ref{sec:r-linear}). For applications that only require a ``longer'' or ``shorter'' horizon, a linear intervention may therefore suffice, whereas setting a precise horizon requires following the curve. Following the curve is not sufficient, however: within 0.2--0.4 decades of the boundary, replace itself still falls short of the text rewrite on the main template (83.8\% against 91.4\%), whereas it matches the text rewrite on city-planning (95.4\% against 96.5\%) and fund-manager prompts (81.1\% against 78.7\%). The advantage over the line near the boundary appears beyond the main template as well, in an analysis made after the results were seen (Appendix~\ref{app:transfer}): within 0.2--0.4 decades of the boundary, replace outperformed the fitted line by 16.7 points on city-planning and 16.2 on fund-manager prompts (main experiment 20.5), and by about zero beyond 0.9 decades. On public-health prompts, where the intervention itself transferred only weakly, the difference in that band could not be distinguished from zero (+5.3 [\textminus1.0,~+11.4]). On phi-4, whose centroids are closer to a straight line, the advantage near the boundary was smaller (6.8 points [4.6,~9.0]), consistent with its failure on C4. How much the curve matters thus appears to depend on the model's geometry. An earlier experiment on Gemma is compatible with this picture. In it, the activations of all horizon tokens (the digits and the unit token) were moved a fraction $x$ of the way along the straight segment between the activations of two rewrites of the same prompt, at one layer at a time between layers 1 and 28. If the position along the segment acted as an intermediate horizon, the decision would switch early when the starting horizon lies close to the decision boundary and late when it lies far from it, as it does when the text itself is rewritten: with endpoints at $-0.1$ and $+0.5$ decades from the far delay, the rewritten text switches at $x = 0.13$, and with endpoints at $-0.5$ and $+0.1$ decades, at $x = 0.78$, a gap of 0.65. Under the intervention, by contrast, the decision switched near the middle of the segment in both cases ($x = 0.43$ to $0.55$, a gap of $-0.01$ to $+0.08$), and the criterion fixed in advance for that experiment scored it as negative. Moreover, the activation of the true intermediate horizon lay far from the midpoint of the segment: 0.5 to 0.9 segment lengths for these two pairs of endpoints, and 1.3 to 2.0 at the unit token for a third, symmetric pair. A curved representation would produce this pattern, but so would activations that encode the written numeral itself, and the distance already reaches 0.9 segment lengths at layer 1. Since the experiment edited the digit tokens as well as the unit token and did not involve the centroids, its connection to the curve remains an interpretation.
 
-\paragraph{The dissociation between decision and explanation.} Although the analysis of generated explanations was not planned in advance, its counts are clear: 63 of 69 changed replies quote the original horizon, and none quotes the target. This result is both a finding and a limitation. It shows that an intervention can change what a model does without changing what it reports doing, and a reader who checked the steered model's explanations would be misled about the horizon it acted on. Describing the effect of the intervention as ``the model now believes the horizon is $t$'' is therefore inaccurate. With reasoning enabled on Qwen3-8B, a patch at the unit token instead leads the reasoning to restate the new horizon (Section~\ref{sec:reasoning}). Whether this difference stems from the reasoning process, the model or the type of intervention remains an open question.
+\paragraph{What the explanations show.} The analysis of generated explanations shows that an intervention can change what a model does without changing the horizon it reports: 63 of 69 changed replies quote the original horizon, and only one mentions the target. A reader who checked the steered model's explanations would therefore be misled about the horizon it acted on, and describing the effect of the intervention as ``the model now believes the horizon is $t$'' would be inaccurate. Since the unedited model quotes the prompt's number in 182 of 200 replies, however, the simplest account is that the reply copies the digits of the prompt, which the intervention does not change, rather than that the model holds two conflicting representations of the horizon. With reasoning enabled on Qwen3-8B, a patch at the unit token instead leads the reasoning to restate the new horizon (Appendix~\ref{app:reasoning}). Whether this difference stems from the reasoning process, the model or the type of intervention remains an open question.
 
-\paragraph{Transfer depends on the domain.} Of the three banks run under the full protocol, two behaved like the main template: on city-planning and fund-manager prompts the intervention matched the text rewrite. On public-health prompts both the intervention and the text rewrite moved the decision much less, and on the prompts whose horizon is written in years the intervention had no effect, although the model used the stated horizon there and the twins of the same bank were steered normally. All centroids were computed from household investment prompts. That they steer two other domains as well as the text rewrite suggests that the state they write is not specific to those prompts; centroids computed from public-health prompts would show whether the weak result there depends on the reference set. The cross-model result points in the same direction: a state carried from another model by a map that never saw a horizon still steers Gemma, which suggests that part of what the centroids write is shared across models.
+\paragraph{Transfer depends on the domain.} Of the three banks run under the full protocol, two behaved like the main template: on city-planning and fund-manager prompts the intervention matched the text rewrite. On public-health prompts both the intervention and the text rewrite moved the decision much less. On the prompts whose horizon is written in years, the intervention had no effect and fell below the text rewrite, whose own improvement over the unedited model on these prompts is uncertain (+6.2 [\textminus3.8,~+16.8]), while the twins of the same bank, in the household template, were steered normally. All centroids were computed from household investment prompts. That they steer two other domains as well as the text rewrite suggests that the state they write is not specific to those prompts; centroids computed from public-health prompts would show whether the weak result there depends on the reference set. The cross-model result points in the same direction: a state carried from another model by a map that never saw a horizon still steers Gemma on the main test set and on two of the four transfer banks, which suggests that part of what the centroids write is shared across models.
 
-\paragraph{Unexpected observations.} On earlier data, the centroid intervention had been weaker when the correct answer moved towards the near option. This asymmetry did not appear in the confirmatory run, where replace follows 86.8\% of the targets that require a change towards the far option and 91.8\% of those that require a change towards the near option. Towards the near option, however, the text rewrite is almost perfect (99.0\%), and both single-token interventions fall short of it. A further observation concerns the geometry. The centroids furthest from the fitted line correspond to round numbers (1, 2, 10 and 100 years), which suggests that the representation at the unit token carries information about the written numeral, and not only about its logarithmic magnitude. We report this as an observation that would require further study.
+\paragraph{Unexpected observations.} On earlier data, the centroid intervention had been weaker when the correct answer moved towards the near option. This asymmetry did not appear in the confirmatory run, where replace follows 86.8\% of the targets that require a change towards the far option and 91.8\% of those that require a change towards the near option. Towards the near option, however, the text rewrite is almost perfect (99.0\%), and both single-token interventions fall short of it. A further observation concerns the geometry. The centroids furthest from the fitted line correspond to round numbers (1, 2, 10 and 100 years; Figure~\ref{fig:centroids}), which suggests that the representation at the unit token carries information about the written numeral, and not only about its logarithmic magnitude. These four targets are also the only ones whose written numeral ends in ``.00'' (for example, ``10.00 years''), so the effect may reflect the form of the numeral rather than its roundness. We report this as an observation that would require further study.
 
 \subsection{Limitations}
 \label{sec:limitations}
 
 While the confirmatory results are consistent across all the robustness analyses we performed, several limitations constrain the scope of our conclusions.
 
-Firstly, all confirmatory claims rest on a single model, Gemma~4 31B, with reasoning disabled, and on a single family of prompt templates. The evaluations beyond them show that this restriction matters: under the full protocol, the intervention transferred fully to two of three other decision domains, and on a second model, phi-4, it reproduced claims C1--C3 but not C4. The exploratory results on Qwen3-8B suggest that related interventions remain effective with reasoning enabled, but they were obtained with a different model, measure and protocol, and cannot be pooled with the main results.
+The main limitation is that centroid steering currently requires a localised token position. The intervention writes at the unit token of an explicitly stated horizon, a site found by activation patching with counterfactual prompts. Horizons that are implied by the context, or spread over many tokens, offer no such position, and it is not known whether a site can be found for them without a counterfactual donor.
 
-Secondly, the centroid intervention requires stored activations of prompts that state the target horizon. It can therefore steer the model towards horizons it has been shown, and interpolate between them, but it does not provide a free parameter over arbitrary horizons. The leave-one-out results indicate that interpolation is reliable at the spacing we used, but extrapolation beyond the range of stored horizons was not tested.
+Secondly, all confirmatory claims rest on a single model, Gemma~4 31B, with reasoning disabled, and on a single family of prompt templates. The evaluations beyond them show that this restriction matters: under the full protocol, the intervention transferred fully to two of three other decision domains, and on a second model, phi-4, it reproduced claims C1--C3 but not C4. The exploratory results on Qwen3-8B suggest that related interventions remain effective with reasoning enabled, but they were obtained with a different model, measure and protocol, and cannot be pooled with the main results.
 
-Thirdly, the control for a bias towards the far option relies on low-return items, all of which have far delays of at least 20 years. This check therefore covers only long target horizons. The analysis of generated explanations, in turn, was performed after the results were known and on a limited sample of 300 replies per condition.
+Thirdly, the centroid intervention requires stored activations of prompts that state the target horizon. It can therefore steer the model towards horizons it has been shown, and interpolate between them, but it does not provide a free parameter over arbitrary horizons. The leave-one-out results indicate that interpolation is reliable at the spacing we used, but extrapolation beyond the range of stored horizons was not tested. Its side effects, moreover, were measured as the divergence of the output distribution on the tokens following the intervention; general capabilities, such as instruction following as measured by IFEval~\cite{zhou2023instruction}, were not evaluated under steering.
 
-Lastly, the task itself is deliberately simple. The prompts state the horizon explicitly in a structured format, and the model answers with a label. Whether the same site and intervention apply to horizons implied by context, to free-text advice or to more realistic settings remains untested. Two analyses that the rules listed as optional, a confirmation with reasoning enabled and a null intervention matched by damage, were also not performed.
+Fourthly, the control for a bias towards the far option relies on low-return items, all of which have far delays of at least 20 years. This check therefore covers only long target horizons. The analysis of generated explanations, in turn, was performed after the results were known, on a limited sample of 300 replies per condition, and cannot distinguish a dissociation between decision and explanation from the copying of the prompt's digits.
+
+Lastly, the task itself is deliberately simple. The prompts state the horizon explicitly in a structured format, and the model answers with a label. Whether the same site and intervention apply to free-text advice or to more realistic settings remains untested. Two analyses that the rules listed as optional, a confirmation with reasoning enabled and a null intervention matched by damage, were also not performed.
 
 \subsection{Future Work}
 \label{sec:future}
 
-The results suggest several directions in which this work could be extended. The most immediate is to complete and explain the transfer evaluation. Only three of the 19 prompt banks built for it, which vary the role of the model, the domain of the decision, the format of the prompt and the way the horizon is expressed, including horizons that are only implied, were run under the full protocol, and the weak result on public-health prompts, on which rewriting the horizon in the text is also less effective, is not yet understood. Centroids computed from prompts of each domain would show whether the intervention needs a reference set close to the prompts it steers. Such an evaluation should include a comparison with simply instructing the model to adopt a given horizon, which constitutes a strong baseline for any steering method.
+The results suggest several directions in which this work could be extended. The most important is centroid steering without explicit reliance on a localised position. The centroids could be written at every token of a span, at positions selected by a learned or attribution-based criterion, or in a subspace rather than at a token, and each of these would remove the need for a counterfactual donor to find the site. This would be followed by steering the implicit horizon, that is, the horizon that a model infers from the context when none is stated. The exploratory experiments with reasoning enabled (Appendix~\ref{app:reasoning}) show that such a horizon can be measured behaviourally, as the point at which the choice switches, which provides a criterion against which to evaluate it.
 
-A second direction concerns reasoning models. The exploratory results with reasoning enabled are encouraging, and a confirmatory evaluation of the donor-free intervention on a fresh set of prompts, under a protocol analogous to that of Section~\ref{sec:method}, would establish whether these findings hold when the answer depends on a generated chain of thought.
+A second direction is to complete and explain the transfer evaluation. Only three of the 19 prompt banks built for it, which vary the role of the model, the domain of the decision, the format of the prompt and the way the horizon is expressed, including horizons that are only implied, were run under the full protocol, and the weak result on public-health prompts is not yet understood. Centroids computed from prompts of each domain would show whether the intervention needs a reference set close to the prompts it steers. Such an evaluation should include a comparison with simply instructing the model to adopt a given horizon, which constitutes a strong baseline for any steering method.
 
-Finally, the setting that originally motivated this line of research is planning over multiple steps and turns, in which the horizon of each step may drift away from the intended one. Extending the localisation and the centroid intervention to this setting would bring the control step closer to its intended use: monitoring the horizon of an unfolding plan and correcting it when it deviates.
+A third direction concerns reasoning models. The exploratory results with reasoning enabled are encouraging, and a confirmatory evaluation of the donor-free intervention on a fresh set of prompts, under a protocol analogous to that of Section~\ref{sec:m-protocol}, would establish whether these findings hold when the answer depends on a generated chain of thought.
+
+Finally, the setting that originally motivated this line of research is planning over multiple steps and turns, in which the horizon of each step may drift away from the intended one. Extending centroid steering to this setting would bring it closer to its intended use: monitoring the horizon of an unfolding plan and correcting it when it deviates.
 
 % ============================================================================
-% 7. CONCLUSION
+% 8. CONCLUSION
 % ============================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
-We located where Gemma~4 31B writes the time horizon it acts on: on the number's tokens early, on the unit token \yearstok{} by the middle layers, and out of the horizon span after layers 30--35. At that site, writing the stored centroid of a target horizon sets the horizon the decision uses. It works as well as the prompt's own rewritten activation, beats size-matched controls, moves the horizon rather than biasing toward one option, and interpolates between stored horizons. A straight-line intervention of the same size blurs the decision near the boundary, and directions fitted by contrastive means or probes steer little or not at all. Outside its template, the intervention transferred to city-planning and fund-management decisions but only weakly to public-health decisions, and on a second model it set the horizon equally well while its advantage over the straight line shrank, so its reach has to be tested domain by domain and model by model. The edited model's choice follows the new horizon while its stated reasons keep the old one. Steering a decision variable and steering what the model reports are different things, and evaluations of steering should check both.
+We introduced temporal centroid steering, which sets the time horizon that a language model acts on by writing, at the position where the model holds its summary of the stated horizon, the mean activation of prompts that state the target horizon. In Gemma~4 31B, writing the centroid at the unit token \yearstok{} at layer 20 works as well as patching each prompt with its own counterfactual activation, beats size-matched controls, moves the horizon rather than biasing towards one option, and interpolates between stored horizons. It also outperforms linear steering: a straight line through the same centroids blurs the decision near the boundary, and contrastive and probe directions steer little or not at all, so steering a concept with this geometry requires an intervention that follows it. The intervention transferred to city-planning and fund-management decisions but only weakly to public-health decisions, and on phi-4 it set the horizon equally well while its advantage over the line shrank, so its reach has to be tested domain by domain and model by model. Under steering, the model's explanations keep citing the horizon written in the prompt, so they do not reveal the horizon it acted on, and evaluations of steering should check both. The long-term aim of this line of work is to monitor and steer the horizon of models in realistic settings, where it is implied rather than stated; removing the need for an explicit token position is the next step towards it.
 
 % ============================================================================
 % REFERENCES (before the appendices, as in the draft and the midterm)
@@ -453,14 +526,35 @@ We located where Gemma~4 31B writes the time horizon it acts on: on the number's
 % ============================================================================
 \appendix
 
-% Appendix figures are numbered per appendix (Figure D1, D2, ...), as in the draft.
+% Appendix figures are numbered per appendix (Figure B1, B2, ...), as in the draft.
 \counterwithin{figure}{section}
 \renewcommand{\thefigure}{\thesection\arabic{figure}}
 
-% ----------------------------------------------------------------------------
-% APPENDIX A
-% ----------------------------------------------------------------------------
-\section{Prompt Banks, Centroids and Fitted Directions}
+% Index of the appendices (Ian, 2026-12-12): one line per appendix and subsection, with page numbers.
+\newcommand{\appline}[2]{\noindent\hspace*{#1}\hyperref[#2]{\ref*{#2}\quad\nameref*{#2}}\dotfill\pageref*{#2}\par\smallskip}
+\section*{Contents of the Appendices}
+\appline{0em}{app:methods}
+\appline{1.5em}{app:banks}
+\appline{1.5em}{app:rules}
+\appline{1.5em}{app:nulls}
+\appline{1.5em}{app:compute}
+\appline{0em}{app:results}
+\appline{1.5em}{app:localisation}
+\appline{1.5em}{app:robust}
+\appline{1.5em}{app:prelim}
+\appline{1.5em}{app:reasoning}
+\appline{1.5em}{app:transfer}
+\clearpage
+
+% ============================================================================
+% APPENDIX A: EXTENDED METHODS
+% ============================================================================
+\section{Extended Methods}
+\label{app:methods}
+
+This appendix gives further details on the prompt banks, the centroids and the fitted directions, the evaluation rules, the null interventions and statistics, and the compute used.
+
+\subsection{Prompt Banks, Centroids and Fitted Directions}
 \label{app:banks}
 
 The test bank (\texttt{t0\_eval\_s1}, seed 1) consists of the verification split of 100 items, each in both option orders, for a total of 200 prompts; none of its items appears in the fitting bank. The fitting bank (\texttt{t0\_s0}) contributes its extraction split of 471 prompts, of which 7 were removed because their text, apart from the horizon, coincides with a test prompt, leaving 464. In both banks, near delays range from one week to one year and far delays from 2 to 50 years. Prompts are further divided by whether their own horizon is shorter than the far delay (\texttt{near\_only}, 100 test prompts) or longer (\texttt{both}, 100 test prompts).
@@ -485,30 +579,49 @@ FORMAT: I choose: <a) or b)>. My reasoning: <1-3 sentences>
 
 Here the stated horizon of 5.49 years exceeds the far delay of 5 years, so both payments arrive within it and the far option is correct. Its implied annual return is $r^* = 50^{1/4.75} - 1 \approx 128\%$, which places the item in the high-return regime.
 
-% ----------------------------------------------------------------------------
-% APPENDIX B
-% ----------------------------------------------------------------------------
-\section{Evaluation Rules Fixed Before the Run}
+\subsection{Evaluation Rules Fixed Before the Run}
 \label{app:rules}
 
 The complete rules are available in the repository as \path{main_experiment/RULES_DRAFT.md} (version 3, commit 6e094ab). They specify the run command, the thresholds, the definitions of the null interventions, and which decisions were taken before and after earlier data were observed. No deviations from these rules occurred. The analyses declared optional and not performed are the confirmation with reasoning enabled, the null intervention matched by damage, the variants at layer 26 and with a prose template, and the descriptive analysis of Qwen3-32B.
 
-The thresholds of the six claims are reproduced in Table~\ref{tab:claims}, and the validity gates in Section~\ref{sec:method}; the remaining content of the rules concerns the execution of the run and is left to the repository.
+The thresholds of the six claims are reproduced in Table~\ref{tab:claims}, and the validity gates in Section~\ref{sec:m-protocol}; the remaining content of the rules concerns the execution of the run and is left to the repository.
 
-% ----------------------------------------------------------------------------
-% APPENDIX C
-% ----------------------------------------------------------------------------
-\section{Null Interventions, Statistics and Sample Size}
+\subsection{Null Interventions, Statistics and Sample Size}
 \label{app:nulls}
 
 Each null family consists of $K = 19$ draws, with seeds fixed in the code. The two families compared with replace are matched to its step length prompt by prompt, and the two families compared with move-to are matched to move-to's. The mean step length at layer 20 is 34.0 for replace and 29.9 for move-to. Bootstrap intervals resample item pairs ($B = 2{,}000$, seed 0). No correction for multiple comparisons is applied across C1--C6, since each claim has its own threshold. The reasoning behind the sample size of 70 pairs is documented in \path{main_experiment/reports/sample_size.md}.
 
 The sample size was chosen with a resampling analysis of earlier data from the same model and layer, which contained 31 high-return item pairs. For each candidate number of high-return pairs, item pairs were resampled with replacement 2{,}000 times, and we recorded how often the lower bound of the 95\% interval would clear each claim's threshold. With 60 high-return pairs, the comparison between replace and the fitted line (estimated at +7.2 points on the earlier data) cleared a lower bound of 3 in 96\% of resamples, the size-matched comparison between move-to and the line (estimated at +5.5) in 77\%, and the non-inferiority bound of $-3$ against the per-prompt patch in all of them. Since about 65\% of generated items have a high return, a bank of 100 items was expected to yield about 65 high-return pairs; the test bank yielded 70. At this size, the readout passes of the full run with both families of 19 null draws were estimated at about 1.5 hours of H100 time; the run itself took longer, since it also generated replies for gate G2 and measured damage.
 
-% ----------------------------------------------------------------------------
-% APPENDIX D
-% ----------------------------------------------------------------------------
-\section{Robustness Analyses and Damage}
+\subsection{Compute and Reproducibility}
+\label{app:compute}
+
+The data of the confirmatory run are available in the Hugging Face dataset \path{CodeReclaimers/spar-steering-gemma-4-31b}, folder \path{steering/results/main_20261204/}, together with their checksums. The run used the script \path{steering/steer_horizon.py} (commit a037ac7), and the scoring code, report cards and figure scripts are in \path{main_experiment/} on the main branch. The thinking-off baseline and the activations from which the fitted directions were computed are available in the same dataset, each with its checksums, so that the directions file can be regenerated with the command documented in \path{steering/directions/README.md}. The raw outputs of the experiments with centroids from Qwen3-8B are available, with their checksums, in the Hugging Face dataset \path{JaredE-D/spar-bridge-plato}.
+
+According to the provider's billing records, the confirmatory run used 5.95 hours of one rented H100 GPU and cost \$18.72, including the download and loading of the model, the generation of replies for gate G2 and the measurement of damage. The transfer evaluations under the main protocol cost about \$35 (\$23 for the first round, on one A100 and one H100 plus an attempt aborted during the download, and \$12 for the second round on one A100), the run on phi-4 about \$6, and the experiments with centroids from Qwen3-8B about \$21 on A100 GPUs. Across the whole project, rented GPUs accounted for about 806 GPU-hours and \$844: 781.7 GPU-hours and \$797 on the team account between 22 September and 9 December, and 24.7 GPU-hours and \$47 on a personal account. These figures were taken from the billing records on 9 December, while some runs were still in progress; they may include a small amount of use unrelated to the project, and they exclude local GPUs, whose use was not recorded.
+
+% ============================================================================
+% APPENDIX B: EXTENDED RESULTS
+% ============================================================================
+\clearpage
+\section{Extended Results}
+\label{app:results}
+
+This appendix reports the localisation of the intervention site, the robustness analyses and damage of the main experiment, the preliminary analyses that informed its design, the exploratory experiments with reasoning enabled, and the details of the transfer evaluations.
+
+\subsection{Localisation of the Horizon Representation}
+\label{app:localisation}
+
+The intervention site was located with the patching procedure of Section~\ref{sec:m-site}. Figure~\ref{fig:patch} presents the result of patching the mirror prompt's activations, layer by layer, for each of the three position sets. As can be observed, the horizon is not represented at a fixed position throughout the model. Up to layer 12, the tokens of the number carry the horizon on their own: patching them alone reverses the choice on 100\% of prompts (95\% at layer 16), while the unit token alone has no effect. By layer 20 the information has been gathered onto the unit token \yearstok, whose patch alone reverses 64\% of choices, against 25\% for the tokens of the number. Patching the whole horizon span remains close to 100\% effective up to layer 28, and then decreases to 76\% at layer 30, 40\% at layer 31 and 0\% from layer 35 onwards. From that point, the decision reads the horizon from later positions in the prompt. The unit token at layer 20 therefore holds a summary of the horizon after it has been assembled from the number and before it is read by the rest of the model, which motivates it as the intervention site. This localisation also anticipates the result on generated explanations (Section~\ref{sec:r-explain}), since an intervention at the unit token leaves the tokens of the number unchanged.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figs/fig_patch_layers.pdf}
+  \caption{Activation patching by layer (114 prompts). Share of choices that follow a mirror prompt, whose horizon lies on the other side of the far delay, when its activations replace the original ones at a single layer. Black: all horizon tokens. Green: tokens of the number only. Purple: the unit token \yearstok{} only. The horizon is held by the number's tokens up to layer 16 and by the unit token from layer 20, and patching has no effect after layers 30--35.}
+  \label{fig:patch}
+\end{figure}
+
+\subsection{Robustness Analyses and Damage}
 \label{app:robust}
 
 When near-ties are counted as failures, no verdict changes; near-ties account for 0.9\% of replace's pairs. Without the 15 item pairs that share a horizon and delay with the fitting bank (59 pairs remaining), the results are C1 +38.8 [+33.1, +44.6], C2 \textminus0.0 [\textminus0.4, +0.3], C3 +0.5 and \textminus0.9, C4 +6.8 [+4.8, +8.9] (size-matched comparison +7.0), with C5 and C6 unchanged.
@@ -559,16 +672,12 @@ Figure~\ref{fig:per-target} shows the follow rate per target. For targets of 50 
   \label{fig:geometry}
 \end{figure}
 
-% ----------------------------------------------------------------------------
-% APPENDIX E
-% ----------------------------------------------------------------------------
-\clearpage
-\section{Preliminary and Complementary Analyses}
+\subsection{Preliminary and Complementary Analyses}
 \label{app:prelim}
 
 Several earlier analyses informed the design of the confirmatory experiment. They were run on other models or on earlier prompt sets, outside the confirmatory protocol, and we summarise them here only as the motivation for specific choices.
 
-\paragraph{Horizon geometry across models.} Before the experiments reported here, the geometry of the horizon representation was examined on Qwen3 and Qwen3.5 models between 9B and 27B parameters. In all of them, the projection of horizons onto the leading principal components is ordered by horizon and forms a planar arc, and the order is not explained by the reward amounts. The arc initially appeared to bend at a specific horizon of about one year. A range-shift check showed that the position of this bend moves with the range of horizons sampled, as expected from the Guttman (``horseshoe'') effect of principal component analysis on any ordered set, and the interpretation of the bend as a property of the model was withdrawn. For this reason, the main text makes no claim about the shape of the curve beyond its comparison with a straight line, and Figure~\ref{fig:schematic}(c) is presented only as an illustration.
+\paragraph{Horizon geometry across models.} Before the experiments reported here, the geometry of the horizon representation was examined on Qwen3 and Qwen3.5 models between 9B and 27B parameters. In all of them, the projection of horizons onto the leading principal components is ordered by horizon and forms a planar arc, and the order is not explained by the reward amounts. The arc initially appeared to bend at a specific horizon of about one year. A range-shift check showed that the position of this bend moves with the range of horizons sampled, as expected from the Guttman (``horseshoe'') effect of principal component analysis on any ordered set, and the interpretation of the bend as a property of the model was withdrawn. For this reason, the main text makes no claim about the shape of the curve beyond its comparison with a straight line, and Figure~\ref{fig:centroids}(a) is presented only as an illustration.
 
 \paragraph{Behavioural precondition.} An intervention on the horizon can only be evaluated on a model whose choices depend on the horizon. With reasoning disabled, Qwen3-8B and Qwen3-32B did not meet the precondition used as gate G1 (a difference of at least 50 points in the share of far choices between high-return prompts whose horizon exceeds the far delay by at least 0.1 decades and those whose horizon falls short of it by at least as much), while Gemma~4 31B did. This motivated the choice of Gemma~4 31B for the confirmatory run, and the exploratory use of Qwen3-8B with reasoning enabled (Appendix~\ref{app:reasoning}).
 
@@ -576,15 +685,14 @@ Several earlier analyses informed the design of the confirmatory experiment. The
 
 \paragraph{Decoders and distractors.} A linear decoder of the horizon trained on Qwen3-14B was pulled towards durations mentioned in the prompt but ignored by the model's choice. Training the decoder with such distractors removed most of this pull, but the readout remained disturbed by them. A decoder's output is thus not a reliable account of the horizon a model acts on, which is one reason why the main experiment tests the representation by intervening on it and measuring the choice, rather than by decoding it.
 
-\paragraph{Intervention site.} Pilot experiments on Qwen3-1.7B compared interventions at the end of the prompt with interventions at the tokens of the horizon. From the middle layers onwards, the activations at the end of the prompt follow the label of the option to be chosen rather than the horizon: a patch from a donor prompt with the opposite option order reproduces the donor's answer letter (correlation 0.94--1.00 from layer 20 of 28 onwards). At the tokens of the horizon, in contrast, writing the mean activation of the target horizon steered the choice towards it. This motivated placing the intervention at the horizon's tokens, and the patching experiment of Section~\ref{sec:method} selected the unit token among them.
+\paragraph{Intervention site.} Pilot experiments on Qwen3-1.7B compared interventions at the end of the prompt with interventions at the tokens of the horizon. From the middle layers onwards, the activations at the end of the prompt follow the label of the option to be chosen rather than the horizon: a patch from a donor prompt with the opposite option order reproduces the donor's answer letter (correlation 0.94--1.00 from layer 20 of 28 onwards). At the tokens of the horizon, in contrast, writing the mean activation of the target horizon steered the choice towards it. This motivated placing the intervention at the horizon's tokens, and the patching experiment of Section~\ref{sec:m-site} selected the unit token among them.
 
 The code and results of these analyses are available in the project repository, in the folders \path{alan/} (geometry and precondition), \path{phrasing_study/} and \path{relevance_aware_decoder/}, the latter two on branches of their own.
 
-% ----------------------------------------------------------------------------
-% APPENDIX F
-% ----------------------------------------------------------------------------
-\section{Experiments with Reasoning Enabled (Qwen3-8B)}
+\subsection{Experiments with Reasoning Enabled (Qwen3-8B)}
 \label{app:reasoning}
+
+When reasoning is enabled, the answer depends on a chain of thought generated after the prompt, and it is not obvious that an intervention on the prompt's representation survives this regeneration. We explored this setting on Qwen3-8B, on which reasoning can be enabled at a moderate cost. These experiments use the same task structure but a different model, 48-item evaluation sets and a different measure (the change in logit difference rather than the follow rate). They were not run under the confirmatory protocol of Section~\ref{sec:m-protocol}, so we report them as exploratory evidence.
 
 All experiments in this appendix use Qwen3-8B with reasoning enabled, the prompt template of the main text, greedy decoding and evaluation sets of 48 items. The reasoning is regenerated after each intervention, and the effect is measured on the logit difference between the two options after the reasoning, as half the difference between the interventions towards a longer and a shorter horizon. Intervals are 95\% bootstrap intervals over items. These experiments were not run under the confirmatory protocol, and except where stated, their analyses were not fixed in advance.
 
@@ -602,10 +710,7 @@ All experiments in this appendix use Qwen3-8B with reasoning enabled, the prompt
 
 \paragraph{What the horizon readout measures.} A readout of the horizon at layer 16 orders durations written in ordinary text (Spearman 0.94), but it orders ages and elapsed times in the same way, so it reads written durations in general rather than the horizon that the model acts on. On 75 prompts that imply a horizon without stating a number, the horizon the model acts on was measured as the switch point of a sweep over the far delay. It correlates 0.76 with a pre-registered interval, 0.73 with the model's own estimate, 0.63 with the readout at the cue and 0.47 with the readout at the end of the prompt. With reasoning disabled, horizons given as life events behave as if no horizon were stated; with reasoning enabled, the reasoning converts them into durations and the choice follows (0.96).
 
-% ----------------------------------------------------------------------------
-% APPENDIX G
-% ----------------------------------------------------------------------------
-\section{Transfer Evaluations}
+\subsection{Transfer Evaluations}
 \label{app:transfer}
 
 \paragraph{Prompt banks.} The 19 transfer banks (\path{prompt_bank/data/evaltype/}) keep the two-option decision with a stated horizon and a correct answer determined by it, and change the situation, the role, the options or the format. Each contains 160 prompts (split \texttt{transfer}): 100 base items, 40 of them also in the swapped option order, and 20 twins that render the same choice in the household template of the main text. Unlike the main test bank, horizons are whole numbers and may be written in months or weeks. Two example items, both with the near option correct, are the following:
@@ -673,7 +778,7 @@ On city-planning prompts, replace agrees with the text rewrite on 99.0\% of coun
 
 \begin{table}[htbp]
   \centering
-  \caption{Qwen3-8B centroids mapped into Gemma~4 31B, all high-return prompts of each bank. Follow rates in \%; all unedited and Gemma replace rates come from the same run. On the transfer banks the text rewrite and move-to were affected by the unit error, but these columns are not.}
+  \caption{Qwen3-8B centroids mapped into Gemma~4 31B, all high-return prompts of each bank. Follow rates in \%; all unedited and Gemma replace rates come from the same run. On the transfer banks the text rewrite and move-to were affected by the unit error, but these columns are not. $^{\dagger}$The pass on coding-agent prompts reflects a push towards the far option (see text), so this bank is not counted as one on which the mapped centroids steer the horizon.}
   \label{tab:bridge}
   \small
   \begin{tabular}{L{1.2in}L{0.95in}L{0.55in}L{0.6in}L{0.85in}L{0.6in}L{0.55in}}
@@ -683,22 +788,12 @@ On city-planning prompts, replace agrees with the text rewrite on 99.0\% of coun
     Main test set & 72.6 [66.6,~78.3] & 52.1 & 90.5 & 0.53 [0.40,~0.66] & 71.0 & passed \\
     City planning & 93.6 [91.1,~95.9] & 70.7 & 99.3 & 0.80 [0.70,~0.88] & 86.2 & passed \\
     Public health & 70.8 [61.8,~79.1] & 64.8 & 73.2 & -- & 70.7 & failed \\
-    Coding agent & 96.3 [95.1,~97.4] & 53.3 & 98.1 & 0.96 [0.94,~0.98] & 63.0 & passed \\
+    Coding agent & 96.3 [95.1,~97.4] & 53.3 & 98.1 & 0.96 [0.94,~0.98] & 63.0 & passed$^{\dagger}$ \\
     Fund manager & 71.7 [64.7,~78.0] & 59.8 & 78.5 & 0.63 [0.35,~0.82] & 72.7 & passed \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-On public-health prompts the share is not reported, because Gemma's own centroids barely improve on the unedited model there. On coding-agent prompts, where 3{,}585 of 3{,}751 counted pairs require a change towards the far option, the mapped centroids follow 99.6\% of those pairs but only 26.5\% of the pairs that require a change towards the near option, against 81.9\% for the unedited model; their balanced rate (63.0\%) is below the highest draw of the shuffled-key family on the same measure (73.1\%). The pass on this bank therefore reflects a push towards the far option. On city-planning prompts the mapped centroids also pass on the balanced measure (86.2\% against at most 71.4\%), and on fund-manager prompts they do so only narrowly (72.7\% against 67.8\%). On the coding-agent bank, this run is the only measurement of Gemma's own centroids, with the run's own settings rather than the null draws and gates of the main protocol; on the fund-manager bank it agrees with the run under the main protocol (replace 78.5\% in both). The results and tables are in \path{jared/BridgeEvalsResults.md}, and the code is in \path{jared/plato/}.
-
-% ----------------------------------------------------------------------------
-% APPENDIX H
-% ----------------------------------------------------------------------------
-\section{Compute and Reproducibility}
-\label{app:compute}
-
-The data of the confirmatory run are available in the Hugging Face dataset \path{CodeReclaimers/spar-steering-gemma-4-31b}, folder \path{steering/results/main_20261204/}, together with their checksums. The run used the script \path{steering/steer_horizon.py} (commit a037ac7), and the scoring code, report cards and figure scripts are in \path{main_experiment/} on the main branch. The thinking-off baseline and the activations from which the fitted directions were computed are available in the same dataset, each with its checksums, so that the directions file can be regenerated with the command documented in \path{steering/directions/README.md}. The raw outputs of the experiments with centroids from Qwen3-8B are available, with their checksums, in the Hugging Face dataset \path{JaredE-D/spar-bridge-plato}.
-
-According to the provider's billing records, the confirmatory run used 5.95 hours of one rented H100 GPU and cost \$18.72, including the download and loading of the model, the generation of replies for gate G2 and the measurement of damage. The transfer evaluations under the main protocol cost about \$35 (\$23 for the first round, on one A100 and one H100 plus an attempt aborted during the download, and \$12 for the second round on one A100), the run on phi-4 about \$6, and the experiments with centroids from Qwen3-8B about \$21 on A100 GPUs. Across the whole project, rented GPUs accounted for about 806 GPU-hours and \$844: 781.7 GPU-hours and \$797 on the team account between 22 September and 9 December, and 24.7 GPU-hours and \$47 on a personal account. These figures were taken from the billing records on 9 December, while some runs were still in progress; they may include a small amount of use unrelated to the project, and they exclude local GPUs, whose use was not recorded.
+On public-health prompts the share is not reported, because Gemma's own centroids barely improve on the unedited model there. On coding-agent prompts, where 3{,}585 of 3{,}751 counted pairs require a change towards the far option, the mapped centroids follow 99.6\% of those pairs but only 26.5\% of the pairs that require a change towards the near option, against 81.9\% for the unedited model; their balanced rate (63.0\%) is below the highest draw of the shuffled-key family on the same measure (73.1\%). The pass on this bank therefore reflects a push towards the far option, and the main text counts the mapped centroids as steering the horizon on two of the four banks. On city-planning prompts the mapped centroids also pass on the balanced measure (86.2\% against at most 71.4\%), and on fund-manager prompts they do so only narrowly (72.7\% against 67.8\%). On the coding-agent bank, this run is the only measurement of Gemma's own centroids, with the run's own settings rather than the null draws and gates of the main protocol; on the fund-manager bank it agrees with the run under the main protocol (replace 78.5\% in both). The results and tables are in \path{jared/BridgeEvalsResults.md}, and the code is in \path{jared/plato/}.
 
 \end{document}
