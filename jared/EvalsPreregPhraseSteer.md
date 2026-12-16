@@ -1,6 +1,6 @@
 # Pre-registration: a horizon direction learned on numbers steers horizons stated without a number
 
-**Status:** pre-registered 2026-12-02, **not yet run**. Written before any confirmatory data exists, to be run once
+**Status:** pre-registered 2026-12-02, **run 2026-12-09, not replicated, see `autoresearch/phrase_steer_results/`**. Written before any confirmatory data exists, to be run once
 when the evaluation is finalized. Discovery: `autoresearch/REPORT_2026-12-02.md` (round 5), with rounds 3–4
 (`REPORT_2026-11-30c.md`, `REPORT_2026-12-01.md`) for context.
 
