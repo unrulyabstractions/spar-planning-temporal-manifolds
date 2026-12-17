@@ -558,9 +558,9 @@ Severity is for claims about the internal horizon representation:
 ```fish
 cd ~/SPAR/spar-planning-temporal-manifolds
 # 1. Derived numbers. Needs pandas + pyarrow (not in any conda env), so uv supplies them.
-uv run --no-project --with pandas --with pyarrow python PromptDefinitions/scripts/extract_prompt_stats.py
+uv run --no-project --with pandas --with pyarrow python design/PromptDefinitions/scripts/extract_prompt_stats.py
 # 2. Figures, on the intel_ai env.
-~/miniconda3/envs/intel_ai/bin/python PromptDefinitions/scripts/make_figures.py
+~/miniconda3/envs/intel_ai/bin/python design/PromptDefinitions/scripts/make_figures.py
 ```
 
 `figures/prompt_stats.json` holds every number plotted above:

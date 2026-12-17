@@ -730,8 +730,8 @@ The same bundle and the same 4 prompts were run again on the machine, with other
 
 ### 11.1 The run script
 
-`steering/tools/vast_smoke.sh STAGE …` (from the repository root, on the box) runs the pipeline one stage at a time
-and stops at the first failure:
+`experiments/steering/tools/vast_smoke.sh STAGE …` (from the repository root, on the box) runs the pipeline one stage
+at a time and stops at the first failure:
 
 ```
 crlf  version  setup  weights  tests  hook  horizon  baseline  extract  audit  draws  fit  bundle  method  sums

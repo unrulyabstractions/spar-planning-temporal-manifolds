@@ -77,7 +77,7 @@ REWARD_MULTIPLIERS = 2, 5, 10, 25, 50      # long reward = short × m
 
 ---
 
-## 4. Jared (`spar-planning-temporal-manifolds/jared/`)
+## 4. Jared (`spar-planning-temporal-manifolds/exploratory/jared/`)
 
 ### J1. Starter bank (`spar_horizon/prompts.py:94-127`; original `SPAR/spar_starter_geometry.py`)
 
@@ -221,7 +221,7 @@ Issues with the implicit set:
 
 ---
 
-## 5. Alan (`spar-planning-temporal-manifolds/alan/`, Qwen3-14B, thinking off)
+## 5. Alan (`spar-planning-temporal-manifolds/exploratory/alan/`, Qwen3-14B, thinking off)
 
 Generators:
 - `ptm/prompts.py`, run by `scripts/gen_prompts.py`.
@@ -308,7 +308,7 @@ Gap Alan flagged and never filled: content-matched prompts with no stated horizo
 
 ---
 
-## 6. Augusto (`spar-planning-temporal-manifolds/relevance_aware_decoder/`, Qwen3-14B)
+## 6. Augusto (`spar-planning-temporal-manifolds/exploratory/relevance_aware_decoder/`, Qwen3-14B)
 
 ### R1. Distractor families (`rad/families.py:42-101`, `rad/build.py`)
 

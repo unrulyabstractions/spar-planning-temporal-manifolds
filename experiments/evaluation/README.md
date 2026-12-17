@@ -1,6 +1,6 @@
 # evaluation/: code for the evaluation pipeline
 
-Code side of [`evaluation_design/`](../evaluation_design/README.md) (the design proposal). Owner: Evaluations
+Code side of [`evaluation_design/`](../../design/evaluation_design/README.md) (the design proposal). Owner: Evaluations
 (random-vector baselines: Augusto). Drafted with Claude, 2026-11-18.
 
 It holds the **shared random draws** (below) and a first **evaluation runner** (replay readout, last section). The draws are, the random directions that every steering method is compared
@@ -98,8 +98,8 @@ Built only on extraction's documented interface (`steer.methods.load`, `Method.r
 `steer.hooks.replay_logits` / `steering`, `pbank.local_model.LocalChatModel`), not on its internals.
 
 ```
-evaluation/run_local.sh                                          # Qwen3-1.7B, thinking off: the whole loop in ~15 min
-THINK=1 CAP=4096 BATCH=4 TAG=think GEN_PAIRS=8 evaluation/run_local.sh   # thinking on
+experiments/evaluation/run_local.sh                              # Qwen3-1.7B, thinking off: the whole loop in ~15 min
+THINK=1 CAP=4096 BATCH=4 TAG=think GEN_PAIRS=8 experiments/evaluation/run_local.sh   # thinking on
 ```
 
 `run_local.sh` chains baseline → extract (all splits) → fit → bundle → hook gate (`check_hook.py --method` on CAA) →
@@ -229,8 +229,8 @@ other domains, implied horizons, distractors; `jared/EvalsPromptTypes.md` on bra
 # in jared/ on jared-eval-types: one bank per eval type
 python -m pipeline.s1_data_vectors.analysis.export_evaltype_banks     # -> ~/SPAR/results/horizon/evaltype_banks/
 # then, with the T0 run
-TRANSFER=1 TRANSFER_SET=transfer_sets/pilot_3types.json evaluation/run_local.sh   # the 300-prompt pilot
-TRANSFER=1 evaluation/run_local.sh                                    # everything: 19 types, 2,630 prompts, every arm
+TRANSFER=1 TRANSFER_SET=transfer_sets/pilot_3types.json experiments/evaluation/run_local.sh   # the 300-prompt pilot
+TRANSFER=1 experiments/evaluation/run_local.sh                        # everything: 19 types, 2,630 prompts, every arm
 ```
 
 - **Check sets: what to run, in one file.** `transfer_sets/<name>.json` picks the types (each with the result you

@@ -375,8 +375,8 @@ python tools/upload_gcs.py ... --upload --dest BUCKET/PREFIX --key KEY.json     
 
 Both work the same way:
 - **Dry run by default:** nothing leaves the machine without `--upload`.
-- **Names mirror the repository** (`steering/methods/...`, `prompt_bank/runs/...`), so a download unpacked at a
-  checkout's root sits where the code expects it.
+- **Names mirror the repository** (`steering/methods/...`, `prompt_bank/runs/...`), so a download unpacked in a
+  checkout's `experiments/` sits where the code expects it.
 - **`SHA256SUMS`** is uploaded too: check a download with `sha256sum -c SHA256SUMS`.
 - **A destination that already has files is refused,** never overwritten.
 - **Credential-looking files** (`.env*`, `*.pem`, `*.key`, names with credential / secret / token), `.git` contents

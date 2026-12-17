@@ -1,6 +1,6 @@
 # Planning Temporal Manifolds
 
-SPAR Fall 2026 project. **Final report:** [Steering Time Horizon with Centroid Interventions (PDF)](final_report/report.pdf).
+SPAR Fall 2026 project. **Final report:** [Steering Time Horizon with Centroid Interventions (PDF)](report/final_report/report.pdf).
 
 Language models represent time horizons in the residual stream as an ordinal, non-linear manifold. This project asks
 what that representation does: in decisions where a stated horizon determines the rational choice, can we set the
@@ -28,7 +28,7 @@ horizon the model acts on by writing a point of the manifold into its activation
 
 The method is **temporal centroid steering**. In Gemma 4 31B, the stated horizon is held at the unit token " years"
 at layer 20. We replace that activation with the mean activation of many prompts that state the target horizon. The
-criteria were fixed before the results were seen ([`main_experiment/RULES_DRAFT.md`](main_experiment/RULES_DRAFT.md)).
+criteria were fixed before the results were seen ([`experiments/main_experiment/RULES_DRAFT.md`](experiments/main_experiment/RULES_DRAFT.md)).
 
 - **It sets the horizon.** 90.5% of choices follow the target, against 51.8% without intervention (pre-registered
   gain +38.6 points [33.4, 43.9]). That matches patching each prompt with its own counterfactual activation and
@@ -49,30 +49,32 @@ monitoring, are future work. See the report's Discussion.
 
 Each folder has its own README.
 
-**Report**
+**`report/`**: the write-ups.
 - `final_report/`: the final report, as a PDF and its LaTeX source.
 - `midterm_report/`: the midterm report.
 - `final_figs/`, `figstyle/`: report figures and their shared plotting style.
 
-**Main experiment**
+**`experiments/`**: the main experiment.
 - `main_experiment/`: the main Gemma 4 31B run (thinking off): pre-registered rules, cross-model (phi-4) and
   transfer runs, and an explainer page.
 - `steering/`: centroid and linear steering, activation patching and the readout (`steer_horizon.py`).
 - `prompt_bank/`: the prompt banks, checks, baseline model runs and a review page.
-- `evaluation/`, `evaluation_design/`, `extraction_design/`: the shared random baselines, evaluation runner and
-  activation-extraction pipeline, with their design documents.
+- `evaluation/`: the shared random baselines and the evaluation runner.
 
-**Exploratory studies and individual work**
+**`design/`**: design documents.
+- `evaluation_design/`, `extraction_design/`: the design of the evaluation and of the activation-extraction pipeline.
+- `steering_scenarios/`: Augusto's groundwork on steering in realistic planning and advice tasks.
+- `PromptDefinitions/`: the inventory of prompt types.
+
+**`exploratory/`**: exploratory studies and individual work.
 - `jared/`: Qwen3-8B with thinking on, plus autoresearch experiments.
 - `alan/`: snapshot of Alan's working repository (earlier experiments).
-- `relevance_aware_decoder/`, `multiturn_planning/`, `phrasing_study/`, `steering_scenarios/`: Augusto's
-  exploratory studies.
-- `PromptDefinitions/`: the inventory of prompt types.
+- `relevance_aware_decoder/`, `multiturn_planning/`, `phrasing_study/`: Augusto's exploratory studies.
 
 ## Data
 
 - Main run outputs (Gemma 4 31B, 2026-12-04):
   [CodeReclaimers/spar-steering-gemma-4-31b](https://huggingface.co/datasets/CodeReclaimers/spar-steering-gemma-4-31b).
-  Download and checksum steps are in `main_experiment/explainer/index.html`.
+  Download and checksum steps are in `experiments/main_experiment/explainer/index.html`.
 - Activations:
   [CodeReclaimers/spar-planning-temporal-manifolds-activations](https://huggingface.co/datasets/CodeReclaimers/spar-planning-temporal-manifolds-activations).

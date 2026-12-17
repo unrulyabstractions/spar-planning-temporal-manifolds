@@ -97,7 +97,7 @@ finished work, so a rerun resumes:
 | `queues/queue_implied.sh` | E18: modules M1-M4, `implied_summary` after each |
 
 ```
-cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 tmux new -s scan 'bash pipeline/s2_steering/queues/queue_scan.sh; bash'
 ```
 

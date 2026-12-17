@@ -11,13 +11,13 @@ the horizon's tokens, every layer, fitted by `fit_site_directions.py` on `t0_s0`
 Regenerate (CPU, about 3 min) and check:
 
 ```
-cd steering
+cd experiments/steering
 .venv/bin/python -u fit_site_directions.py --bank ../prompt_bank/data/t0_s0 \
   --horizon-acts activations/gemma-4-31B-it-nothink__t0_s0__horizon \
   --prompt-end-acts activations/gemma-4-31B-it__t0_s0_nothink \
   --responses ../prompt_bank/runs/gemma-4-31B-it__t0_s0_nothink/responses.jsonl \
   --out <dir>/directions_nothink
-(cd <dir> && sha256sum -c <repo>/steering/directions/SHA256SUMS)
+(cd <dir> && sha256sum -c <repo>/experiments/steering/directions/SHA256SUMS)
 ```
 
 The inputs are not in git: 5.7 GB of activations under `steering/activations/` (git-ignored) and the thinking-off

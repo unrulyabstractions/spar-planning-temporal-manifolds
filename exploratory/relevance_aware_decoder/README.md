@@ -189,7 +189,7 @@ fewer than 4 are eligible). All thresholds are command-line flags of `scripts/ev
 
 **Local, no GPU (a few seconds):**
 
-    cd relevance_aware_decoder
+    cd exploratory/relevance_aware_decoder
     python -m pytest -q tests          # 14 tests, including a synthetic end-to-end run with a known answer
     python scripts/gen_prompts.py data --smoke   # writes data/prompts_s0.parquet (+ smoke slice) and prints examples
 
