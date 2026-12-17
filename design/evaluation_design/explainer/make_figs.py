@@ -1,7 +1,7 @@
 """Schematic figures for evaluation_design/explainer/index.html (written next to this file, in figs/).
 
 All curves are ILLUSTRATIONS (made-up parameters), not data. They show what each confound test expects to see.
-Run from the repository root: python evaluation_design/explainer/make_figs.py  (needs numpy, matplotlib)
+Run from the repository root: python design/evaluation_design/explainer/make_figs.py  (needs numpy, matplotlib)
 """
 from pathlib import Path
 

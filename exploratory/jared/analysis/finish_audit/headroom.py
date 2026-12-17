@@ -15,7 +15,7 @@ import sys as _sys
 from pathlib import Path as _Path
 
 # report_card.py is main_experiment's scorer, used unchanged
-_sys.path.insert(0, str(_Path(__file__).resolve().parents[3] / "main_experiment"))
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[4] / "experiments" / "main_experiment"))
 from report_card import Run, Scorer, Stat
 
 for d in sys.argv[1:]:

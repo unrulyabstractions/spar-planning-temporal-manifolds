@@ -20,7 +20,7 @@ def from_cache(load, repo, **kwargs):
         return load(repo, local_files_only=True, **kwargs)
     except OSError as e:
         error = e                # failed outside the except block, so the report is not the chain of load errors
-    pytest.fail(f"tokenizer {repo} not cached; run: python jared/tests/cache_tokenizers.py\n"
+    pytest.fail(f"tokenizer {repo} not cached; run: python exploratory/jared/tests/cache_tokenizers.py\n"
                 f"({type(error).__name__}: {error})", pytrace=False)
 
 

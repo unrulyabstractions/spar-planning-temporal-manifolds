@@ -3,7 +3,7 @@
 # chat-anchor key, in the main run's centroid edit on Gemma 4 31B at layer 20 (plato/bridge.py). Run by
 # autoresearch/box_genpatch_job.sh, which wraps the whole job in `timeout` up to the GPU deadline (unix seconds, passed
 # on here) and stops the box itself afterwards (§7: GPU deadline 4.2 h after start, hard stop 4.6 h):
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
 #               ../plato/box_driver_bridge.sh /workspace/results/bridge/log.txt'
 # Models download as in run 5 (ModelScope first, sha256-checked; Hugging Face as the fallback); Gemma downloads while
 # Qwen runs; each is deleted after use. Finished steps leave markers in $OUT/done; DRY_RUN=1 prints the commands

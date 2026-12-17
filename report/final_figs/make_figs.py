@@ -8,12 +8,12 @@ data/ (sources in data/README_sources below). Run:
 Writes figs/<name>.{pdf,png} and figs/numbers.json (every plotted number).
 
 transfer, phrase and second_model build from the cards in data/. bands and slope rescore raw readouts, which are not
-in git; download them once into main_experiment/data/ (gitignored), from the repo root:
+in git; download them once into experiments/main_experiment/data/ (gitignored), from the repo root:
 
     python -c "from huggingface_hub import snapshot_download as s; s('CodeReclaimers/spar-steering-gemma-4-31b', \
-        repo_type='dataset', allow_patterns=['steering/results/main_20261204/*'], local_dir='main_experiment/data/hf_main')"
+        repo_type='dataset', allow_patterns=['steering/results/main_20261204/*'], local_dir='experiments/main_experiment/data/hf_main')"
     python -c "from huggingface_hub import snapshot_download as s; s('JaredE-D/spar-bridge-plato', \
-        repo_type='dataset', allow_patterns=['jared_transfer_phi4/*'], local_dir='main_experiment/data/hf_jared')"
+        repo_type='dataset', allow_patterns=['jared_transfer_phi4/*'], local_dir='experiments/main_experiment/data/hf_jared')"
 
 or point SPAR_MAIN_RUN and SPAR_EVALS at copies elsewhere.
 """
@@ -29,11 +29,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-ME = HERE.parent / "main_experiment"
+ME = HERE.parents[1] / "experiments" / "main_experiment"
 DATA = HERE / "data"
 OUT = HERE / "figs"
 
-sys.path.insert(0, str(HERE.parent))  # figstyle/ at the repo root
+sys.path.insert(0, str(HERE.parent))  # report/, which holds figstyle/
 import figstyle as fs  # noqa: E402
 
 sys.path.insert(0, str(ME))

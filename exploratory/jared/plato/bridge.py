@@ -59,10 +59,10 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "prompt_bank"))
-sys.path.insert(0, str(REPO / "steering"))
-sys.path.append(str(REPO / "main_experiment"))     # appended: its damage.py must not shadow anything
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "experiments" / "prompt_bank"))
+sys.path.insert(0, str(REPO / "experiments" / "steering"))
+sys.path.append(str(REPO / "experiments" / "main_experiment"))     # appended: its damage.py must not shadow anything
 import report_card  # noqa: E402
 import steer_horizon  # noqa: E402
 from pbank import local_model  # noqa: E402
@@ -78,8 +78,8 @@ from plato import keys  # noqa: E402
 from plato.extract import forward_states, label_pair  # noqa: E402
 from plato.rotation import map_states  # noqa: E402
 
-BANK = REPO / "prompt_bank" / "data" / "t0_eval_s1"
-CENTROID_BANK = REPO / "prompt_bank" / "data" / "t0_s0"
+BANK = REPO / "experiments" / "prompt_bank" / "data" / "t0_eval_s1"
+CENTROID_BANK = REPO / "experiments" / "prompt_bank" / "data" / "t0_s0"
 TARGETS = [round(-0.2 + 0.1 * k, 1) for k in range(25)]       # steer_horizon.py --absolute: log10(years)
 KEY_FRAC = 1 / 3          # the anchors' depth slot in keys.chat_pairs; the layer itself is stored beside it
 K_SMALL = 9               # §7: nulls per family if the full 19 would not finish

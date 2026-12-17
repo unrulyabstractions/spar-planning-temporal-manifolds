@@ -2,7 +2,7 @@
 # The forward bridge run (BridgeResults.md, 2026-12-06), its nulls completed from 9 to 19 per family: a supplement;
 # the pre-registered verdict stays the K = 9 one (§7 dropped K during the run, before any output was seen).
 # Run by autoresearch/box_genpatch_job.sh, which wraps the job in `timeout` up to the GPU deadline and stops the box:
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
 #               ../plato/box_driver_bridge19.sh /workspace/results/bridge/log19.txt'
 # Beforehand, from ~/SPAR: `just box=bridge19 push bridge19_source` (the forward run's directory as bridge/, and the
 # main run's centroids_m1.npz flat: push skips any path with a `results` component). Steps: copy that directory to

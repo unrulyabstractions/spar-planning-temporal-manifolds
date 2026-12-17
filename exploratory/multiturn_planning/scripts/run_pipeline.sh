@@ -1,7 +1,7 @@
 #!/bin/bash
 # Full run on ONE GPU (Qwen3-14B bf16 ~ 30 GB: a 48 GB card). Every step logs to runs/pipeline.log.
 #
-#   bash multiturn_planning/scripts/run_pipeline.sh          # from the repo root
+#   bash exploratory/multiturn_planning/scripts/run_pipeline.sh          # from the repo root
 #   env: PY, MODEL, BATCH, NAME (run name), SMOKE=1 (15-conversation slice), OVERWRITE=1,
 #        QUICK_EVAL=0 (full analysis here; the default 1 runs a few-minute sanity pass so a rented GPU isn't
 #        kept idle during the CPU-bound analysis; run the full `scripts/evaluate.py` locally afterwards)

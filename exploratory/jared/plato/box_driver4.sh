@@ -2,7 +2,7 @@
 # Plato's Key run 4 (PlatoKeySpec.md §10, pre-registered 2026-12-05): B1 only, Qwen3-8B into five more recipients,
 # text and chat keys. Run by autoresearch/box_genpatch_job.sh, which wraps the whole job in `timeout` up to the GPU
 # deadline (unix seconds, passed on here) and stops the box itself afterwards:
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
 #               ../plato/box_driver4.sh /workspace/results/plato5/log.txt'
 # Every model is downloaded and extracted afresh (about 1-2 min of GPU each in run 3), not uploaded from plato4: the
 # recipients' plato4 folders lack SD.npz, and the six folders hold 15 GB. Weights come from ModelScope, sha256-checked

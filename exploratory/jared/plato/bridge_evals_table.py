@@ -17,7 +17,7 @@ import numpy as np
 from plato.bridge import BRIDGE_NULLS, REPO, report_card
 
 TYPES = ("city_values", "public_health", "coding_agent", "role_fund_manager")
-EVALTYPE = REPO / "prompt_bank" / "data" / "evaltype"
+EVALTYPE = REPO / "experiments" / "prompt_bank" / "data" / "evaltype"
 
 
 def pct(s) -> str:

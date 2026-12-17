@@ -4,7 +4,7 @@ figures/prompt_stats.json.
 Needs pandas + pyarrow (for Alan's and Augusto's parquet files), which none of
 the conda envs has, so run it with uv:
 
-    uv run --no-project --with pandas --with pyarrow python PromptDefinitions/scripts/extract_prompt_stats.py
+    uv run --no-project --with pandas --with pyarrow python design/PromptDefinitions/scripts/extract_prompt_stats.py
 
 The figures themselves (make_figures.py) only need the JSON, numpy and
 matplotlib, so they run on the intel_ai env.
@@ -17,12 +17,12 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]          # spar-planning-temporal-manifolds/
+ROOT = Path(__file__).resolve().parents[3]          # spar-planning-temporal-manifolds/
 SPAR = ROOT.parent
-ALAN = ROOT / "alan" / "data" / "prompts"
-OUT = ROOT / "PromptDefinitions" / "figures" / "prompt_stats.json"
+ALAN = ROOT / "exploratory" / "alan" / "data" / "prompts"
+OUT = ROOT / "design" / "PromptDefinitions" / "figures" / "prompt_stats.json"
 
-sys.path.insert(0, str(ROOT / "jared"))
+sys.path.insert(0, str(ROOT / "exploratory" / "jared"))
 from spar_horizon.full_bank import build_full_prompts  # noqa: E402
 from spar_horizon.prompts import build_prompts  # noqa: E402
 
@@ -46,7 +46,7 @@ def singular(unit):
 
 
 def regime(horizon, near_delay, far_delay):
-    """Same definition as jared/spar_horizon/full_bank.py:284."""
+    """Same definition as exploratory/jared/spar_horizon/full_bank.py:284."""
     if horizon is None or (isinstance(horizon, float) and math.isnan(horizon)):
         return "null"
     if horizon < near_delay:
@@ -129,7 +129,7 @@ def main():
     }
 
     # Augusto: distractor gap log10(D / H) per family.
-    rad = pd.read_parquet(ROOT / "relevance_aware_decoder" / "data" / "prompts_s0.parquet")
+    rad = pd.read_parquet(ROOT / "exploratory" / "relevance_aware_decoder" / "data" / "prompts_s0.parquet")
     dis = rad[rad.condition == "distractor"]
     stats["datasets"]["Augusto distractors (R1)"] = alan_frame_stats(dis)
     stats["distractor_gaps"] = {fam: g.log_gap.round(4).tolist() for fam, g in dis.groupby("family")}

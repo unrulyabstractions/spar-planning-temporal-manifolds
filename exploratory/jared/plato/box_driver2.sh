@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Plato's Key run 3 (PlatoKeySpec.md §9, 2026-12-04): new model families, the chat-anchor key, a second steering
 # target. Run by autoresearch/box_genpatch_job.sh, which passes the GPU deadline (unix seconds) and stops the box:
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 20 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 20 \
 #               ../plato/box_driver2.sh /workspace/results/plato2/log.txt'
 # Downloads (2026-12-04, two Czech hosts): Hugging Face's CDN fell to 0.03-1 MB/s (xet: nothing) while other servers
 # gave 100 MB/s. Weights now come from the same repos on ModelScope, sha256-checked against Hugging Face's own hashes

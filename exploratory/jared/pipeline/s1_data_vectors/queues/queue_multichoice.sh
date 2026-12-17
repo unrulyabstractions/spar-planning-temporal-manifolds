@@ -12,7 +12,7 @@
 # Logs in $OUT/logs/; a rerun skips finished steps, and a stopped e0 step resumes at its first missing chunk.
 # To analyse a stopped run's chunks, run pipeline.s3_analysis.by_label.choice_structure on its run dir by hand. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s choice 'bash pipeline/s1_data_vectors/queues/queue_multichoice.sh; bash'
 #   tmux new -s smoke 'SMOKE=1 bash pipeline/s1_data_vectors/queues/queue_multichoice.sh; bash'
 

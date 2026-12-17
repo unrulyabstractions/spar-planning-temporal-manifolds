@@ -15,7 +15,7 @@
 # SMOKE=1 runs only the plumbing check on the real model: 4 traces of choice4, units 1 and 2 with 128 extra
 # tokens, into $OUT/smoke. Logs in $OUT/logs/. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s budget 'SMOKE=1 bash pipeline/s2_steering/queues/queue_think_budget.sh; bash'     # first
 #   tmux new -s budget 'bash pipeline/s2_steering/queues/queue_think_budget.sh; bash'
 #

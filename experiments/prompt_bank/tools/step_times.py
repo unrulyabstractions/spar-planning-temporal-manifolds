@@ -1,7 +1,7 @@
 """Generation time per prompt and per decoding step, from a run's own records (no GPU, no model).
 
-    uv run --no-project --with numpy --with pandas --with pyarrow python prompt_bank/tools/step_times.py --pilot
-    uv run --no-project --with numpy python prompt_bank/tools/step_times.py --run prompt_bank/runs/<model>__<bank>
+    uv run --no-project --with numpy --with pandas --with pyarrow python experiments/prompt_bank/tools/step_times.py --pilot
+    uv run --no-project --with numpy python experiments/prompt_bank/tools/step_times.py --run experiments/prompt_bank/runs/<model>__<bank>
 
 A batch decodes until its longest reply stops, so a batch's decoding steps = the largest n_generated in it, and
 ms per step = batch seconds / that maximum (prefill is a few steps' worth and is ignored). Seconds per prompt per GPU
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 
 
 def report(name: str, batch_seconds: list[float], batch_max: list[int], batch_size: int, n_gen: np.ndarray,
@@ -48,10 +48,10 @@ def report(name: str, batch_seconds: list[float], batch_max: list[int], batch_si
 
 def pilot() -> None:
     import pandas as pd
-    n = pd.read_parquet(REPO / "alan/runs/gemma-4-31b_think_pilot/index.parquet")["n_generated"].to_numpy()
+    n = pd.read_parquet(REPO / "exploratory/alan/runs/gemma-4-31b_think_pilot/index.parquet")["n_generated"].to_numpy()
     secs, maxes = [], []
     for proc, offset in (("g0", 0), ("g1", 192)):
-        log = (REPO / f"alan/runs/vast_logs_20261017c/gemma-4-31b_think_pilot_{proc}.log").read_text()
+        log = (REPO / f"exploratory/alan/runs/vast_logs_20261017c/gemma-4-31b_think_pilot_{proc}.log").read_text()
         batch = [float(m.group(1)) for m in re.finditer(r"\] batch ([\d.]+)s", log)]
         assert len(batch) == 48, (proc, len(batch))
         secs += batch

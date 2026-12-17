@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end smoke of the steering pipeline on a rented GPU box (vast.ai), one stage at a time:
 #
-#   bash steering/tools/vast_smoke.sh STAGE [STAGE ...]     # from the repository root, on the box
+#   bash experiments/steering/tools/vast_smoke.sh STAGE [STAGE ...]     # from the repository root, on the box
 #
-# Before copying the code to the box, in the git checkout:  (cd prompt_bank && python -m pbank.provenance stamp)
+# Before copying the code to the box, in the git checkout:
+#   (cd experiments/prompt_bank && python -m pbank.provenance stamp)
 # That writes CODE_STAMP.json, which lets every output record its code commit on a box without .git.
 #
 # Stages, in order (each stops the script on failure):

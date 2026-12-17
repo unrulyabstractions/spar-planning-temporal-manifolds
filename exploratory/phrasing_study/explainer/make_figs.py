@@ -2,7 +2,7 @@
 
 Reads the Qwen3-14B run (runs/qwen3-14b_phrasing_s0: the small files, no activations needed) and the CSVs that
 scripts/evaluate.py wrote to results/qwen3-14b_phrasing_s0; writes PNGs to figs/.
-Run from anywhere: python phrasing_study/explainer/make_figs.py
+Run from anywhere: python exploratory/phrasing_study/explainer/make_figs.py
 """
 import sys
 from pathlib import Path

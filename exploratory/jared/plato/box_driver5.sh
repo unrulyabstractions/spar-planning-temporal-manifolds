@@ -3,7 +3,7 @@
 # B1 against 200 random and 200 shuffled keys (plato.steer --b1-only --null-keys 200). Run by
 # autoresearch/box_genpatch_job.sh, which wraps the whole job in `timeout` up to the GPU deadline (unix seconds, passed
 # on here) and stops the box itself afterwards:
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
 #               ../plato/box_driver5.sh /workspace/results/plato6/log.txt'
 # Same structure as box_driver4.sh (run 4): every model is downloaded (ModelScope first, sha256-checked; Hugging Face as
 # the fallback) and extracted afresh; the next model downloads while the current one runs; each is deleted after use;

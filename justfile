@@ -16,14 +16,16 @@
 #
 # Verbs not defined here (up, label, search, doctor, vastai, adopt, services,
 # test) fall through to SPAR/justfile and run from SPAR/, so they work from
-# jared/ and from worktrees too. `just --list` shows only this file's verbs.
+# exploratory/jared/ and from worktrees too. `just --list` shows only this
+# file's verbs.
 
 set fallback := true
 
 # What `push` leaves home: every dotfile and dot-directory (.git, .env, .claude, .venv, shell rc files),
-# caches and results, local smoke outputs, and the sibling projects (alan/, relevance_aware_decoder/,
-# PromptDefinitions/), which jared/ does not import at run time.
-push_excludes := "--exclude '.*' --exclude '__pycache__' --exclude 'results' --exclude '/jared/out/' --exclude '/alan/' --exclude '/relevance_aware_decoder/' --exclude '/PromptDefinitions/'"
+# caches and results, local smoke outputs, and the sibling projects (exploratory/alan/,
+# exploratory/relevance_aware_decoder/, design/PromptDefinitions/), which exploratory/jared/ does not
+# import at run time.
+push_excludes := "--exclude '.*' --exclude '__pycache__' --exclude 'results' --exclude '/exploratory/jared/out/' --exclude '/exploratory/alan/' --exclude '/exploratory/relevance_aware_decoder/' --exclude '/design/PromptDefinitions/'"
 
 # SPAR/ is the nearest ancestor holding infra/vast.sh: the parent of the main
 # checkout, or several levels up from a worktree under .claude/worktrees/.
@@ -52,8 +54,8 @@ tunnel PORT="":
     @{{vast}} tunnel {{PORT}}
 
 # Ship this checkout to /workspace/SPAR/spar-planning-temporal-manifolds/ on the
-# box, then install jared/requirements.txt into the image's python. Local
-# outputs (out/) stay home.
+# box, then install exploratory/jared/requirements.txt into the image's python.
+# Local outputs (out/) stay home.
 push:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -61,10 +63,10 @@ push:
     rsh="$({{vast}} rsh)"
     rsync -avz --mkpath {{push_excludes}} \
       -e "$rsh" {{quote(justfile_directory() + "/")}} "root@$host:{{box_project}}/"
-    echo ">> installing jared/requirements.txt on the box"
+    echo ">> installing exploratory/jared/requirements.txt on the box"
     # Pin the image's torch so nothing in requirements can upgrade it and break CUDA
     # (as provision.sh does). A no-op in seconds when everything is already installed.
-    {{vast}} ssh 'cd {{box_project}}/jared && \
+    {{vast}} ssh 'cd {{box_project}}/exploratory/jared && \
       /venv/main/bin/python -m pip install -q -r requirements.txt \
         "torch==$(/venv/main/bin/python -c "import torch; print(torch.__version__)")"'
 

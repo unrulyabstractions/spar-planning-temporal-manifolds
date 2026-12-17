@@ -1,12 +1,13 @@
 """What upload_hf.py and upload_gcs.py share: which files go up, under which names, with which checksums.
 
-Destination names mirror the repository: a file at <repo>/steering/methods/X/method.json is uploaded as
-<prefix>/steering/methods/X/method.json, so a download unpacked at a checkout's root sits where the code expects it.
+Destination names mirror the repository's experiments/ folder: a file at
+<repo>/experiments/steering/methods/X/method.json is uploaded as <prefix>/steering/methods/X/method.json, so a download
+unpacked in a checkout's experiments/ sits where the code expects it.
 Every upload also carries <prefix>/SHA256SUMS (one "sha256  path" line per file, paths relative to <prefix>), so a
 download is checked with `cd <download>/<prefix> && sha256sum -c SHA256SUMS`.
 
 Refused, so that an upload can't publish what it shouldn't:
-  * paths outside --root (default: the repository root);
+  * paths outside --root (default: experiments/);
   * files that look like credentials: names starting with ".env", ending in .pem / .key / .p12, or containing
     "credential", "secret" or "token"; anything inside a .git directory;
   * symbolic links (their target may lie anywhere).
@@ -19,7 +20,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+UPLOAD_ROOT = Path(__file__).resolve().parents[2]   # experiments/
 SECRET_NAME = re.compile(r"^\.env|\.(pem|key|p12)$|credential|secret|token", re.IGNORECASE)
 
 
@@ -39,7 +40,7 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-def collect(paths: list[Path], root: Path = REPO_ROOT) -> list[UploadFile]:
+def collect(paths: list[Path], root: Path = UPLOAD_ROOT) -> list[UploadFile]:
     """Every file under `paths` (files or directories), named by its path relative to `root`; refuses as above."""
     root = Path(root).resolve()
     files: dict[str, UploadFile] = {}

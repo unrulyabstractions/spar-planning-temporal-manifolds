@@ -1,6 +1,6 @@
 """Draw the figures for 01_prompt_types.md from figures/prompt_stats.json.
 
-    ~/miniconda3/envs/intel_ai/bin/python PromptDefinitions/scripts/make_figures.py
+    ~/miniconda3/envs/intel_ai/bin/python design/PromptDefinitions/scripts/make_figures.py
 
 Regenerate the JSON first with extract_prompt_stats.py if the prompt banks change.
 """

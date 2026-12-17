@@ -2,7 +2,7 @@
 
 Reads only ../results/qwen3-14b_relevance_s0/ and ../data/prompts_s0.parquet (both in git or regenerable),
 writes PNGs to figs/. figs/pull_metrics.png is a static illustration and is not regenerated here.
-Run from anywhere:  python relevance_aware_decoder/explainer/make_figs.py
+Run from anywhere:  python exploratory/relevance_aware_decoder/explainer/make_figs.py
 """
 from pathlib import Path
 

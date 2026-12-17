@@ -2,7 +2,7 @@
 # The main run's centroid protocol (steering/steer_horizon.py, layer 20, tag m1) on eval-type banks, one type after
 # another, on one rented 80 GB GPU (EVALTYPE_PLAN.md). Run by box_job.sh, which wraps it in `timeout` up to the GPU
 # deadline (unix seconds, passed on here) and stops the box afterwards:
-#   bash main_experiment/evaltype/box_job.sh <instance> <gpu deadline> <hard stop>
+#   bash experiments/main_experiment/evaltype/box_job.sh <instance> <gpu deadline> <hard stop>
 # Steps leave markers in $RES/done, so a relaunch skips what finished. A type starts only if its projected run time
 # (the last finished type's wall time, scaled by mean prompt length) ends before the deadline; otherwise the next type
 # in priority order that fits is tried. DRY_RUN=1 prints the commands instead.
@@ -11,7 +11,7 @@
 # --extra-arms and --controls recomputes the unit-dependent arms (text, own, moveto) and skips the rest.
 set -uo pipefail
 DEADLINE=${1:?gpu deadline (unix seconds)}
-REPO=$(cd "$(dirname "$0")/../.." && pwd)                 # the pushed checkout
+REPO=$(cd "$(dirname "$0")/../.." && pwd)                 # experiments/ in the pushed checkout
 RES=${EVALTYPE_RES:-/workspace/results/evals}
 MODEL=${EVALTYPE_MODEL_DIR:-/workspace/models/gemma-4-31B-it}
 TYPES=${EVALTYPE_TYPES:-"city_values public_health coding_agent role_fund_manager"}

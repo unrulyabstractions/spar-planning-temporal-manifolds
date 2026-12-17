@@ -9,7 +9,7 @@
 # With one GPU the four run in order. Logs in $OUT/logs/; a rerun skips
 # finished steps. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s rest 'bash pipeline/s1_data_vectors/queues/queue_14b_rest.sh; bash'
 
 set -u

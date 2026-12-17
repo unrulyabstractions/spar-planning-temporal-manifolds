@@ -3,7 +3,7 @@
 Reads ../results/qwen3-14b_mtp_s0/ (in git) and ../runs/qwen3-14b_mtp_s0/ (not in git: the capture, on Hugging Face as
 anicola/ptm-multiturn-planning-qwen3-14b, same layout; the behavior and PCA figures need its index.parquet and
 activation shards). Writes PNGs to figs/.
-Run from anywhere:  python multiturn_planning/explainer/make_figs.py
+Run from anywhere:  python exploratory/multiturn_planning/explainer/make_figs.py
 """
 import sys
 from pathlib import Path

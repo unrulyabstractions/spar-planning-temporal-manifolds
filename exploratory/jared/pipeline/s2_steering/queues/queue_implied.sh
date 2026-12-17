@@ -12,7 +12,7 @@
 # resumes inside a module. Logs in $OUT/logs/. Does not stop the box. The whole run is meant to fit ~4 h of
 # one RTX 4090; M1 alone is ~1.8 h. To stop early, kill the queue after any module: the summary is current.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s implied 'bash pipeline/s2_steering/queues/queue_implied.sh; bash'
 #
 # Watch: tail -f /workspace/results/horizon/logs/queue_implied.log

@@ -5,7 +5,7 @@ prints are checked against the numbers quoted in steering/README.md (choice 1 an
 (a made-up curve), showing what the two curve edits do.
 
 Run from the repository root:
-    uv run --no-project --with numpy --with matplotlib python extraction_design/explainer/make_figs.py
+    uv run --no-project --with numpy --with matplotlib python design/extraction_design/explainer/make_figs.py
 """
 import json
 from collections import Counter
@@ -19,7 +19,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "figs"
 OUT.mkdir(exist_ok=True)
-BANK = HERE.parents[1] / "prompt_bank" / "data" / "t0_s0" / "prompts.jsonl"
+BANK = HERE.parents[2] / "experiments" / "prompt_bank" / "data" / "t0_s0" / "prompts.jsonl"
 DAYS_PER_YEAR = 365.25
 
 # Same palette and style as evaluation_design/explainer/make_figs.py, so the two pages read as one set.

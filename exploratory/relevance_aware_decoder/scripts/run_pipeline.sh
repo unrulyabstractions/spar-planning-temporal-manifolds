@@ -2,7 +2,7 @@
 # Full experiment on ONE GPU with >= 40 GB (Qwen3-14B in bf16 is ~30 GB). Written for a rented vast.ai
 # instance, but runs anywhere with the Python deps installed. Every step logs to runs/pipeline.log.
 #
-#   bash relevance_aware_decoder/scripts/run_pipeline.sh            # from the repo root
+#   bash exploratory/relevance_aware_decoder/scripts/run_pipeline.sh            # from the repo root
 #   env: PY (python), MODEL, BATCH, SEED (re-draws distractors only), LAYERS (evaluation sweep; also the exported
 #        subset unless SUBSET_LAYERS is set), SMOKE=1 (small prompt slice), OVERWRITE=1 (replace an existing run),
 #        EXTRA_CAPTURE_ARGS (e.g. "--split 19" on Alan's 2-GPU machine)

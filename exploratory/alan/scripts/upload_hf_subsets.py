@@ -34,7 +34,7 @@ tags: [interpretability, activations, time-horizon, qwen3]
 Companion data for Alan's SPAR Fall 2026 project (mentors: Ian Rios-Sialer, Justin Shenk, Shantanu
 Darveshi), extending *Temporal Concepts and their Shape in Large Language Models* (arXiv:2606.05194).
 Code and results: snapshot commit `{commit}` of `CodeReclaimers/SPAR-2026` (shared via the SPAR
-repo `unrulyabstractions/spar-planning-temporal-manifolds`, folder `alan/`).
+repo `unrulyabstractions/spar-planning-temporal-manifolds`, folder `exploratory/alan/`).
 
 ## Contents
 

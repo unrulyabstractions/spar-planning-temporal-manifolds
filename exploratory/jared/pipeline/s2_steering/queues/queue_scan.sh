@@ -16,7 +16,7 @@
 # The prompts file (steering/phrase_prompts_Qwen3-8B.json) ships with `just push`. Logs in $OUT/logs/; a
 # rerun skips finished work. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s scan 'bash pipeline/s2_steering/queues/queue_scan.sh; bash'
 #
 # Watch: tail -f /workspace/results/horizon/logs/queue_scan.log

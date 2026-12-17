@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Plato's Key box run (PlatoKeySpec.md §7b), in priority order. Run by autoresearch/box_genpatch_job.sh, which passes
 # the GPU deadline (unix seconds) and stops the box afterwards:
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
 #               ../plato/box_driver.sh /workspace/results/plato/log.txt'
 # Run 1 (2026-12-03) filled the 150 GB disk by prefetching every extra model while Gemma 4 was still cached, so the
 # extras now download one at a time, just before use, and each is deleted after (drop logs what it freed).

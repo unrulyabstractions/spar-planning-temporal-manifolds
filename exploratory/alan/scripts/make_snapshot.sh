@@ -1,6 +1,6 @@
 #!/bin/bash
 # Assemble a self-consistent snapshot of this repo's code, prompt datasets, run indices, figures and
-# result tables into DEST (e.g. ~/spar-planning-temporal-manifolds/alan). Copies code from the
+# result tables into DEST (e.g. ~/spar-planning-temporal-manifolds/exploratory/alan). Copies code from the
 # committed tree (git archive HEAD), never from the working tree, and refuses to run on a dirty tree.
 # Full activations (runs/*/acts_????.safetensors, ~14 GB per run) are NOT copied unless --with-acts RUN is
 # given; compact subsets written by scripts/export_subset.py (subset.json + acts_subset_*) ARE copied.

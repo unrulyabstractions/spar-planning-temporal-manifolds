@@ -5,7 +5,7 @@ Reads three choice runs from the shared repo (small files only, no activations):
   qwen3-14b_choice_r2    Qwen3-14B, readout v2 (summed over " " and " **"), 2026-10-12
   qwen3-32b_choice_r2    Qwen3-32B, readout v2, 2026-10-12
 and the CSVs scripts/evaluate.py wrote to results/<run>; writes PNGs and a summary CSV to figs/.
-Run from anywhere: python phrasing_study/explainer-32b/make_figs.py
+Run from anywhere: python exploratory/phrasing_study/explainer-32b/make_figs.py
 """
 import sys
 from pathlib import Path

@@ -2,12 +2,12 @@
 # The main run's protocol (RULES_DRAFT.md v3, main_20261204) on microsoft/phi-4, on one rented 80 GB GPU
 # (CROSSMODEL_PLAN.md). Adapted from main_experiment/evaltype/box_driver.sh. Run by box_job.sh, which wraps it in
 # `timeout` up to the GPU deadline (unix seconds, passed on here) and stops the box afterwards:
-#   bash main_experiment/crossmodel/box_job.sh <instance> <gpu deadline> <hard stop>
+#   bash experiments/main_experiment/crossmodel/box_job.sh <instance> <gpu deadline> <hard stop>
 # Steps leave markers in $RES/done, so a relaunch skips what finished. Exit 3: G1 failed on t0_s0 (no main stage);
 # exit 4: the main stage's projected time does not fit before the deadline. DRY_RUN=1 prints the commands instead.
 set -uo pipefail
 DEADLINE=${1:?gpu deadline (unix seconds)}
-REPO=$(cd "$(dirname "$0")/../.." && pwd)                 # the pushed checkout
+REPO=$(cd "$(dirname "$0")/../.." && pwd)                 # experiments/ in the pushed checkout
 RES=${XMODEL_RES:-/workspace/results/phi4}
 MODEL=microsoft/phi-4
 REVISION=2db69c1c3e91a05d2c64a3185acfbaf36f744e25          # Hugging Face's main on 2026-12-08

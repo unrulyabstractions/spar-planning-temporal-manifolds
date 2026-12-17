@@ -6,7 +6,7 @@
 # L22 job first, then joins E10. Logs in $OUT/logs/; a rerun skips finished work.
 # Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s queue 'bash pipeline/s1_data_vectors/queues/queue.sh; bash'
 #
 # Watch: tail -f /workspace/results/horizon/logs/queue.log

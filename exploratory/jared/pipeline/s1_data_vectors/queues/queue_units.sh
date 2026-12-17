@@ -6,7 +6,7 @@
 # With one GPU the two run in order. Logs in $OUT/logs/; a rerun skips finished
 # steps. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s units 'bash pipeline/s1_data_vectors/queues/queue_units.sh; bash'
 #   tmux new -s fill 'BANK=fill bash pipeline/s1_data_vectors/queues/queue_units.sh; bash'
 

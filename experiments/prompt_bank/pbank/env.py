@@ -14,7 +14,7 @@ from typing import Optional
 
 from .provenance import PACKAGE_DIR
 
-ENV_FILE_LOCATIONS = (PACKAGE_DIR / ".env", PACKAGE_DIR.parent / ".env")
+ENV_FILE_LOCATIONS = (PACKAGE_DIR / ".env", PACKAGE_DIR.parents[1] / ".env")
 
 
 def load_env_file(locations: tuple[Path, ...] = ENV_FILE_LOCATIONS) -> Optional[Path]:

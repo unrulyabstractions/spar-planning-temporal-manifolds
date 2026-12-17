@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from upload_common import REPO_ROOT, collect, sha256sums, summary  # noqa: E402
+from upload_common import UPLOAD_ROOT, collect, sha256sums, summary  # noqa: E402
 
 BATCH_BYTES = 1 << 30
 
@@ -40,7 +40,7 @@ def remote_matches(info, local: Path, sha256: str) -> bool:
 def main(argv: list[str] | None = None, api=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("paths", nargs="+", type=Path, help="files or directories to upload")
-    p.add_argument("--root", type=Path, default=REPO_ROOT, help="destination names are paths relative to this")
+    p.add_argument("--root", type=Path, default=UPLOAD_ROOT, help="destination names are paths relative to this")
     p.add_argument("--upload", action="store_true", help="actually upload (default: dry run)")
     p.add_argument("--repo-id", help="ORG/NAME (required with --upload)")
     p.add_argument("--prefix", default="", help="path inside the repo to upload under (default: its root)")

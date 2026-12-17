@@ -4,7 +4,7 @@
 # items of four eval-type banks in turn (city_values, public_health, coding_agent, role_fund_manager). No Qwen work.
 # Run by autoresearch/box_genpatch_job.sh, which wraps the job in `timeout` up to the GPU deadline (unix seconds, passed
 # on here) and stops the box itself afterwards:
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 20 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 20 \
 #               ../plato/box_driver_bridge_evals.sh /workspace/results/bridge_evals/log.txt'
 # The forward run's files are pushed beforehand into $SOURCE_DIR (qwen/, gemma/) and checked against their sha256 here.
 # Per type: preflight (the unit is the last horizon token of every rewrite), the recipient step, the score. Type i may
@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."                       # jared/
 P=${BRIDGE_PYTHON:-/venv/main/bin/python}
 OUT=${BRIDGE_OUT:-/workspace/results/bridge_evals}
 MODELS=${BRIDGE_MODELS:-/workspace/models}
-SOURCE_DIR=${BRIDGE_SOURCE_DIR:-$(cd .. && pwd)/bridge_evals_source}
+SOURCE_DIR=${BRIDGE_SOURCE_DIR:-$(cd ../.. && pwd)/bridge_evals_source}
 case "$(basename "$OUT")" in
     bridge_evals*) ;;
     *) echo "refusing to write into $OUT: not an eval-type bridge results directory (earlier runs' results stay as they are)"; exit 2;;
@@ -27,7 +27,7 @@ export HF_HOME=${HF_HOME:-/workspace/hf_plato} HF_HUB_DISABLE_XET=1 HF_HUB_DOWNL
 mkdir -p "$OUT/fetched" "$OUT/done" "$OUT/logs" "$MODELS"
 RECIPIENT=google/gemma-4-31B-it
 TYPES=(city_values public_health coding_agent role_fund_manager)
-BANKS=$(cd .. && pwd)/prompt_bank/data/evaltype
+BANKS=$(cd ../.. && pwd)/experiments/prompt_bank/data/evaltype
 TAG=q8; EXP=pk; LAYER=20; SOURCE_LAYER=12; NULLS=19
 # Minutes a type needs at the least (§7's 9 nulls per family): the forward run's A100 rates scaled to 160 items
 # (~125 min), plus the score and slack.

@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "steering"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "experiments" / "steering"))
 from steer.layers import capture, n_layers  # noqa: E402
 
 from plato import inputs  # noqa: E402

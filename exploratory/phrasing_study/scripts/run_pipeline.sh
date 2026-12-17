@@ -1,7 +1,7 @@
 #!/bin/bash
 # Full phrasing-study run on ONE GPU (Qwen3-14B bf16 ~ 30 GB: a 48 GB card). Every step logs to runs/pipeline.log.
 #
-#   bash phrasing_study/scripts/run_pipeline.sh          # from the repo root
+#   bash exploratory/phrasing_study/scripts/run_pipeline.sh          # from the repo root
 #   env: PY, MODEL, BATCH (choice forward batch, 16), GEN_BATCH (generation batch, 16), NAME (run name),
 #        PROTOCOLS (choice,state,multiturn; e.g. PROTOCOLS=choice for the single-choice part only),
 #        SMOKE_FIRST=1 (default: a small slice of every protocol first, with sanity gates; 0 skips it),

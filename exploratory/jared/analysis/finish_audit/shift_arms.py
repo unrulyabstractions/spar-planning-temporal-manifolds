@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "main_experiment"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "experiments" / "main_experiment"))
 from report_card import Run, Scorer, Stat  # noqa: E402
 
 MARGIN = 0.2

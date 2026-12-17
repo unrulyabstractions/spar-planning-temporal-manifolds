@@ -4,7 +4,7 @@
 # on Qwen3-8B, phi-4 and Mistral-7B-Instruct-v0.3 (in that order), each at round(n_layers / 3). No Gemma GPU work.
 # Run by autoresearch/box_genpatch_job.sh, which wraps the job in `timeout` up to the GPU deadline (unix seconds, passed
 # on here) and stops the box itself afterwards:
-#   bash -l -c 'bash jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
+#   bash -l -c 'bash exploratory/jared/autoresearch/box_genpatch_job.sh <instance> <gpu deadline> <hard stop> 10 \
 #               ../plato/box_driver_bridge_rev.sh /workspace/results/bridge_rev/log.txt'
 # The two source files are pushed beforehand into $SOURCE_DIR and checked against the forward run's sha256 here.
 # Per recipient: wait for its download (the next one downloads meanwhile), preflight its tokenizer (" years" last, the

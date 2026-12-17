@@ -10,7 +10,7 @@
 #   3. summary     patch_summary.py: patch_summary.txt (a screen, no significance claim)
 # Logs in $OUT/logs/; a rerun skips finished work. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s patch 'bash pipeline/s2_steering/queues/queue_patch.sh; bash'
 #
 # Watch: tail -f /workspace/results/horizon/logs/queue_patch.log

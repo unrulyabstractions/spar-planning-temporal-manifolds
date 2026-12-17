@@ -17,7 +17,7 @@ from plato.rotation import map_states
 from test_plato import GEMMA, QWEN, from_cache, tiny_model
 
 LIMIT, CENTROID_PROMPTS, LAYER = 6, 4, 2           # 6 items (3 pairs), 4 centroid prompts, layer 2 of 6
-EVAL_BANK = bridge.REPO / "prompt_bank" / "data" / "evaltype" / "city_values"     # BridgeEvalsSpec.md
+EVAL_BANK = bridge.REPO / "experiments" / "prompt_bank" / "data" / "evaltype" / "city_values"     # BridgeEvalsSpec.md
 
 
 # --- pieces --------------------------------------------------------------------------------------------------
@@ -577,7 +577,7 @@ def test_evals_driver_dry_run_steps_and_resume(tmp_path):
     assert first.returncode == 0, first.stdout + first.stderr
     assert evals_steps(first.stdout) == [(step, t) for t in EVAL_TYPES for step in ("preflight", "recipient", "score")]
     dry, src, models = first.stdout, tmp_path / "src", tmp_path / "models"
-    banks = bridge.REPO / "prompt_bank" / "data" / "evaltype"
+    banks = bridge.REPO / "experiments" / "prompt_bank" / "data" / "evaltype"
     for t in EVAL_TYPES:
         assert (f"preflight --tokenizer {models}/gemma-4-31B-it --out {out}/{t} --bank {banks}/{t} --split transfer"
                 in dry)

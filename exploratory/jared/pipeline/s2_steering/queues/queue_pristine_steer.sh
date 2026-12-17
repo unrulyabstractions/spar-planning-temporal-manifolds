@@ -11,7 +11,7 @@
 # time, so they share the work without a fixed split. Logs in $OUT/logs/; a rerun skips
 # finished work. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   tmux new -s steer 'bash pipeline/s2_steering/queues/queue_pristine_steer.sh; bash'
 #
 # Watch: tail -f /workspace/results/horizon/logs/queue_pristine_steer.log

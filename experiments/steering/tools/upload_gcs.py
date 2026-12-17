@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from upload_common import REPO_ROOT, collect, sha256sums, summary  # noqa: E402
+from upload_common import UPLOAD_ROOT, collect, sha256sums, summary  # noqa: E402
 
 
 def rclone_base(key: str | None) -> list[str]:
@@ -31,7 +31,7 @@ def rclone_base(key: str | None) -> list[str]:
 def main(argv: list[str] | None = None, remote_prefix: str = ":gcs:") -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("paths", nargs="+", type=Path, help="files or directories to upload")
-    p.add_argument("--root", type=Path, default=REPO_ROOT, help="destination names are paths relative to this")
+    p.add_argument("--root", type=Path, default=UPLOAD_ROOT, help="destination names are paths relative to this")
     p.add_argument("--upload", action="store_true", help="actually upload (default: dry run)")
     p.add_argument("--dest", help="BUCKET/PREFIX (required with --upload)")
     p.add_argument("--key", default=os.environ.get("GCS_KEY"), help="service-account key file (default: $GCS_KEY)")

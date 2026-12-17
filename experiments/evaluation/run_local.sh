@@ -2,8 +2,8 @@
 # The whole loop on one local GPU: baseline -> extract -> fit -> bundle -> hook gate -> shared draws -> replay
 # evaluation -> generation check -> report card. Every stage skips what already exists, so a rerun resumes.
 #
-#   evaluation/run_local.sh                         # defaults below
-#   THINK=1 CAP=4096 BATCH=4 TAG=think evaluation/run_local.sh
+#   experiments/evaluation/run_local.sh                         # defaults below
+#   THINK=1 CAP=4096 BATCH=4 TAG=think experiments/evaluation/run_local.sh
 #
 # Settings (environment): MODEL, LAYER, THINK (0/1), CAP (max new tokens), BATCH, TAG (run name suffix), K (draws per
 # null family), PY (python), STAGES (which runner stages), GEN_PAIRS, GEN_SAMPLES (generation-check passes on a
@@ -36,7 +36,7 @@ SITE=${SITE:-label}
 # otherwise; every positive result fitted this way, e.g. jared/autoresearch/box_think_steer5.sh:54)
 FIT_NAME=${FIT_NAME:-reserved_nonone}
 STAGES=${STAGES:-"items calibrate n6 replay gencheck"}
-PY=${PY:-$(cd "$(dirname "$0")/.." && pwd)/../PTM_workspace/ptm_env/bin/python}
+PY=${PY:-$(cd "$(dirname "$0")/../.." && pwd)/../PTM_workspace/ptm_env/bin/python}
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SHORT=${MODEL##*/}

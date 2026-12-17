@@ -8,7 +8,7 @@
 # With one GPU the same steps run in order. Logs in $OUT/logs/; a rerun skips
 # finished steps. Does not stop the box.
 #
-#   cd /workspace/SPAR/spar-planning-temporal-manifolds/jared
+#   cd /workspace/SPAR/spar-planning-temporal-manifolds/exploratory/jared
 #   SMOKE=1 bash pipeline/s1_data_vectors/queues/queue_14b.sh          # 6 prompts into $OUT/smoke_14b/, to time it and check shapes
 #   tmux new -s queue 'bash pipeline/s1_data_vectors/queues/queue_14b.sh; bash'
 #

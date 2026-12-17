@@ -1,7 +1,7 @@
 """Download the tokenizer and config files (no weights) that tests/test_plato.py and tests/test_bridge.py load with
 local_files_only=True, into the HuggingFace cache. Needs network; run once per machine:
 
-    python jared/tests/cache_tokenizers.py
+    python exploratory/jared/tests/cache_tokenizers.py
 
 A repo that refuses the download (401/403) is gated: accept its terms on huggingface.co and log in (`hf auth login`).
 """
