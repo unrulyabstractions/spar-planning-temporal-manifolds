@@ -14,6 +14,7 @@ horizon the model acts on by writing a point of the manifold into its activation
 | --- | --- |
 | Ian Rios-Sialer | iansebas@umich.edu |
 | Shantanu Darveshi | shantanu.darveshi@gmail.com |
+| Justin Shenk | shenk.justin@gmail.com |
 
 **Mentees**
 
@@ -28,10 +29,13 @@ horizon the model acts on by writing a point of the manifold into its activation
 
 The method is **temporal centroid steering**. In Gemma 4 31B, the stated horizon is held at the unit token " years"
 at layer 20. We replace that activation with the mean activation of many prompts that state the target horizon. The
-criteria were fixed before the results were seen ([`experiments/main_experiment/RULES_DRAFT.md`](experiments/main_experiment/RULES_DRAFT.md)).
+criteria were pre-registered: [the rules](experiments/main_experiment/RULES_DRAFT.md) (v3) were frozen in commit
+`6e094ab` on 2026-12-04, while the run was going and before anyone had seen its output, and are unchanged since. The
+file keeps its working name, `RULES_DRAFT.md`, because the final report and the report cards cite it.
 
 - **It sets the horizon.** 90.5% of choices follow the target, against 51.8% without intervention (pre-registered
-  gain +38.6 points [33.4, 43.9]). That matches patching each prompt with its own counterfactual activation and
+  gain +38.6 points [33.4, 43.9]; 200 test prompts, 2968 prompt-target pairs, intervals bootstrapped over prompt
+  pairs). That matches patching each prompt with its own counterfactual activation and
   beats size-matched random and shuffled controls. It does not bias choices towards the delayed option, and it
   extends to horizons left out of the centroids.
 - **Following the curve matters.** It beats linear steering along contrastive (CAA) and probe directions, and it
@@ -45,9 +49,20 @@ criteria were fixed before the results were seen ([`experiments/main_experiment/
 Scope: two-option choices with a horizon stated in years, thinking off. Horizons the model has to infer, and
 monitoring, are future work. See the report's Discussion.
 
+## Reproduce
+
+- **Score the main run** (about a second; needs numpy and `huggingface_hub`): download the run's outputs from Hugging Face (33 MB, checksummed)
+  and run `report_card.py`. The commands are in
+  [`experiments/main_experiment/README.md`](experiments/main_experiment/README.md#reproduce-the-headline-card); the card
+  comes out identical to the committed [`reports/main_20261204.md`](experiments/main_experiment/reports/main_20261204.md).
+- **Rerun the model**: one 80 GB GPU (H100) for an estimated 4 hours, with `experiments/steering/steer_horizon.py`. The
+  exact command and its inputs are §0 of the rules.
+
 ## Repository map
 
-Each folder has its own README.
+To check the headline result, read the final report, then `experiments/main_experiment/` (rules, report cards, results
+page) and `experiments/steering/` (the code). `exploratory/` holds earlier and side studies; the headline result does
+not depend on it.
 
 **`report/`**: the write-ups.
 - `final_report/`: the final report, as a PDF and its LaTeX source.
