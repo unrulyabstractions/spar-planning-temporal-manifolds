@@ -1,0 +1,2 @@
+# make_figs.py also writes PDFs for LaTeX; the report keeps its own copies in report/final_report/latex/figs/
+figs/*.pdf

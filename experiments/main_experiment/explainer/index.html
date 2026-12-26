@@ -320,7 +320,7 @@ td.num { padding-right: 28px; }
   </div>
   <figure>
     <div class="plate"><img src="figs/fig_patch_layers.png" alt="Donor patch follow rate by layer for all horizon tokens, the number's tokens, and the last token"></div>
-    <figcaption>114 prompts where the mirror and the original read differently. Black: patch all horizon tokens (every layer). Yellow: only the number's tokens. Blue: only <code>" years"</code> (every 4th layer, plus 31 and 32).</figcaption>
+    <figcaption>114 prompts where the mirror and the original read differently. Black: patch all horizon tokens (every layer). Dark grey: only the number's tokens. Indigo: only <code>" years"</code> (every 4th layer, plus 31 and 32).</figcaption>
   </figure>
   <div class="readings">
     <div class="reading"><h3>How to read it</h3><p>100% means the swapped tokens carry everything the model uses to decide; 0% means the decision no longer reads them at that layer, because the information has already moved on to later positions.</p></div>
@@ -377,7 +377,7 @@ td.num { padding-right: 28px; }
     <figcaption>Follow rate by distance from the boundary (counted pairs per bin: 532, 532, 752, 644, 452), 95% pair-bootstrap intervals.</figcaption>
   </figure>
   <div class="readings">
-    <div class="reading"><h3>How to read it</h3><p>The text rewrite (purple) is a near-step: the model switches within ~0.1 decades. The curve (blue) is almost as sharp. The line (orange) is a ramp: it climbs over about a decade, from 29% far at −0.5 to 71% at +0.3, and only catches up around +0.7.</p></div>
+    <div class="reading"><h3>How to read it</h3><p>The text rewrite (dark green) is a near-step: the model switches within ~0.1 decades. The curve (indigo) is almost as sharp. The line (red) is a ramp: it climbs over about a decade, from 29% far at −0.5 to 71% at +0.3, and only catches up around +0.7.</p></div>
     <div class="reading"><h3>What it shows</h3><p>Within 0.2–0.4 decades of the boundary: text 91.4%, curve 83.8%, line 62.4%. At 0.6–0.9: 90.0 / 90.3 / 86.8. Beyond 0.9: all 94–97%. The line knows which way to push and roughly how far, but it can't place the model precisely; the curve can.</p></div>
     <div class="reading"><h3>Why the line blurs</h3><p>The curve is far from straight: a line through the 25 centroids explains only 38% of their spread (the first principal component alone: 39%). Writing the line's point lands 14–34 units off the centroid, enough to blur a decision that hinges on a fraction of a decade.</p></div>
   </div>

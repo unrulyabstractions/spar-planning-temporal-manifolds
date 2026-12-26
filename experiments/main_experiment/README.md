@@ -38,7 +38,7 @@ takes one 80 GB GPU (H100) for an estimated 4 hours; the exact command is §0 of
 | `fetch_alan_data.sh` | Copies Alan's earlier result files from his branch into `data/alan/` (git-ignored), for the check below |
 | `reports/` | Report cards: the main run (`main_20261204*.md`), phi-4 (`phi4_m1_L12*.md`), eval types (`evaltype_*.md`), and the checks on Alan's earlier data (`gemma_9a_L20.md` and others, `sample_size.md`) |
 | `test_*.py` | 27 tests, plus 2 that need `data/alan/` and are skipped without it (one reproduces Alan's layer-20 numbers) |
-| `explainer/` | Results page of the main run (open `explainer/index.html` in a browser): verdicts, where the horizon is held, curve vs line near the boundary, what the edited model says; `make_figs.py` redraws every figure |
+| `explainer/` | Results page of the main run (open `explainer/index.html` in a browser): verdicts, where the horizon is held, curve vs line near the boundary, what the edited model says; `make_figs.py` redraws every figure, as PDF (report) and 300-dpi PNG, in the shared style (`../../report/figstyle/STYLE.md`); draft report captions in `explainer/figs/captions.md` |
 
 Checking the scorer against Alan's earlier data (fetched from his branch, so `data/alan/` exists only after
 `fetch_alan_data.sh`):
