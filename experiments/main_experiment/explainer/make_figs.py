@@ -2,8 +2,12 @@
 
 Reads Alan's main run (Gemma 4 31B, thinking off, 2026-12-04) from ../data/hf_main (download: see index.html,
 "Reproduce") and the report cards in ../reports, scored with the frozen rules (RULES_DRAFT.md v3). Uses
-report_card.py's Run/Scorer, so every share is defined exactly as in the card. Writes PNGs, numbers.json and
-examples.json to figs/. Run from anywhere: python make_figs.py
+report_card.py's Run/Scorer, so every share is defined exactly as in the card. Writes each figure as PDF (for LaTeX)
+and 300-dpi PNG (for the page), plus numbers.json and examples.json, to figs/. Run from anywhere: python make_figs.py
+
+Style: ../../../report/figstyle (STYLE.md). Figures are drawn at their printed width: 6.5 in for the report's main text
+(patch layers, arms, psychometric, distance), 5.5 in for the appendix (the rest). No titles: the messages are in
+figs/captions.md.
 """
 import json
 import re
@@ -21,19 +25,14 @@ REP = ME / "reports"
 OUT = Path(__file__).resolve().parent / "figs"
 OUT.mkdir(exist_ok=True)
 sys.path.insert(0, str(ME))
+# the shared figure style lives with the report: report/figstyle
+sys.path.insert(0, str(ME.parent.parent / "report"))
 import report_card as rc  # noqa: E402
+import figstyle as fs  # noqa: E402
 
-INK, MUTED, RULE = "#1A242D", "#56636E", "#D6DDE2"
-# reference categorical palette (dataviz skill), assigned by family, fixed order
-C = {"centroid": "#257de0", "line": "#f47230", "patch": "#00b894", "fitted": "#f2a600", "text": "#6a4ce2",
-     "none": "#8a949c", "null": "#c3cad0"}
-plt.rcParams.update({
-    "font.family": "DejaVu Sans", "font.size": 10.5, "text.color": INK, "axes.labelcolor": INK,
-    "axes.edgecolor": RULE, "axes.linewidth": 1, "xtick.color": MUTED, "ytick.color": MUTED,
-    "xtick.major.size": 0, "ytick.major.size": 0, "axes.grid": True, "grid.color": RULE, "grid.linewidth": 0.8,
-    "axes.spines.top": False, "axes.spines.right": False, "figure.facecolor": "white", "axes.facecolor": "white",
-    "savefig.dpi": 160, "savefig.bbox": "tight", "legend.frameon": False,
-})
+fs.use()
+C = fs.COLOR
+SMALL = fs.SMALL_PT
 
 card = json.loads((REP / "main_20261204.json").read_text())
 c56 = json.loads((REP / "main_20261204_c5c6.json").read_text())
@@ -78,35 +77,35 @@ for where in ("all", "number", "last"):
     prof[where] = pts
 NUM["patch_profile"] = prof
 NUM["patch_valid_n"] = int(valid.sum())
-fig, ax = plt.subplots(figsize=(8.2, 3.6))
-lab = {"all": "all horizon tokens", "number": "the number's tokens only", "last": 'the last token (" years") only'}
-col = {"all": INK, "number": C["fitted"], "last": C["centroid"]}
+fig, ax = plt.subplots(figsize=(fs.MAIN_W, 2.6))
+lab = {"all": "all horizon tokens", "number": "the number's tokens only",
+       "last": f"the last token ({fs.token(' years')}) only"}
+# the " years" token is where the centroid edit acts, so it gets the method colour
+col = {"all": fs.INK, "number": fs.SECONDARY, "last": C["method"]}
+lw = {"all": 1.4, "number": fs.LW, "last": fs.LW_METHOD}
 for w in ("all", "number", "last"):
     L, v = zip(*prof[w])
-    ax.plot(L, 100 * np.array(v), "-o", color=col[w], lw=2, ms=4 if w == "all" else 6, label=lab[w])
-ax.axvline(20, color=C["centroid"], lw=1, ls=":")
-ax.text(20.6, 50, "centroid edit\nsite (L20)", color=MUTED, fontsize=9, va="center")
+    ax.plot(L, 100 * np.array(v), "-o", color=col[w], lw=lw[w], ms=3 if w == "all" else fs.MS_LINE, label=lab[w])
+ax.axvline(20, color=C["method"], lw=0.8, ls=":")
+ax.text(20.6, 50, "centroid edit\nsite (L20)", color=fs.SECONDARY, fontsize=SMALL, va="center")
 ax.set_xlabel("layer patched (of 60)")
 ax.set_ylabel("answer follows the donor (%)")
 ax.set_ylim(-4, 104)
-ax.legend(loc="lower left", fontsize=9)
-ax.set_title("Patching in a mirror prompt's activations: which tokens hold the horizon, layer by layer",
-             fontsize=11, loc="left")
-fig.savefig(OUT / "fig_patch_layers.png")
+ax.legend(loc="center right")
+fs.save(fig, OUT / "fig_patch_layers")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig B: arms vs nulls (C1, C2, C4, C5, C6)
 rows = [("text rewrite (ceiling)", "text", card, "text"), ("per-prompt patch", "own", card, "patch"),
-        ("centroid replace (headline)", "replace", card, "centroid"), ("centroid moveto", "moveto", card, "centroid"),
-        ("replace, leave-one-out", "loo", c56, "centroid"), ("fitted straight line", "fitline", card, "line"),
-        ("line, size-matched", "lineto_m", card, "line"), ("CAA direction", "dirto_caa", c56, "fitted"),
-        ("probe direction", "dirto_probe", c56, "fitted"), ("no edit", "none", card, "none")]
-fig, ax = plt.subplots(figsize=(8.2, 4.6))
+        ("centroid replace (headline)", "replace", card, "method"), ("centroid move-to", "moveto", card, "method"),
+        ("replace, leave-one-out", "loo", c56, "method"), ("fitted straight line", "fitline", card, "line"),
+        ("line, size-matched", "lineto_m", card, "line"), ("CAA direction", "dirto_caa", c56, "probe"),
+        ("probe direction", "dirto_probe", c56, "probe"), ("no edit", "none", card, "none")]
+fig, ax = plt.subplots(figsize=(fs.MAIN_W, 3.3))
 for i, (name, arm, src, fam) in enumerate(rows):
     f = src["arms"][arm]["follows"]
-    ax.plot([100 * f["lo"], 100 * f["hi"]], [i, i], color=C[fam], lw=2.5, solid_capstyle="round")
-    ax.plot(100 * f["est"], i, "o", color=C[fam], ms=8, mec="white", mew=1.5)
-    ax.text(100 * f["hi"] + 1.2, i, f"{100 * f['est']:.1f}%", va="center", fontsize=9, color=INK)
+    fs.point_interval(ax, i, 100 * f["est"], 100 * f["lo"], 100 * f["hi"], C[fam], hollow=arm == "lineto_m")
+    ax.text(100 * f["hi"] + 1.2, i, f"{100 * f['est']:.1f}%", va="center", fontsize=SMALL)
 # null draws as a band row
 y_null = len(rows)
 draws = {}
@@ -115,53 +114,54 @@ for k, (fam, lab_) in enumerate((("random (replace-sized)", "random, replace-siz
     v = [100 * share(n)[0] for n in nulls[fam]]
     draws[fam] = v
     yy = y_null + k
-    ax.plot(v, np.full(len(v), yy) + np.linspace(-0.12, 0.12, len(v)), "o", color=C["null"], ms=5, mec="white", mew=0.5)
-    ax.text(max(v) + 1.2, yy, f"19 draws, max {max(v):.1f}%", va="center", fontsize=9, color=MUTED)
+    ax.plot(v, np.full(len(v), yy) + np.linspace(-0.12, 0.12, len(v)), "o", color=C["null"], ms=fs.MS_LINE,
+            mec="white", mew=fs.POINT_EDGE)
+    ax.text(max(v) + 1.2, yy, f"19 draws, max {max(v):.1f}%", va="center", fontsize=SMALL, color=fs.SECONDARY)
     rows.append((f"null: {lab_}", None, None, "null"))
 NUM["null_draws"] = draws
 ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+ax.tick_params(axis="y", length=0)
 ax.invert_yaxis()
-ax.axvline(50, color=RULE, lw=1)
+ax.axvline(50, color=fs.SECONDARY, lw=0.8, ls=":")
 ax.set_xlim(40, 102)
-ax.set_xlabel("answer follows the target horizon (%), 70 pairs, 95% CI")
-ax.set_title("The centroid edit steers like a rewritten prompt; the nulls do not", fontsize=11, loc="left")
-fig.savefig(OUT / "fig_arms.png")
+ax.set_xlabel("answer follows the target horizon (%)")
+fs.save(fig, OUT / "fig_arms")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig C: push check (C3)
 d = card["diffs"]
 low = card["splits"]["far share when the target says far fits (low-return / high-return)"]
 cs = card["splits"]["crossing / same-side"]
-fig, axs = plt.subplots(1, 2, figsize=(9.2, 3.2), sharey=True)
-arms_c3 = [("text rewrite", "text", "text"), ("per-prompt patch", "own", "patch"), ("centroid replace", "replace", "centroid"),
+fig, axs = plt.subplots(1, 2, figsize=(fs.APPENDIX_W, 1.9), sharey=True)
+arms_c3 = [("text rewrite", "text", "text"), ("per-prompt patch", "own", "patch"), ("centroid replace", "replace", "method"),
            ("fitted line", "fitline", "line"), ("no edit", "none", "none")]
 for i, (name, arm, fam) in enumerate(arms_c3):
     a = low[arm][0]
     b = cs[arm][1]
-    for ax, s in ((axs[0], a), (axs[1], b)):
-        ax.plot([100 * s["lo"], 100 * s["hi"]], [i, i], color=C[fam], lw=2.5, solid_capstyle="round")
-        ax.plot(100 * s["est"], i, "o", color=C[fam], ms=8, mec="white", mew=1.5)
-        ax.text(100 * s["hi"] + 1.5, i, f"{100 * s['est']:.1f}%", va="center", fontsize=9)
+    for ax, s, pad in ((axs[0], a, 0.8), (axs[1], b, 0.9)):
+        fs.point_interval(ax, i, 100 * s["est"], 100 * s["lo"], 100 * s["hi"], C[fam])
+        ax.text(100 * s["hi"] + pad, i, f"{100 * s['est']:.1f}%", va="center", fontsize=SMALL)
 axs[0].set_yticks(range(len(arms_c3)), [a[0] for a in arms_c3])
+for ax in axs:
+    ax.tick_params(axis="y", length=0)
 axs[0].invert_yaxis()
-axs[0].set_xlim(-2, 40)
-axs[0].set_xlabel("far share (%)")
-axs[0].set_title("(a) low-return prompts, targets\nwhere far fits: should stay low", fontsize=10, loc="left")
-axs[1].set_xlim(70, 102)
-axs[1].set_xlabel("keep their side (%)")
-axs[1].set_title("(b) targets on the same side as the\nprompt's own horizon: should keep it", fontsize=10, loc="left")
-fig.suptitle("It moves the horizon, not a general push toward \"far\"", x=0.01, y=1.1, ha="left", fontsize=11)
-fig.savefig(OUT / "fig_push.png")
+axs[0].set_xlim(-2, 26)
+axs[0].set_xlabel("chooses far (%)")
+fs.panel_label(axs[0], "a")
+axs[1].set_xlim(70, 104)
+axs[1].set_xlabel("keeps its side (%)")
+fs.panel_label(axs[1], "b")
+fs.save(fig, OUT / "fig_push")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig D: psychometric curve vs effective distance
 E = S.eff(TS)
 bins = np.round(np.arange(-2.45, 2.46, 0.1), 2)
 centers = (bins[:-1] + bins[1:]) / 2
-fig, ax = plt.subplots(figsize=(8.2, 3.8))
+fig, ax = plt.subplots(figsize=(fs.MAIN_W, 2.6))
 psy = {}
 for name, arm, fam in (("no edit", "none", "none"), ("text rewrite", "text", "text"),
-                       ("centroid replace", "replace", "centroid"), ("fitted line", "fitline", "line")):
+                       ("centroid replace", "replace", "method"), ("fitted line", "fitline", "line")):
     y = run.Y(arm, TS)
     ok = np.isfinite(y) & run.keep[None, :]
     far = y > 0
@@ -172,99 +172,96 @@ for name, arm, fam in (("no edit", "none", "none"), ("text rewrite", "text", "te
             v.append(100 * far[m].mean())
             xs.append(cx)
     psy[arm] = list(zip(map(float, xs), map(float, v)))
-    ax.plot(xs, v, "-", color=C[fam], lw=2.2 if arm != "none" else 1.6, label=name)
-ax.axvline(0, color=MUTED, lw=1, ls=":")
-ax.axvspan(-0.2, 0.2, color=RULE, alpha=0.5, lw=0)
-ax.text(0.25, 8, "not counted\n(|l| < 0.2)", fontsize=8.5, color=MUTED)
-ax.set_xlabel("target horizon relative to the far option's delay, log10 (> 0: far pays out within the horizon)")
+    ax.plot(xs, v, "-", color=C[fam], lw=fs.LW_METHOD if fam == "method" else fs.LW, label=name)
+ax.axvline(0, color=fs.SECONDARY, lw=0.8, ls=":")
+ax.axvspan(-0.2, 0.2, color=fs.GRID, alpha=0.6, lw=0)
+ax.text(0.25, 8, "not counted\n(within ±0.2)", fontsize=SMALL, color=fs.SECONDARY)
+ax.set_xlabel("target horizon relative to the far option's delay (log10; > 0: far pays out in time)")
 ax.set_ylabel("chooses far (%)")
 ax.set_ylim(-3, 103)
-ax.legend(loc="upper left", fontsize=9)
-ax.set_title("Choice as a function of the target: the line is right far from the boundary, blurry near it",
-             fontsize=11, loc="left")
+ax.legend(loc="upper left")
 NUM["psychometric"] = psy
-fig.savefig(OUT / "fig_psychometric.png")
+fs.save(fig, OUT / "fig_psychometric")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig E: follows by distance from the boundary
 edges = [(0.2, 0.4), (0.4, 0.6), (0.6, 0.9), (0.9, 1.3), (1.3, 3.0)]
 dist = {}
-fig, ax = plt.subplots(figsize=(8.2, 3.4))
-for name, arm, fam in (("text rewrite", "text", "text"), ("centroid replace", "replace", "centroid"),
+fig, ax = plt.subplots(figsize=(fs.MAIN_W, 2.6))
+for name, arm, fam in (("text rewrite", "text", "text"), ("centroid replace", "replace", "method"),
                        ("per-prompt patch", "own", "patch"), ("fitted line", "fitline", "line"), ("no edit", "none", "none")):
     v = []
     for lo, hi in edges:
         m = (np.abs(E) >= lo) & (np.abs(E) < hi)
         v.append(boot(arm, m))
     dist[arm] = [list(map(float, x)) for x in v]
-    xs = np.arange(len(edges)) + {"text": -0.2, "replace": -0.1, "own": 0, "fitline": 0.1, "none": 0.2}[arm]
-    est = 100 * np.array([x[0] for x in v])
-    ax.vlines(xs, 100 * np.array([x[1] for x in v]), 100 * np.array([x[2] for x in v]), color=C[fam], lw=2)
-    ax.plot(xs, est, "o", color=C[fam], ms=7, mec="white", mew=1.2, label=name)
+    xs = np.arange(len(edges)) + {"text": -0.24, "replace": -0.12, "own": 0, "fitline": 0.12, "none": 0.24}[arm]
+    for x, (est, lo, hi) in zip(xs, v):
+        fs.point_interval(ax, x, 100 * est, 100 * lo, 100 * hi, C[fam], horizontal=False)
+    ax.plot([], [], "o", label=name, **fs.point_marker(C[fam]))  # one legend entry per arm
 NUM["by_distance"] = {"edges": edges, **dist}
 NUM["by_distance_n"] = [int((hits("replace")[1] & (np.abs(E) >= lo) & (np.abs(E) < hi)).sum()) for lo, hi in edges]
 ax.set_xticks(range(len(edges)), [f"{lo}–{hi}" if hi < 3 else f"≥ {lo}" for lo, hi in edges])
+ax.tick_params(axis="x", length=0)
 ax.set_xlabel("distance of the target from the decision boundary (decades)")
 ax.set_ylabel("follows (%)")
 ax.set_ylim(40, 102)
-ax.legend(ncol=5, fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.2))
-ax.set_title("Where the curve beats the line: close to the boundary", fontsize=11, loc="left")
-fig.savefig(OUT / "fig_distance.png")
+ax.legend(ncol=5, loc="lower center", bbox_to_anchor=(0.5, 1.0), handletextpad=0.2, columnspacing=1.4)
+fs.save(fig, OUT / "fig_distance")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig F: per target, with the text ceiling
 per_t = {}
-fig, ax = plt.subplots(figsize=(8.2, 3.6))
-for name, arm, fam in (("text rewrite", "text", "text"), ("centroid replace", "replace", "centroid"),
+fig, ax = plt.subplots(figsize=(fs.APPENDIX_W, 2.5))
+for name, arm, fam in (("text rewrite", "text", "text"), ("centroid replace", "replace", "method"),
                        ("fitted line", "fitline", "line"), ("no edit", "none", "none")):
     v = [100 * share(arm, ts=[t])[0] for t in TS]
     per_t[arm] = v
-    ax.plot(TS, v, "-o", color=C[fam], lw=2, ms=4, label=name)
+    ax.plot(TS, v, "-o", color=C[fam], lw=fs.LW_METHOD if fam == "method" else fs.LW, ms=fs.MS_LINE, label=name)
 nv = np.array([[100 * share(n, ts=[t])[0] for t in TS] for n in nulls["random (replace-sized)"]])
 ax.fill_between(TS, nv.min(0), nv.max(0), color=C["null"], alpha=0.6, lw=0, label="random nulls (range of 19)")
 per_t["randrep_max"] = nv.max(0).tolist()
 NUM["per_target"] = {"targets": TS, **per_t}
-sec = ax.secondary_xaxis("top", functions=(lambda x: x, lambda x: x))
-sec.set_xticks([0, 0.3, 0.7, 1, 1.3, 1.7, 2], ["1 y", "2 y", "5 y", "10 y", "20 y", "50 y", "100 y"])
-sec.tick_params(colors=MUTED, labelsize=8.5)
-ax.set_xlabel("target horizon, log10(years)")
+ax.set_xticks([0, 0.3, 0.7, 1, 1.3, 1.7, 2], ["1", "2", "5", "10", "20", "50", "100"])
+ax.set_xlabel("target horizon (years, log scale)")
 ax.set_ylabel("follows (%)")
 ax.set_ylim(40, 102)
-ax.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=5)
-ax.set_title("Per target: the edit tracks the rewrite, including where the rewrite itself falls short",
-             fontsize=11, loc="left", pad=22)
-fig.savefig(OUT / "fig_per_target.png")
+ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3)
+fs.save(fig, OUT / "fig_per_target")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig G: crossing direction
 cd = card["splits"]["crossing direction (toward far / toward near)"]
-fig, ax = plt.subplots(figsize=(8.2, 2.9))
+fig, ax = plt.subplots(figsize=(fs.APPENDIX_W, 2.2))
 arms_g = [("text rewrite", "text", "text"), ("per-prompt patch", "own", "patch"),
-          ("centroid replace", "replace", "centroid"), ("fitted line", "fitline", "line")]
+          ("centroid replace", "replace", "method"), ("fitted line", "fitline", "line")]
 for i, (name, arm, fam) in enumerate(arms_g):
     for j, mk in ((0, "o"), (1, "s")):
         s = cd[arm][j]
-        yy = i + (-0.15 if j == 0 else 0.15)
-        ax.plot([100 * s["lo"], 100 * s["hi"]], [yy, yy], color=C[fam], lw=2, alpha=0.9)
-        ax.plot(100 * s["est"], yy, mk, color=C[fam], ms=7, mec="white", mew=1.2)
-        ax.text(100 * s["hi"] + 1, yy, f"{'→ far' if j == 0 else '→ near'} {100 * s['est']:.1f}%", va="center", fontsize=8.5)
+        yy = i + (-0.17 if j == 0 else 0.17)
+        fs.point_interval(ax, yy, 100 * s["est"], 100 * s["lo"], 100 * s["hi"], C[fam], marker=mk)
+        ax.text(100 * s["hi"] + 1, yy, f"{100 * s['est']:.1f}%", va="center", fontsize=SMALL)
+# marker shape carries the direction; the legend shows it in neutral ink
+ax.plot([], [], "o", label="answer should become far", **fs.point_marker(fs.SECONDARY))
+ax.plot([], [], "s", label="answer should become near", **fs.point_marker(fs.SECONDARY))
 ax.set_yticks(range(len(arms_g)), [a[0] for a in arms_g])
+ax.tick_params(axis="y", length=0)
 ax.invert_yaxis()
-ax.set_xlim(45, 112)
-ax.set_xlabel("crossing pairs that follow (%): circle = answer should become far, square = should become near")
-ax.set_title("Crossings by direction", fontsize=11, loc="left")
-fig.savefig(OUT / "fig_direction.png")
+ax.set_xlim(45, 106)
+ax.set_xlabel("crossing pairs that follow (%)")
+ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
+fs.save(fig, OUT / "fig_direction")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig H: damage vs steering
 dmg = run.meta["expm1"]["damage"]["arms"]
-fig, ax = plt.subplots(figsize=(7.4, 4.0))
-fam_of = {"own": "patch", "replace": "centroid", "moveto": "centroid", "fitline": "line", "lineto_m": "line",
-          "randto0": "null", "shufto0": "null", "dirto_caa": "fitted", "dirto_caa_near_only": "fitted",
-          "dirto_probe": "fitted", "dirto_probe_adj": "fitted"}
+fig, ax = plt.subplots(figsize=(fs.APPENDIX_W, 3.0))
+fam_of = {"own": "patch", "replace": "method", "moveto": "method", "fitline": "line", "lineto_m": "line",
+          "randto0": "null", "shufto0": "null", "dirto_caa": "probe", "dirto_caa_near_only": "probe",
+          "dirto_probe": "probe", "dirto_probe_adj": "probe"}
 src_of = lambda a: c56 if a.startswith("dirto") else card  # noqa: E731
 dpts = {}
-DLAB = {"own": ("per-prompt patch", (-10, -16)), "replace": ("replace", (-4, 8)), "moveto": ("moveto", (8, -4)),
+DLAB = {"own": ("per-prompt patch", (-10, -16)), "replace": ("replace", (-4, 8)), "moveto": ("move-to", (8, -4)),
         "fitline": ("fitted line", (8, 2)), "lineto_m": ("line, size-matched", (8, -10)),
         "dirto_caa": ("CAA", (8, 2)), "dirto_caa_near_only": ("CAA near-only", (-30, 9)),
         "dirto_probe": ("probe", (8, 3)), "dirto_probe_adj": ("probe adj.", (8, -10)),
@@ -276,14 +273,13 @@ for a, fam in fam_of.items():
     else:
         f = 100 * share(a)[0]
     dpts[a] = (float(k), float(f))
-    ax.plot(k, f, "o", color=C[fam], ms=9, mec="white", mew=1.5)
+    ax.plot(k, f, "o", **fs.point_marker(C[fam], hollow=a == "lineto_m"))
     nm, off = DLAB[a]
-    ax.annotate(nm, (k, f), xytext=off, textcoords="offset points", fontsize=8.5, color=INK)
+    ax.annotate(nm, (k, f), xytext=off, textcoords="offset points", fontsize=SMALL)
 NUM["damage_vs_follows"] = dpts
-ax.set_xlabel("downstream damage: median KL to the text rewrite, in units of a rewrite's own change")
+ax.set_xlabel("damage: median KL to the text rewrite (in rewrite units)")
 ax.set_ylabel("follows (%)")
-ax.set_title("Most steering for the least damage: the centroid edits sit with the patch", fontsize=11, loc="left")
-fig.savefig(OUT / "fig_damage.png")
+fs.save(fig, OUT / "fig_damage")
 plt.close(fig)
 
 # ---------------------------------------------------------------- Fig I: curve geometry
@@ -293,21 +289,21 @@ X = np.c_[np.ones_like(t), t]
 res = np.linalg.norm(Cm - X @ np.linalg.lstsq(X, Cm, rcond=None)[0], axis=1)
 L20 = run.meta["expm1"]["L20"]
 round_t = {0.0: "1.00", 0.3: "2.00", 1.0: "10.00", 2.0: "100.00"}
-fig, ax = plt.subplots(figsize=(8.2, 3.2))
-ax.bar(t, res, width=0.075, color=[C["line"] if round(x, 1) in round_t else C["null"] for x in t])
+fig, ax = plt.subplots(figsize=(fs.APPENDIX_W, 2.2))
+# the round-number targets are the ones that stick out; highlight them in the method colour (they are its centroids)
+ax.bar(t, res, width=0.075, color=[C["method"] if round(x, 1) in round_t else C["null"] for x in t])
 for x, s in round_t.items():
-    ax.text(x, res[np.argmin(abs(t - x))] + 0.6, f"{s} y", ha="center", fontsize=8.5, color=INK)
-ax.set_xlabel("target horizon, log10(years)")
-ax.set_ylabel("distance of the centroid\nfrom the fitted line")
+    ax.text(x, res[np.argmin(abs(t - x))] + 0.6, f"{s} y", ha="center", fontsize=SMALL)
+ax.set_xticks([0, 0.3, 0.7, 1, 1.3, 1.7, 2], ["1", "2", "5", "10", "20", "50", "100"])
+ax.set_xlabel("target horizon (years, log scale)")
+ax.set_ylabel("distance from\nthe fitted line")
 ax.set_ylim(0, 39)
-ax.set_title(f"The curve is far from straight (the line explains {100 * (1 - L20['line_residual_share']):.0f}% of the "
-             "centroids' spread); round numbers stick out", fontsize=11, loc="left")
 NUM["geometry"] = {"line_residual": res.tolist(), "line_residual_share": L20["line_residual_share"],
                    "pc_share": L20["pc_variance_share"][:5],
                    "step_replace": float(np.mean(list(L20["replace_mean_norm_by_target"].values()))),
                    "step_moveto": float(np.mean(list(L20["moveto_mean_norm_by_target"].values()))),
                    "fitted_cos_with_line": L20["fitted_direction_cosine_with_line"]}
-fig.savefig(OUT / "fig_geometry.png")
+fs.save(fig, OUT / "fig_geometry")
 plt.close(fig)
 
 # ---------------------------------------------------------------- qualitative: what the edited model says
